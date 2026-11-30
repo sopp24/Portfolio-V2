@@ -140,7 +140,15 @@ export function bigHair(ctx, { base, light, dark, root }) {
   };
   return [{
     name: "hair", material: "hair", shape: hairWorld, ...bounds, h: q.hair.h, tris: q.hair.tris,
-    color: withAO(colorFn, hairWorld, { small: 0.006, large: 0.035, strength: 0.45, occluders: ctx.headShape }),
+    // baked AO, eased off along the hairline (the thin feathered edge sits on the skin and would otherwise get a dark wig-like rim)
+    color: (() => {
+      const ao = withAO(colorFn, hairWorld, { small: 0.006, large: 0.035, strength: 0.45, occluders: ctx.headShape });
+      return (p, n) => {
+        const lp = local(p);
+        const e = (1 - smoothstep(0.004, 0.035, lp[1] - line(lp[0], lp[2]))) * smoothstep(-0.03, 0.02, lp[2]);
+        return e > 0.001 ? tint(ao(p, n), colorFn(p), 0.7 * e) : ao(p, n);
+      };
+    })(),
     weights: (p) => {
       // the hair follows the head; the ends resting on the shoulders blend towards the chest so they do not cut through the jacket when the head turns
       const t = smoothstep(1.445, 1.56, p[1]);
@@ -297,7 +305,7 @@ function sharedShapes() {
   const slL = sleeve(1, { r: [0.056, 0.05, 0.043], cuff: 0.004, hole: 0.03 }), slR = sleeve(-1, { r: [0.056, 0.05, 0.043], cuff: 0.004, hole: 0.03 });
   S.sleeves = [slL, slR];
   const yokes = [-1, 1].map((s) => capsule([s * 0.05, 1.462, -0.012], [s * 0.17, 1.43, 0.0], 0.046, 0.054));
-  const collarLoft = loft([[1.44, 0, -0.014, 0.1, 0.078], [1.468, 0, -0.015, 0.084, 0.07], [1.502, 0, -0.016, 0.077, 0.068], [1.534, 0, -0.016, 0.083, 0.073]]);
+  const collarLoft = loft([[1.44, 0, -0.014, 0.1, 0.078], [1.466, 0, -0.015, 0.084, 0.07], [1.497, 0, -0.016, 0.077, 0.068], [1.526, 0, -0.016, 0.083, 0.073]]);
   const neckHole = capsule([0, 1.40, -0.016], [0, 1.75, -0.02], 0.053, 0.053);
   const torso = union(0.03, bodyClip, ...yokes, collarLoft);
   let jb = union(0.014, torso, slL.shape, slR.shape);
@@ -528,40 +536,60 @@ function trousersShape() {
   return (_trousers = { shape: creased, plain: shape });
 }
 
-// leopard print: a light tan ground with near-black rosettes. Each rosette is a ring around a feature point of a 3D cell grid, broken into 3-5
-// crescents (the gaps come from a smooth noise of the direction from the centre), around a slightly deeper tan-amber centre; some cells hold a
+// leopard print: a light tan ground with near-black rosettes. Two offset layers of 3D cells (so the pattern is dense everywhere on the legs, whatever
+// the depth of the feature points); each rosette is a ring around a feature point, kept well inside its cell (no polygonal outlines), broken into
+// 3-5 crescents (the gaps come from a smooth noise of the direction from the centre), around a slightly deeper tan-amber centre; some cells hold a
 // small solid spot instead. hi: tight, crisp crescents; lo: bigger cells, wider and softer rings with a filled centre, so the coarse mesh renders
-// soft dark blobs with a lighter heart instead of polygonal shards.
-const LEO = { base: [0.8, 0.645, 0.43], light: [0.89, 0.77, 0.57], warm: [0.72, 0.53, 0.3], centre: [0.66, 0.45, 0.24], dark: [0.06, 0.042, 0.032] };
-function leopard(p, hiQ) {
-  const cell = hiQ ? 0.04 : 0.058, s = 1 / cell;
-  const x = p[0] * s, y = p[1] * s, z = p[2] * s;
+// soft dark blobs with a lighter heart instead of shards.
+const LEO = { base: [0.79, 0.655, 0.46], light: [0.88, 0.79, 0.62], warm: [0.7, 0.54, 0.34], centre: [0.6, 0.42, 0.24], dark: [0.055, 0.04, 0.03] };
+function leopardLayer(c, p, hiQ, cell, off, seed) {
+  const s = 1 / cell;
+  const x = p[0] * s + off, y = p[1] * s + off * 0.7, z = p[2] * s + off * 0.4;
   const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
   let b1 = 9, h1 = 0, f1 = null, c1 = null;
   for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
     const cx = ix + dx, cy = iy + dy, cz = iz + dz;
-    const fx = cx + 0.15 + 0.7 * hash3i(cx + 11, cy, cz), fy = cy + 0.15 + 0.7 * hash3i(cx, cy + 17, cz), fz = cz + 0.15 + 0.7 * hash3i(cx, cy, cz + 23);
+    const fx = cx + 0.25 + 0.5 * hash3i(cx + 11 + seed, cy, cz), fy = cy + 0.25 + 0.5 * hash3i(cx, cy + 17 + seed, cz), fz = cz + 0.25 + 0.5 * hash3i(cx, cy, cz + 23 + seed);
     const d = Math.hypot(x - fx, y - fy, z - fz);
-    if (d < b1) { b1 = d; h1 = hash3i(cx, cy, cz); f1 = [fx, fy, fz]; c1 = [cx, cy, cz]; }
+    if (d < b1) { b1 = d; h1 = hash3i(cx + seed, cy, cz); f1 = [fx, fy, fz]; c1 = [cx, cy, cz]; }
   }
+  const hr = hash3i(c1[0] + 5 + seed, c1[1], c1[2]);
+  if (h1 < 0.72) {
+    // direction from the rosette centre: drives the irregular outline, the crescent thickness and the gaps
+    const ux = (x - f1[0]) / (b1 || 1), uy = (y - f1[1]) / (b1 || 1), uz = (z - f1[2]) / (b1 || 1);
+    const na = noise3(ux * 1.6 + hr * 13, uy * 1.6 + h1 * 7, uz * 1.6 + 2.1);
+    const brk = noise3(ux * 2.1 + hr * 17, uy * 2.1 + h1 * 11, uz * 2.1);
+    const R = ((hiQ ? 0.29 : 0.3) + 0.06 * hr) * (0.84 + 0.32 * na);            // rosette radius (cell units), lumpy outline
+    const w = hiQ ? (0.07 + 0.012 * noise3(p[0] * 70, p[1] * 70 + 3, p[2] * 70)) * (0.65 + 0.6 * brk) : 0.1;
+    const ring = Math.exp(-(((b1 - R) / w) ** 2));
+    const solid = smoothstep(hiQ ? 0.36 : 0.3, hiQ ? 0.48 : 0.46, brk);            // 3-5 crescents with gaps
+    const inner = 1 - smoothstep(R - Math.max(w, 0.05) * 1.3, R - Math.max(w, 0.05) * 0.4, b1);
+    c = tint(c, LEO.centre, inner * (hiQ ? 0.45 : 0.55));
+    c = tint(c, LEO.dark, clamp(ring * (hiQ ? 0.05 + 1.0 * solid : 0.5 + 0.42 * solid), 0, 1) * (hiQ ? 0.97 : 0.86));
+  } else if (h1 < 0.9) {
+    const R = (hiQ ? 0.1 : 0.13) + 0.05 * hr;                                    // a small solid spot
+    c = tint(c, LEO.dark, (1 - smoothstep(R * 0.6, R * (hiQ ? 1.05 : 1.35), b1)) * 0.95);
+  }
+  return c;
+}
+function leopard(p, hiQ) {
   const nb = fbm(p[0] + 4.1, p[1], p[2], 7);
   let c = tint(LEO.base, LEO.light, smoothstep(0.4, 0.8, nb) * 0.45);
   c = tint(c, LEO.warm, smoothstep(0.5, 0.2, nb) * 0.25);
-  const hr = hash3i(c1[0] + 5, c1[1], c1[2]);
-  if (h1 < 0.8) {
-    const R = (hiQ ? 0.3 : 0.32) + 0.08 * hr;                                   // rosette radius (cell units)
-    const w = hiQ ? 0.062 + 0.02 * noise3(p[0] * 90, p[1] * 90 + 3, p[2] * 90) : 0.12;
-    const ring = Math.exp(-(((b1 - R) / w) ** 2));
-    // gaps: a smooth noise of the direction from the rosette centre (3-5 breaks around the ring), different for every rosette
-    const ux = (x - f1[0]) / (b1 || 1), uy = (y - f1[1]) / (b1 || 1), uz = (z - f1[2]) / (b1 || 1);
-    const brk = noise3(ux * 1.9 + hr * 17, uy * 1.9 + h1 * 11, uz * 1.9);
-    const solid = smoothstep(hiQ ? 0.32 : 0.26, hiQ ? 0.44 : 0.42, brk);
-    const inner = 1 - smoothstep(R - w * 1.2, R - w * 0.3, b1);
-    c = tint(c, LEO.centre, inner * (hiQ ? 0.55 : 0.7));
-    c = tint(c, LEO.dark, clamp(ring * (hiQ ? 0.12 + 0.95 * solid : 0.45 + 0.5 * solid), 0, 1) * (hiQ ? 0.97 : 0.9));
-  } else if (h1 < 0.95) {
-    const R = (hiQ ? 0.12 : 0.17) + 0.06 * hr;                                   // a small solid spot
-    c = tint(c, LEO.dark, (1 - smoothstep(R * 0.65, R * (hiQ ? 1.05 : 1.25), b1)) * 0.95);
+  const cell = hiQ ? 0.062 : 0.074;
+  c = leopardLayer(c, p, hiQ, cell, 0, 0);
+  c = leopardLayer(c, p, hiQ, cell * 1.13, 0.5, 101);
+  if (hiQ) { // small filler spots between the rosettes
+    const s2 = 1 / 0.034, x = p[0] * s2 + 0.3, y = p[1] * s2, z = p[2] * s2 + 0.6;
+    const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+    let b1 = 9, h = 1;
+    for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const cx = ix + dx, cy = iy + dy, cz = iz + dz;
+      const d = Math.hypot(x - cx - 0.3 - 0.4 * hash3i(cx + 41, cy, cz), y - cy - 0.3 - 0.4 * hash3i(cx, cy + 43, cz), z - cz - 0.3 - 0.4 * hash3i(cx, cy, cz + 47));
+      if (d < b1) { b1 = d; h = hash3i(cx + 53, cy, cz); }
+    }
+    const lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    if (h < 0.4 && lum > 0.5) c = tint(c, LEO.dark, (1 - smoothstep(0.12, 0.2, b1)) * 0.9);
   }
   return c;
 }

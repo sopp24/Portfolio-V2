@@ -8,7 +8,7 @@ import { bigHair, garments } from "../parts-visitor-b.js";
 
 const SKIN = [0.82, 0.64, 0.54];
 // golden blond: a warm honey base, pale champagne highlight streaks, a few deeper honey lowlights, slightly darker roots
-const HAIR = { base: [0.84, 0.71, 0.48], light: [1.0, 0.95, 0.8], dark: [0.6, 0.46, 0.27], root: [0.6, 0.46, 0.28] };
+const HAIR = { base: [0.85, 0.69, 0.43], light: [1.0, 0.93, 0.75], dark: [0.6, 0.44, 0.24], root: [0.58, 0.43, 0.24] };
 function hair(ctx) { return bigHair(ctx, HAIR); }
 
 export default {
@@ -22,7 +22,7 @@ export default {
   // budgets: hi <= about 1.7 MB / 110k tris (high tier only), lo <= about 650 KB / 35k tris (medium and low tiers)
   lods: {
     hi: { head: { h: 0.0015, tris: 19000 }, brow: { h: 0.0011, tris: 700 }, hair: { h: 0.0021, tris: 24000 }, hand: { h: 0.0026, tris: 2800 } },
-    lo: { head: { h: 0.0021, tris: 6800 }, brow: { h: 0.0014, tris: 300 }, hair: { h: 0.0034, tris: 7600 }, hand: { h: 0.004, tris: 800 } }
+    lo: { head: { h: 0.0021, tris: 6700 }, brow: { h: 0.0014, tris: 300 }, hair: { h: 0.0034, tris: 7400 }, hand: { h: 0.004, tris: 800 } }
   },
   head: { skin: SKIN, faceW: 1.0, jaw: 1.0, chin: 1.0, cheek: 1.0, nose: 0.92, noseTip: 0.95, lip: 1.0, lipFull: 1.0, mouthW: 1.0, neck: 1.0, browRidge: 0.8, eyeR: 0.0139, blush: 0.5 },
   brows: { slab: true, color: [0.42, 0.3, 0.17], thick: 0.6, arch: 0.75, tilt: -0.15, length: 0.96, inner: 0.66, y: -0.0032 },

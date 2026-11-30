@@ -12,7 +12,7 @@ import { ellipsoid, ellipsoidRot, capsule, union, subtract, smoothstep, mix, cla
 import { surfaceZ } from "./head.js";
 
 export const HEAD_VISITOR_B_DEFAULTS = {
-  skin: [0.8, 0.6, 0.49], lipColor: [0.66, 0.31, 0.33], blush: 0.5, makeup: 1,
+  skin: [0.8, 0.6, 0.49], lipColor: [0.7, 0.37, 0.37], blush: 0.5, makeup: 1,
   faceW: 1, jaw: 1, chin: 1, cheek: 1, nose: 1, noseTip: 1, noseUp: 1, lip: 1, lipFull: 1, mouthW: 1,
   ear: 1, neck: 1, browRidge: 1, eyeGap: 0.0305, eyeY: 0.0088, eyeR: 0.0139, eyeDepth: 0.0076, eyeTilt: 0.09, lidScale: 1.1,
   lidRim: [0.12, 0.07, 0.06]
@@ -30,14 +30,14 @@ export function buildHeadVisitorB(opts = {}) {
   // --- skull & face masses ------------------------------------------------------------------------------------------
   const cranium = ellipsoid(0, 0.032, -0.012, 0.0655 * W, 0.083, 0.09);
   const forehead = ellipsoid(0, 0.028, 0.037, 0.0555 * W, 0.066, 0.053);
-  const faceMass = ellipsoid(0, -0.027, 0.031, 0.0478 * W, 0.058, 0.0615);
+  const faceMass = ellipsoid(0, -0.026, 0.031, 0.049 * W, 0.057, 0.0615);
   const cheekbones = [-1, 1].map((s) => ellipsoidRot(s * 0.0425 * W, -0.0125, 0.0465, 0.0198 * P.cheek, 0.0158 * P.cheek, 0.0198 * P.cheek, 0, s * 0.3, 0));
   // mandible: ramus (under the ear -> jaw angle) and body (jaw angle -> chin), slim and rounded; a small rounded chin
   const J = P.jaw;
   const gon = (s) => [s * 0.0388 * W * J, -0.0555, -0.01];
   const ramus = [-1, 1].map((s) => capsule([s * 0.0425 * W, -0.02, -0.018], gon(s), 0.0108, 0.0104 * J));
   const jawBody = [-1, 1].map((s) => capsule(gon(s), [s * 0.0175 * J, -0.0812, 0.052], 0.0104 * J, 0.0118));
-  const chin = ellipsoid(0, -0.0802, 0.06, 0.0188 * P.chin, 0.0134 * P.chin, 0.0172 * P.chin);
+  const chin = ellipsoid(0, -0.0792, 0.0622, 0.0192 * P.chin, 0.0134 * P.chin, 0.0172 * P.chin);
   // neck: about 9 cm wide under the jaw, 10 cm at the base; the head sits on it (no forward "turkey" lean), sternocleidomastoids from behind the ear
   const N = P.neck;
   const NECK_A = [0, -0.062, -0.024], NECK_B = [0, -0.222, -0.016];
@@ -60,25 +60,29 @@ export function buildHeadVisitorB(opts = {}) {
   const tip = ellipsoid(0, -0.0188 + NY + up, 0.0992, 0.0082 * NS * P.noseTip, 0.0077 * NS, 0.0087 * NS);
   const wings = [-1, 1].map((s) => ellipsoidRot(s * 0.0089 * NS, -0.0228 + NY + up, 0.0902, 0.0055 * NS, 0.0064 * NS, 0.0062 * NS, 0, 0, s * 0.35));
   skull = union(0.011, skull, bridge, tip, ...wings);
-  const nostrils = [-1, 1].map((s) => ellipsoidRot(s * 0.0054 * NS, -0.0258 + NY + up, 0.0922, 0.0028, 0.0021, 0.0052, 0.3, 0, s * 0.1));
+  const nostrils = [-1, 1].map((s) => ellipsoidRot(s * 0.0054 * NS, -0.0258 + NY + up, 0.0922, 0.0025, 0.0019, 0.0046, 0.3, 0, s * 0.1));
   skull = nostrils.reduce((acc, n) => subtract(acc, n, 0.0026), skull);
 
   // --- lips: full, a soft cupid's bow, fuller lower lip, corners tucked in ----------------------------------------------------------
   const L = P.lip, MW = P.mouthW, LF = P.lipFull;
-  const lipU = ellipsoid(0, MY + 0.0054, 0.0832, 0.0188 * L * MW, 0.0078 * L * LF, 0.0118);
+  const lipU = ellipsoid(0, MY + 0.0052, 0.0826, 0.0186 * L * MW, 0.0073 * L * LF, 0.0116);
   const bow = [-1, 1].map((s) => ellipsoid(s * 0.0058, MY + 0.0094, 0.0858, 0.0058, 0.0036, 0.0062));
-  const lipD = ellipsoid(0, MY - 0.0072, 0.08, 0.0172 * L * MW, 0.0091 * L * LF, 0.0122);
+  const lipD = ellipsoid(0, MY - 0.0062, 0.0796, 0.0168 * L * MW, 0.0082 * L * LF, 0.0118);
   const corners = [-1, 1].map((s) => ellipsoid(s * 0.019 * MW, MY + 0.0004, 0.0722, 0.0048, 0.0046, 0.005));
   const lips = union(0.0036, lipU, lipD, ...bow, ...corners);
   skull = union(0.006, skull, lips);
   // mouth slit and cavity (the jaw bone opens it), then teeth and a tongue behind the lips (seen in the talk pose)
-  const slit = union(0.0008, ...[-1, 1].map((sd) => ellipsoidRot(sd * 0.0086 * MW, MY + 0.0002, 0.0838, 0.0108 * MW, 0.0007, 0.0132, 0, 0, sd * 0.06)));
-  const cavity = ellipsoid(0, MY - 0.0026, 0.057, 0.0138 * MW, 0.0084, 0.031);
-  skull = subtract(skull, slit, 0.0012);
-  skull = subtract(skull, cavity, 0.006);
-  const teethU = ellipsoid(0, MY + 0.0034, 0.0615, 0.0112 * MW, 0.0034, 0.0036);
-  const teethL = ellipsoid(0, MY - 0.0056, 0.0598, 0.01 * MW, 0.0032, 0.0034);
-  const tongue = ellipsoid(0, MY - 0.0082, 0.054, 0.0092 * MW, 0.0034, 0.016);
+  // the slit: a thin cut at the very front (the lips touch, a dark line), opening wider behind it into the cavity, so the mesh holds a real
+  // opening that the jaw can pull apart (talk pose) without stretching a sheet of lip skin
+  const slit = union(0.0008,
+    ...[-1, 1].map((sd) => ellipsoidRot(sd * 0.0082 * MW, MY + 0.0002, 0.0838, 0.0098 * MW, 0.0005, 0.0132, 0, 0, sd * 0.06)),
+    ellipsoid(0, MY + 0.0001, 0.0775, 0.0165 * MW, 0.0016, 0.0108));
+  const cavity = ellipsoid(0, MY - 0.0026, 0.054, 0.0136 * MW, 0.0082, 0.029);
+  skull = subtract(skull, slit, 0.001);
+  skull = subtract(skull, cavity, 0.004);
+  const teethU = ellipsoid(0, MY + 0.0036, 0.0585, 0.0112 * MW, 0.0034, 0.0036);
+  const teethL = ellipsoid(0, MY - 0.0058, 0.057, 0.01 * MW, 0.0032, 0.0034);
+  const tongue = ellipsoid(0, MY - 0.0084, 0.051, 0.0092 * MW, 0.0034, 0.015);
   skull = union(0.0008, skull, teethU, teethL, tongue);
 
   // --- eyes: the runtime places a ball (radius eyeR) at each eye centre and covers it with two skin lid shells (radius lidScale * eyeR).
@@ -182,11 +186,13 @@ export function buildHeadVisitorB(opts = {}) {
     const ds = slit.d(p[0], p[1], p[2]);
     const dc = cavity.d(p[0], p[1], p[2]);
     if (dc < 0.003 || ds < 0.0008) c = tint(c, [0.1, 0.03, 0.03], 1 - smoothstep(-0.0016, 0.0022, Math.min(ds * 2.5, dc)));
+    // the closed lip seam: dark, so the thin skin band that the jaw stretches in the talk pose reads as the inside of the mouth
+    if (Math.abs(p[0]) < 0.018 * MW && p[2] > 0.07) c = tint(c, [0.16, 0.05, 0.05], (1 - smoothstep(0.0005, 0.0014, Math.abs(p[1] - MY - 0.0002))) * (1 - smoothstep(0.012, 0.0175, Math.abs(p[0]) / MW)));
     const dtU = teethU.d(p[0], p[1], p[2]), dtL = teethL.d(p[0], p[1], p[2]), dtg = tongue.d(p[0], p[1], p[2]);
     if (dtU < 0.0012 || dtL < 0.0012) c = tint(c, [0.78, 0.74, 0.68], 1 - smoothstep(-0.0008, 0.0012, Math.min(dtU, dtL)));
     else if (dtg < 0.0012) c = tint(c, [0.52, 0.2, 0.2], 1 - smoothstep(-0.0008, 0.0012, dtg));
     const dn = Math.min(nostrils[0].d(p[0], p[1], p[2]), nostrils[1].d(p[0], p[1], p[2]));
-    if (dn < 0.004) c = tint(c, [0.25, 0.1, 0.09], (1 - smoothstep(-0.001, 0.004, dn)) * 0.75);
+    if (dn < 0.004) c = tint(c, [0.36, 0.17, 0.15], (1 - smoothstep(-0.001, 0.0035, dn)) * 0.55);
     // the eye fissure: a soft pink-brown rim, then the lash line (dark, thicker along the upper lid, a short flick at the lifted outer corner)
     let dsock = 1, sIdx = 0;
     for (let i = 0; i < 2; i++) { const d = sockets[i].d(p[0], p[1], p[2]); if (d < dsock) { dsock = d; sIdx = i; } }
