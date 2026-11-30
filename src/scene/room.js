@@ -5,7 +5,7 @@
 // The layout contract (src/scene/layout.js) is untouched: only the rendering language changed.
 import * as THREE from "three";
 import { ROOM, FRONT, FOOTPRINTS } from "./layout.js";
-import { createCanvas, textureFrom, rng, applyBoxUV, woodBox, StaticBatcher } from "./util.js";
+import { createCanvas, textureFrom, rng, applyBoxUV, woodBox, StaticBatcher, roundRectPath } from "./util.js";
 import { drawSignBoard, FONT } from "./artwork.js";
 import { atlasPlane } from "./assets.js";
 import { makeNeonMaterial } from "./materials.js";
@@ -197,6 +197,19 @@ function paintMural(kind, ppm) {
 
   // ink wainscot with a dot-grid, then the coral / sun / cyan belt
   rect(c0, c1, 0, WAINSCOT, PAL.ink);
+  // panelled wainscot: tall rounded tiles a shade lighter than the field with a coral / sun / cyan tick each, so the lower wall is a graphic
+  // surface instead of one flat navy mass
+  {
+    const pw = .6, gap = .04, y0p = .13, y1p = WAINSCOT - .07, ticks = [PAL.coral, PAL.sun, PAL.cyan];
+    let n = 0;
+    for (let c = c0 + .05; c + pw < c1 - .02; c += pw + gap, n++) {
+      const xa = X(c), xb = X(c + pw);
+      g.fillStyle = "rgba(132,150,255,.12)";
+      roundRectPath(g, Math.min(xa, xb), Y(y1p), Math.abs(xb - xa), (y1p - y0p) * ppm, .045 * ppm); g.fill();
+      g.strokeStyle = "rgba(255,246,227,.10)"; g.lineWidth = Math.max(1, .004 * ppm); g.stroke();
+      rect(c + pw / 2 - .07, c + pw / 2 + .07, y1p - .07, y1p - .045, ticks[n % 3]);
+    }
+  }
   g.fillStyle = "rgba(255,246,227,.075)";
   const step = .08, r = Math.max(1.1, .0075 * ppm);
   for (let c = c0 + step / 2; c < c1; c += step) for (let y = step / 2; y < WAINSCOT - .02; y += step) { g.beginPath(); g.arc(X(c), Y(y), r, 0, Math.PI * 2); g.fill(); }
@@ -423,6 +436,32 @@ export function buildRoom(ctx) {
   ceiling.receiveShadow = false;
   ceiling.castShadow = true; // the roof blocks the sun: daylight enters through the windows only, like the light shafts show
   scene.add(ceiling);
+  // graphic ceiling: the walls' coral / sun / cyan belt runs round the room again, 0.5 m in from the walls, and a vinyl-ring emblem sits above the
+  // central aisle (centred on x = 0, between the two LED rows). Flat colour decals: no draw-call cost beyond three shared materials.
+  {
+    const belt = [[pickMat(m, "paintedCoral", "painted"), 0], [pickMat(m, "paintedSun", "painted"), .075], [pickMat(m, "paintedCyan", "painted"), .15]];
+    const bw = .05, x0 = ROOM.x0 + .5, x1 = ROOM.x1 - .5, z0 = ROOM.zBack + .5, z1 = ROOM.zFront - .5, cy = H - .003;
+    for (const [mat, off] of belt) {
+      const ax0 = x0 + off, ax1 = x1 - off, az0 = z0 + off, az1 = z1 - off;
+      B.box(ax1 - ax0 + bw, .004, bw, mat, [(ax0 + ax1) / 2, cy, az0], [0, 0, 0], { bevel: .001, cast: false });
+      B.box(ax1 - ax0 + bw, .004, bw, mat, [(ax0 + ax1) / 2, cy, az1], [0, 0, 0], { bevel: .001, cast: false });
+      B.box(bw, .004, az1 - az0, mat, [ax0, cy, (az0 + az1) / 2], [0, 0, 0], { bevel: .001, cast: false });
+      B.box(bw, .004, az1 - az0, mat, [ax1, cy, (az0 + az1) / 2], [0, 0, 0], { bevel: .001, cast: false });
+    }
+    const S = quality.id === "low" ? 512 : 1024, R = S / 2;
+    const c = createCanvas(S), g = c.getContext("2d");
+    const ring = (r, color) => { g.fillStyle = color; g.beginPath(); g.arc(R, R, r * R, 0, Math.PI * 2); g.fill(); };
+    ring(1, PAL.coral); ring(.9, PAL.paper); ring(.86, PAL.sun); ring(.72, PAL.paper); ring(.68, PAL.cyan); ring(.54, PAL.paper); ring(.5, PAL.ink0);
+    g.strokeStyle = "rgba(255,246,227,.16)"; g.lineWidth = Math.max(1, S * .002);
+    for (let r = .22; r < .48; r += .035) { g.beginPath(); g.arc(R, R, r * R, 0, Math.PI * 2); g.stroke(); }
+    ring(.2, PAL.coral); ring(.03, PAL.paper);
+    const tex = textureFrom(c, { srgb: true, repeat: false, anisotropy: quality.anisotropy });
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: .8, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: .42, name: "ceilingEmblem" });
+    ctx.owned.push(mat, tex);
+    const emblem = new THREE.Mesh(new THREE.CircleGeometry(.92, 64), mat);
+    emblem.rotation.set(Math.PI / 2, 0, .4); emblem.position.set(0, H - .004, -.4);
+    scene.add(emblem);
+  }
   // linear LED panels (slim ink housing, emissive diffuser)
   for (const z of [-4.2, -1.6, .9, 3.3]) {
     for (const x of [-1.6, 1.6]) {
@@ -566,37 +605,84 @@ export function buildRoom(ctx) {
     bx += w + .15;
     out.texturesToDispose.push(tex);
   }
-  // parked car, lamp post and tree on the street (seen through the windows)
-  const carMat = new THREE.MeshStandardMaterial({ color: 0xf0584a, roughness: .3, metalness: .15, envMapIntensity: 1.3 });
-  const creamMat = new THREE.MeshStandardMaterial({ color: 0xfff1d2, roughness: .45 });
-  const darkGlass = new THREE.MeshStandardMaterial({ color: 0x14183a, roughness: .1, metalness: .5 });
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x14173a, roughness: .9 });
+  // parked car, lamp post, tree, bench and bike on the street (seen through the windows). Everything uses the same 4-step cel ramp as the
+  // flat-colour towers (v1's faceted blobs and a dark smooth car lump read as 2005 mobile next to them).
+  const ramp = (() => {
+    const t = new THREE.DataTexture(new Uint8Array([96, 168, 226, 255]), 4, 1, THREE.RedFormat);
+    t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true;
+    return t;
+  })();
+  ctx.owned.push(ramp);
+  const toon = (color) => { const mat = new THREE.MeshToonMaterial({ color, gradientMap: ramp }); ctx.owned.push(mat); return mat; };
+  const carMat = toon(0xff6a55);
+  const creamMat = toon(0xfff1d2);
+  const glassMat = toon(0x8fd2ff);
+  const tireMat = toon(0x232a57);
+  const stripeMat = toon(0xffc83d);
   const car = new THREE.Group();
   car.position.set(-1.7, 0, zF + 5.6);
   car.rotation.y = .04;
   const add = (geo, mat, pos, rot) => { const mesh = new THREE.Mesh(geo, mat); mesh.position.set(...pos); if (rot) mesh.rotation.set(...rot); mesh.castShadow = true; mesh.receiveShadow = true; car.add(mesh); return mesh; };
   add(woodBox(4.2, .62, 1.7, { bevel: .22, tile: 2 }), carMat, [0, .58, 0]);
   add(woodBox(2.3, .55, 1.55, { bevel: .2, tile: 2 }), carMat, [-.1, 1.08, 0]);
-  add(woodBox(2.1, .4, 1.58, { bevel: .12, tile: 2 }), darkGlass, [-.1, 1.1, 0]);
+  add(woodBox(2.1, .36, 1.6, { bevel: .12, tile: 2 }), glassMat, [-.1, 1.1, 0]);
+  add(woodBox(2.24, .05, 1.2, { bevel: .02, tile: 2 }), stripeMat, [-.1, 1.38, 0]);
   add(woodBox(4.22, .06, 1.72, { bevel: .02, tile: 2 }), creamMat, [0, .45, 0]);
-  for (const x of [-1.4, 1.4]) for (const z of [-.85, .85]) add(new THREE.CylinderGeometry(.33, .33, .22, 24), tireMat, [x, .33, z], [Math.PI / 2, 0, 0]);
+  for (const x of [-1.4, 1.4]) for (const z of [-.85, .85]) {
+    add(new THREE.CylinderGeometry(.33, .33, .22, 24), tireMat, [x, .33, z], [Math.PI / 2, 0, 0]);
+    add(new THREE.CylinderGeometry(.17, .17, .235, 16), creamMat, [x, .33, z], [Math.PI / 2, 0, 0]);
+  }
   for (const z of [-.6, .6]) add(new THREE.SphereGeometry(.12, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .92, .7).multiplyScalar(2.5) }), [2.1, .66, z]);
   bakeStatic(car);
   exterior.add(car);
   const post = new THREE.Group();
   post.position.set(3.4, 0, zF + 3.3);
-  const iron = new THREE.MeshStandardMaterial({ color: 0x1b2145, roughness: .45, metalness: .5 });
+  const iron = new THREE.MeshStandardMaterial({ color: 0x2a3366, roughness: .45, metalness: .5 });
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(.05, .08, 4.2, 10), iron); pole.position.y = 2.1; pole.castShadow = true; post.add(pole);
   const lamp = new THREE.Mesh(new THREE.SphereGeometry(.2, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .9, .65).multiplyScalar(2) })); lamp.position.y = 4.35; post.add(lamp);
   exterior.add(post);
+  // street tree on the pavement: smooth canopy of overlapping spheres, a lit top lobe, ink-violet trunk
   const tree = new THREE.Group();
-  tree.position.set(-5.2, 0, zF + 4.6);
-  tree.scale.setScalar(.7);
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.12, .18, 2.6, 8), new THREE.MeshStandardMaterial({ color: 0x4a3a52, roughness: 1 })); trunk.position.y = 1.3; trunk.castShadow = true; tree.add(trunk);
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x35d99d, roughness: .7, flatShading: true });
-  for (let i = 0; i < 6; i++) { const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(.9 + (i % 3) * .2, 1), leafMat); blob.position.set(Math.sin(i * 1.9) * .8, 3 + (i % 3) * .4, Math.cos(i * 2.3) * .8); blob.castShadow = true; tree.add(blob); }
+  tree.position.set(-4.5, 0, zF + 2.9);
+  tree.scale.setScalar(.72);
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.12, .18, 2.6, 12), toon(0x5a4668)); trunk.position.y = 1.3; tree.add(trunk);
+  const leafDark = toon(0x16a06c), leafLight = toon(0x49c987);
+  const canopy = [[0, 3.2, 0, 1.15], [-.85, 3.0, .3, .85], [.85, 3.05, -.2, .9], [.1, 4.0, .1, .85], [-.35, 3.7, -.7, .7], [.5, 3.6, .7, .7]];
+  canopy.forEach(([x, y, z, r], i) => { const blob = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), i === 3 ? leafLight : leafDark); blob.position.set(x, y, z); tree.add(blob); });
   bakeStatic(tree);
   exterior.add(tree);
+  // pavement bench (ink frame, sun slats) facing the shop, and a coral bike propped against the lamp post (not on the low tier: draw-call diet)
+  if (quality.id !== "low") {
+    const bench = new THREE.Group();
+    bench.position.set(-2.3, 0, zF + 2.7);
+    const ink = toon(0x2a3366), slat = toon(0xffc83d);
+    for (const sx of [-.7, .7]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(.06, .45, .5), ink); leg.position.set(sx, .225, 0); bench.add(leg); }
+    for (let i = 0; i < 4; i++) { const sl = new THREE.Mesh(new THREE.BoxGeometry(1.6, .04, .1), slat); sl.position.set(0, .46, -.17 + i * .115); bench.add(sl); }
+    for (let i = 0; i < 3; i++) { const sl = new THREE.Mesh(new THREE.BoxGeometry(1.6, .1, .035), slat); sl.position.set(0, .66 + i * .13, -.24); sl.rotation.x = -.12; bench.add(sl); }
+    bench.rotation.y = Math.PI;      // back to the street, seat facing the shop
+    exterior.add(bakeStatic(bench));
+    const bike = new THREE.Group();
+    bike.position.set(3.05, 0, zF + 3.05);
+    bike.rotation.y = -.35;
+    const frameM = toon(0xff6a55), tyre = toon(0x232a57);
+    for (const wx of [-.42, .42]) { const wheel = new THREE.Mesh(new THREE.TorusGeometry(.33, .028, 8, 28), tyre); wheel.position.set(wx, .36, 0); bike.add(wheel); }
+    const bar = (x0, y0, x1, y1) => { const len = Math.hypot(x1 - x0, y1 - y0); const m1 = new THREE.Mesh(new THREE.CylinderGeometry(.018, .018, len, 8), frameM); m1.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0); m1.rotation.z = Math.atan2(-(x1 - x0), y1 - y0); bike.add(m1); };
+    bar(-.42, .36, -.1, .72); bar(-.1, .72, .3, .72); bar(.3, .72, .42, .36); bar(-.1, .72, -.05, .36); bar(-.42, .36, -.05, .36); bar(-.05, .36, .3, .72);
+    const saddle = new THREE.Mesh(new THREE.BoxGeometry(.2, .035, .09), tyre); saddle.position.set(-.12, .77, 0); bike.add(saddle);
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(.05, .035, .5), tyre); handle.position.set(.31, .78, 0); bike.add(handle);
+    exterior.add(bakeStatic(bike));
+    // painted sun stripe along the curb and a vinyl-disc decal on the pavement in front of the left window (the pavement was one empty lilac field)
+    const curbStripe = new THREE.Mesh(new THREE.BoxGeometry(40, .012, .07), toon(0xffc83d)); curbStripe.position.set(0, .052, zF + 3.52); exterior.add(curbStripe);
+    const dc = createCanvas(512), dg = dc.getContext("2d"), DR = 256;
+    const dring = (r, color) => { dg.fillStyle = color; dg.beginPath(); dg.arc(DR, DR, r * DR, 0, Math.PI * 2); dg.fill(); };
+    dring(1, PAL.paper); dring(.94, PAL.coral); dring(.82, PAL.ink); dring(.62, PAL.sun); dring(.54, PAL.ink); dring(.3, PAL.cyan); dring(.06, PAL.paper);
+    const dTex = textureFrom(dc, { srgb: true, repeat: false, anisotropy: 4 });
+    const dMat = new THREE.MeshStandardMaterial({ map: dTex, transparent: true, roughness: .8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false });
+    ctx.owned.push(dTex, dMat);
+    const decal = new THREE.Mesh(new THREE.CircleGeometry(.85, 48), dMat);
+    decal.rotation.set(-Math.PI / 2, 0, .5); decal.position.set(-1.7, .006, zF + 1.8); decal.receiveShadow = true; decal.renderOrder = 1;
+    exterior.add(decal);
+  }
   const sky = new THREE.Mesh(new THREE.SphereGeometry(90, 32, 16), new THREE.MeshBasicMaterial({ map: skyTexture(), side: THREE.BackSide, fog: false, depthWrite: false, color: new THREE.Color(1.28, 1.28, 1.28) }));
   sky.renderOrder = -10;
   sky.position.set(0, 0, 0);
@@ -653,7 +739,7 @@ export function buildRoom(ctx) {
     }
     // a second car that drives past now and then (sun-yellow cab)
     const traffic = car.clone(true);
-    const trafficMat = new THREE.MeshStandardMaterial({ color: 0xf5b92f, roughness: .3, metalness: .15, envMapIntensity: 1.3 });
+    const trafficMat = toon(0xffc83d);
     traffic.traverse((o) => { if (o.isMesh && o.material === carMat) o.material = trafficMat; });
     traffic.visible = false; traffic.position.set(0, 0, zF + 9.2); traffic.rotation.y = 0;
     exterior.add(traffic);

@@ -1,9 +1,9 @@
-/* Self-hosted fonts (no third-party requests), SIL Open Font License. Paths are relative to this file.
-   Art direction v2 type system (docs/ART_DIRECTION.md §3):
+/* Self-hosted fonts (no third-party requests), SIL Open Font License 1.1. Paths are relative to this file.
+   Type system of art direction v2 (docs/ART_DIRECTION.md section 3), vendored by `npm run vendor` from @fontsource:
      Unbounded      display / titles / signage   (400, 600, 800, 900)
      Space Grotesk  UI / body                    (400, 500, 600, 700)
      JetBrains Mono HUD / labels / numbers       (400, 500, 700)
-   The v1 families (Poppins, Anton, Caveat, Permanent Marker, Special Elite, Playfair Display, Dirtyline) are retired. */
+   No other family is shipped: the v1 faces were removed with their licence notes. */
 @font-face { font-family: "Unbounded"; font-style: normal; font-weight: 400; font-display: swap; src: url("unbounded-latin-400-normal.woff2") format("woff2"); }
 @font-face { font-family: "Unbounded"; font-style: normal; font-weight: 600; font-display: swap; src: url("unbounded-latin-600-normal.woff2") format("woff2"); }
 @font-face { font-family: "Unbounded"; font-style: normal; font-weight: 800; font-display: swap; src: url("unbounded-latin-800-normal.woff2") format("woff2"); }

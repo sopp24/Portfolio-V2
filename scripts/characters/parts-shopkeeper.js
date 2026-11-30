@@ -3,10 +3,10 @@
 // Everything is an SDF sculpt in character space (metres, feet at y = 0, facing +z, the character's LEFT is +x), baked by bake.mjs.
 // Shared helpers (sdf.js, parts.js, rig.js, util.js) are imported read-only; everything specific to this character lives here.
 import {
-  ellipsoid, ellipsoidAxes, ellipsoidRot, capsule, torus, roundBox, plane, union, subtract, intersect, displace, fromFn,
+  ellipsoid, ellipsoidAxes, ellipsoidRot, capsule, torus, roundBox, strand, union, subtract, fromFn,
   smoothstep, mix, clamp, noise3, len3, smin, smax
 } from "./sdf.js";
-import { hairLine, hairShell, scalpPoint, withAO, boundsFrom, BODY_BONES, bodyWeights } from "./parts.js";
+import { hairShell, scalpPoint, withAO, boundsFrom, BODY_BONES, bodyWeights } from "./parts.js";
 import { surfaceZ } from "./head.js";
 import { proximityWeights } from "./rig.js";
 
@@ -64,7 +64,7 @@ export function polyTube(pts, radii) {
 }
 
 // Many small shapes with a uniform grid: only the shapes whose bounding sphere is near the query point are evaluated, and they are
-// merged with a smooth minimum. Used for the hundreds of hair ringlets.
+// merged with a smooth minimum. Used for the hundreds of hair curls.
 export function shapeCloud(shapes, { k = 0.003, cell = 0.03 } = {}) {
   let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
   for (const s of shapes) for (let a = 0; a < 3; a++) { mn[a] = Math.min(mn[a], s.c[a] - s.r); mx[a] = Math.max(mx[a], s.c[a] + s.r); }
@@ -113,32 +113,9 @@ export function shapeCloud(shapes, { k = 0.003, cell = 0.03 } = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// HAIR: short dense black curls. A thick dense cap (the volume) + several hundred small corkscrew ringlets lying on it (the curl
-// texture, broken silhouette) + a few loose wavy curls on the forehead. Built in HEAD-LOCAL coordinates.
+// HAIR: short dense black curls. A dense cap (the volume) + about 300 springy curls that crawl over it (crawlLock: evenly spread roots,
+// flow away from the crown, helix around the path) + ten loose wavy curls on the forehead (their own finer part). HEAD-LOCAL coordinates.
 // ---------------------------------------------------------------------------------------------
-// one corkscrew: root p (on the surface), outward normal n, axis direction a, helix radius R, tube radius r
-function ringlet({ p, n, a, len, R, turns, r, droop = 0, phase = 0, grow = 0.35 }) {
-  a = v3.norm(a);
-  let u = v3.cross(a, n);
-  if (v3.len(u) < 0.2) u = v3.cross(a, [0, 1, 0]);
-  u = v3.norm(u);
-  const w = v3.cross(a, u);
-  const M = Math.max(8, Math.round(turns * 7) + 2);
-  const pts = [], rad = [];
-  for (let i = 0; i <= M; i++) {
-    const t = i / M, ang = phase + turns * 2 * Math.PI * t;
-    const rho = R * (0.45 + 0.55 * smoothstep(0, grow, t));
-    const up = Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.05)), 0.7) * 0.0; // (kept flat: the coil stays on the surface)
-    pts.push([
-      p[0] + a[0] * len * t + u[0] * Math.cos(ang) * rho + w[0] * Math.sin(ang) * rho + n[0] * up,
-      p[1] + a[1] * len * t + u[1] * Math.cos(ang) * rho + w[1] * Math.sin(ang) * rho + n[1] * up - droop * t * t,
-      p[2] + a[2] * len * t + u[2] * Math.cos(ang) * rho + w[2] * Math.sin(ang) * rho + n[2] * up
-    ]);
-    rad.push(r * (1 - 0.5 * t * t) * (t < 0.08 ? 0.8 + t * 2.5 : 1));
-  }
-  return polyTube(pts, rad);
-}
-
 // a loose, wavy curl hanging from p (the fringe)
 function looseCurl({ p, dir, len, amp, waves, r, droop, side = 1 }) {
   const a = v3.norm(dir);
@@ -160,109 +137,164 @@ function looseCurl({ p, dir, len, amp, waves, r, droop, side = 1 }) {
   return polyTube(pts, rad);
 }
 
+// A lock that crawls over the hair surface: starts at `start`, walks along `dir0` (bending down with gravity and clinging to `surf` at height
+// `hover`), then winds a helix of radius A (wavelength wl) around that path, so it reads as a springy curl lying on the scalp.
+// Returns a polyTube (radius profile `r`, tapering to the tip).
+function crawlLock(surf, start, dir0, { len, step = 0.0032, hover = 0.0036, grav = 0.3, A = 0.0042, wl = 0.017, phase = 0, r = 0.004, helix = 1, tipCurl = 0 }) {
+  const N = Math.max(7, Math.round(len / step));
+  const c = [], nn = [];
+  let p = start.slice(), dir = v3.norm(dir0);
+  for (let i = 0; i <= N; i++) {
+    let g = gradOf(surf, p, 0.002);
+    c.push(p.slice()); nn.push(g);
+    // follow the surface: remove most of the normal component, add gravity, then step
+    const dn = v3.dot(dir, g);
+    dir = v3.norm(v3.add(v3.sub(dir, v3.mul(g, dn * 0.9)), v3.mul([0, -1, 0], grav * (0.4 + i / N) * 0.5)));
+    p = v3.add(p, v3.mul(dir, step));
+    const d = surf.d(p[0], p[1], p[2]);
+    p = v3.sub(p, v3.mul(g, (d - hover) * 0.75));
+  }
+  const pts = [], rad = [];
+  for (let i = 0; i <= N; i++) {
+    const t = i / N;
+    const a = c[Math.max(0, i - 1)], b = c[Math.min(N, i + 1)];
+    const T = v3.norm(v3.sub(b, a));
+    const nrm = v3.norm(v3.sub(nn[i], v3.mul(T, v3.dot(nn[i], T))));
+    const B = v3.cross(T, nrm);
+    const ramp = smoothstep(0, 0.12, t) * (1 - 0.35 * t) * (1 + tipCurl * smoothstep(0.55, 1, t));
+    const ph = phase + (c.length > 1 ? (i * step / wl) * Math.PI * 2 : 0);
+    const off = A * ramp * helix;
+    pts.push(v3.add(c[i], v3.add(v3.mul(nrm, Math.sin(ph) * off * 0.9), v3.mul(B, Math.cos(ph) * off))));
+    rad.push(r * (t < 0.06 ? 0.75 + t * 4 : 1) * (1 - 0.45 * t * t));
+  }
+  return polyTube(pts, rad);
+}
+
 export function curlyHair(ctx, opt = {}) {
   const { q, HS, hc, local, head } = ctx;
-  const HAIR = opt.color || [0.05, 0.043, 0.047];
+  const HAIR = opt.color || [0.045, 0.038, 0.036];
   const sk = head.raw;
+  const hi = q.hair.h < 0.0025;
   const g3 = (x, y, z, c, sx, sy, sz) => Math.exp(-(((x - c[0]) / sx) ** 2 + ((y - c[1]) / sy) ** 2 + ((z - c[2]) / sz) ** 2));
-  const line = hairLine({ front: opt.front ?? 0.073, sideRecede: opt.sideRecede ?? 0.016, side: opt.side ?? 0.004, back: opt.back ?? -0.05 });
+  // the hairline by azimuth around the skull (0 = straight ahead, 90 = above the ear, 180 = nape): high on the forehead, down to a short
+  // sideburn at the temples, clear of the ear, then down to the nape. A soft wobble keeps the edge natural.
+  const knots = [[0, 0.08], [30, 0.074], [50, 0.052], [63, 0.03], [73, 0.022], [81, 0.038], [100, 0.04], [113, 0.03], [128, 0.0], [150, -0.04], [180, -0.06]];
+  const line = (x, z) => {
+    const a = (Math.atan2(Math.abs(x), z + 0.012) * 180) / Math.PI;
+    let i = 0;
+    while (i < knots.length - 2 && a > knots[i + 1][0]) i++;
+    const t = smoothstep(knots[i][0], knots[i + 1][0], a);
+    return mix(knots[i][1], knots[i + 1][1], t) + 0.0014 * Math.sin(x * 210 + z * 40) + 0.0018 * Math.sin(x * 97 + 1.3);
+  };
   // thickness fields (metres): volume on top and front-top, fuller sides above the ears, soft pad at the back of the head
   const extra = (x, y, z) =>
-    0.017 * g3(x, y, z, [0, 0.108, 0.026], 0.062, 0.04, 0.07) +
-    0.007 * g3(x, y, z, [-0.07, 0.056, 0.0], 0.03, 0.05, 0.07) + 0.007 * g3(x, y, z, [0.07, 0.056, 0.0], 0.03, 0.05, 0.07) +
-    0.007 * g3(x, y, z, [0, 0.05, -0.085], 0.07, 0.06, 0.04);
-  const cap = hairShell(sk, line, { thick: 0.0125, thin: 0.0034, feather: 0.036, extra });
+    0.028 * g3(x, y, z, [0, 0.108, 0.02], 0.068, 0.05, 0.08) +
+    0.012 * g3(x, y, z, [0, 0.094, 0.064], 0.055, 0.032, 0.04) +
+    0.017 * g3(x, y, z, [-0.074, 0.066, -0.005], 0.036, 0.055, 0.075) + 0.017 * g3(x, y, z, [0.074, 0.066, -0.005], 0.036, 0.055, 0.075) +
+    0.006 * g3(x, y, z, [0, 0.05, -0.085], 0.07, 0.06, 0.04);
+  const cap = hairShell(sk, line, { thick: 0.0105, thin: 0.0032, feather: 0.034, extra });
   const surf = cap.solid;
-  const rand = rng(opt.seed ?? 7);
+  const rand = rng(opt.seed ?? 11);
+  const C = [0, 0.032, -0.012];     // rays are cast from here
+  const crown = [0.004, 0.118, -0.03]; // the whorl: hair flows away from it
 
-  // --- ringlets laid on the cap ------------------------------------------------------------------------------
-  const rings = [];
-  const C = [0, 0.032, -0.012]; // rays are cast from here
-  const hiLod = q.hair.h < 0.0025;
-  const K = hiLod ? 1 : 1.5;   // the lo level of detail uses fewer, chunkier ringlets (its voxel cannot carry thin tubes)
-  const rMin = q.hair.h * 0.8;  // never thinner than the voxel can carry
-  const addRing = (az, el, { lift = 0.25, grav = 0.5, size = 1, down = 0, sink = 0.0035 } = {}) => {
+  // scale of everything per level of detail: lo cannot carry the fine curls, so it gets fewer, chunkier ones
+  const S = hi ? 1 : 1.55;
+  const r0 = hi ? 0.0040 : 0.0062;
+  const locks = [];
+  const roots = [];
+  const minD = (hi ? 0.0112 : 0.0165) * (opt.spacing ?? 1);
+  const tryLock = (az, el, o = {}) => {
     const { p, n } = scalpPoint(surf, az, el, C);
     const hl = line(p[0], p[2]);
-    if (p[1] < hl - 0.003) return false;
-    const t1 = v3.norm(v3.cross(n, [0.3, 1, 0.2])), t2 = v3.cross(n, t1);
-    const phi = rand() * Math.PI * 2;
-    let dir = v3.add(v3.mul(t1, Math.cos(phi)), v3.mul(t2, Math.sin(phi)));
-    const side = 1 - Math.max(0, n[1]);
-    dir = v3.add(dir, v3.mul([0, -1, 0], grav * side + down));
-    dir = v3.add(dir, v3.mul(n, lift * (0.5 + rand())));
-    const sz = size * (0.85 + 0.35 * rand());
-    rings.push(ringlet({
-      p: v3.sub(p, v3.mul(n, sink)), n, a: dir, len: (0.03 + 0.012 * rand()) * sz * (hiLod ? 1 : 1.15), R: (0.0064 + 0.0012 * rand()) * sz * K, turns: 2.1 + rand() * 0.9 - (hiLod ? 0 : 0.2),
-      r: Math.max(rMin, (0.0033 + 0.0004 * rand()) * (0.9 + 0.2 * sz) * (hiLod ? 1 : 1.2)), droop: 0.006 * side * rand(), phase: rand() * 6.28
+    if (p[1] < hl + (o.margin ?? 0.0)) return false;
+    for (const q2 of roots) { const dx = p[0] - q2[0], dy = p[1] - q2[1], dz = p[2] - q2[2]; if (dx * dx + dy * dy + dz * dz < minD * minD * (o.dens ?? 1)) return false; }
+    roots.push(p);
+    // growth direction: away from the crown, along the surface, with some randomness
+    let away = v3.sub(p, crown);
+    away = v3.norm(v3.sub(away, v3.mul(n, v3.dot(away, n))));
+    const side = v3.cross(n, away);
+    const ang = (rand() - 0.5) * 2 * (o.spread ?? 0.9);
+    let dir = v3.add(v3.mul(away, Math.cos(ang)), v3.mul(side, Math.sin(ang)));
+    dir = v3.add(dir, v3.mul(n, (o.lift ?? 0.25) * (0.5 + rand())));
+    const k = 0.85 + 0.35 * rand();
+    locks.push(crawlLock(surf, v3.sub(p, v3.mul(n, 0.0035)), dir, {
+      len: (o.len ?? 0.036) * (0.8 + 0.5 * rand()) * (hi ? 1 : 1.2), grav: o.grav ?? 0.3, hover: 0.0034 * S * (0.9 + 0.3 * rand()),
+      A: (0.0042 * S) * k * (rand() < 0.28 ? 0.45 : 1), wl: (0.0165 * S) * (0.85 + 0.35 * rand()), phase: rand() * 6.28, r: r0 * (0.9 + 0.25 * rand()), tipCurl: rand() < 0.4 ? 0.5 : 0
     }));
     return true;
   };
-  const tries = Math.round((opt.count ?? 430) / (K * K));
-  for (let i = 0; i < tries; i++) {
+  // 1) the mass: roots spread evenly over the scalp (Poisson-style rejection), coverage first
+  const target = Math.round((opt.count ?? 330) / (S * S));
+  for (let i = 0; i < target * 14 && locks.length < target; i++) {
     const az = (rand() * 2 - 1) * 180;
-    const sinEl = -0.3 + rand() * 1.3;
-    if (sinEl > 1) continue;
-    const el = (Math.asin(clamp(sinEl, -1, 1)) * 180) / Math.PI;
-    const { p } = scalpPoint(surf, az, el, C);
-    if (p[1] < line(p[0], p[2]) + 0.012 * rand()) continue;
-    addRing(az, el);
+    const el = (Math.asin(clamp(-0.45 + rand() * 1.45, -1, 1)) * 180) / Math.PI;
+    tryLock(az, el, { margin: 0.006 * rand() });
   }
-  // hairline: ringlets hanging down over the temples, behind the ears and on the nape so the cap never shows an edge
-  for (let i = 0, got = 0; i < 2600 && got < Math.round(120 / K); i++) {
-    const az = (rand() * 2 - 1) * 180, el = -48 + rand() * 56;
-    if (Math.abs(az) < 58) continue; // the front hairline has the fringe below
+  // 2) lower edge (temples, behind the ears, nape): short locks hanging along the hairline so the cap never shows an edge
+  for (let i = 0, got = 0; i < 4000 && got < Math.round(110 / S); i++) {
+    const az = (rand() * 2 - 1) * 180, el = -50 + rand() * 62;
+    if (Math.abs(az) < 60) continue; // the front hairline has its own fringe below
     const { p } = scalpPoint(surf, az, el, C);
-    const hl = line(p[0], p[2]);
-    if (p[1] < hl - 0.002 || p[1] > hl + 0.016) continue;
-    if (addRing(az, el, { grav: 0.7, down: 0.55, lift: 0.1, size: 0.9, sink: 0.004 })) got++;
+    if (p[1] > line(p[0], p[2]) + 0.014 || p[1] < line(p[0], p[2]) - 0.001) continue;
+    if (tryLock(az, el, { len: 0.026, grav: 0.8, lift: 0.1, dens: 0.55, spread: 0.6 })) got++;
   }
-  // front hairline: a dense row of ringlets leaning forward and down (the fringe), so the cap never shows above the forehead
-  for (let i = 0, got = 0; i < 2600 && got < Math.round(80 / K); i++) {
-    const az = (rand() * 2 - 1) * 64, el = 10 + rand() * 62;
+  // 3) front hairline: a row of curls leaning forward / down over the forehead edge
+  for (let i = 0, got = 0; i < 4000 && got < Math.round(30 / S); i++) {
+    const az = (rand() * 2 - 1) * 70, el = 5 + rand() * 60;
     const { p } = scalpPoint(surf, az, el, C);
-    const hl = line(p[0], p[2]);
-    if (p[1] < hl - 0.002 || p[1] > hl + 0.03) continue;
-    if (addRing(az, el, { grav: 0.3, down: 0.18, lift: 0.7, size: 0.92, sink: 0.004 })) got++;
+    if (p[1] > line(p[0], p[2]) + 0.022 || p[1] < line(p[0], p[2]) - 0.001) continue;
+    if (tryLock(az, el, { len: 0.021, grav: 0.5, lift: 0.5, dens: 0.5, spread: 0.5 })) got++;
   }
-  // silhouette breakers: ringlets sticking outwards on the top and sides
-  for (let i = 0, got = 0; i < 900 && got < Math.round(55 / K); i++) {
-    const az = (rand() * 2 - 1) * 180, el = 5 + rand() * 80;
+  // 4) silhouette breakers: a few curls sticking out on the top and sides
+  for (let i = 0, got = 0; i < 2500 && got < Math.round(80 / S); i++) {
+    const az = (rand() * 2 - 1) * 180, el = 8 + rand() * 78;
     const { p } = scalpPoint(surf, az, el, C);
-    if (p[1] < line(p[0], p[2]) + 0.02) continue;
-    if (addRing(az, el, { lift: 0.9, grav: 0.2, size: 1.05 })) got++;
+    if (p[1] < line(p[0], p[2]) + 0.025) continue;
+    if (tryLock(az, el, { len: 0.046, lift: 1.1, grav: 0.1, dens: 0.3, spread: 1.4 })) got++;
   }
-  // --- loose curls on the forehead (the fringe) ---------------------------------------------------------------------
-  const fringe = [
-    [-0.034, 0.088], [-0.012, 0.09], [0.012, 0.09], [0.03, 0.086], [-0.046, 0.08], [0.044, 0.078]
-  ];
-  fringe.forEach(([x, y], i) => {
-    const z = hairFrontZ(sk, x, y);
-    const L = 0.02 + 0.012 * rand();
-    rings.push(looseCurl({
-      p: [x, y + 0.004, z - 0.002], dir: [x * 0.6 + (rand() - 0.5) * 0.02, -0.032 - 0.01 * rand(), 0.01 + 0.006 * rand()], len: L,
-      amp: 0.0034 + 0.0016 * rand(), waves: 2.2 + rand() * 1.2, r: 0.0021 + 0.0004 * rand(), droop: 0.002, side: i % 2 ? 1 : -1
-    }));
-  });
-  const cloud = shapeCloud(rings, { k: hiLod ? 0.0026 : 0.0042, cell: 0.03 });
+  const cloud = shapeCloud(locks, { k: hi ? 0.0034 : 0.005, cell: 0.03 });
   const hairLocal = fromFn((x, y, z) => {
     const a = cap.d(x, y, z);
-    if (a > 0.04) return a; // far from the cap, no ringlet can matter
+    if (a > 0.04) return a;
     return smin(a, cloud.d(x, y, z), 0.005);
   }, cap.c, cap.r + 0.06);
   const hairWorld = ctx.place(hairLocal);
   const bounds = { min: [-0.135 * HS + hc[0], -0.092 * HS + hc[1], -0.165 * HS + hc[2]], max: [0.135 * HS + hc[0], 0.19 * HS + hc[1], 0.14 * HS + hc[2]] };
-  return [{
-    name: "hair", material: "hair", shape: hairWorld, ...bounds, h: q.hair.h, tris: q.hair.tris, lipschitz: 1.5, error: hiLod ? 0.019 : 0.022,
+  const parts = [{
+    name: "hair", material: "hair", shape: hairWorld, ...bounds, h: q.hair.h, tris: q.hair.tris, lipschitz: 1.5, error: hi ? 0.0045 : 0.014,
     color: withAO((p) => {
       const lp = local(p);
-      const n = noise3(lp[0] * 90 + 3, lp[1] * 90, lp[2] * 90) - 0.5;
-      const k = 1 + n * 0.3;
-      const top = smoothstep(0.02, 0.1, lp[1]) * 0.35; // a little warmer / lighter where the sun hits the top
-      return [HAIR[0] * k * (1 + top * 0.6), HAIR[1] * k * (1 + top * 0.3), HAIR[2] * k * (1 + top * 0.2)];
-    }, hairWorld, { small: 0.0045, large: 0.02, strength: 0.55 }),
+      const id = cloud.nearest(lp[0], lp[1], lp[2]);
+      const kk = id < 0 ? 1 : 0.8 + 0.4 * ((id * 2654435761 >>> 0) % 1000) / 1000;
+      const top = smoothstep(0.02, 0.1, lp[1]) * 0.3;
+      return [HAIR[0] * kk * (1 + top * 0.5), HAIR[1] * kk * (1 + top * 0.3), HAIR[2] * kk * (1 + top * 0.2)];
+    }, hairWorld, { small: 0.005, large: 0.022, strength: 0.7 }),
     rigid: "head", lockBorder: true
   }];
+  // 5) loose curls falling on the forehead and the temples: thin wavy locks, their own part (finer voxel)
+  const fr = [];
+  const rF = hi ? 0.0036 : 0.0042;
+  const fringe = [
+    [-0.046, 0.082, 0.8, 0.04], [-0.032, 0.085, 0.3, 0.046], [-0.017, 0.086, -0.1, 0.038], [-0.004, 0.087, 0.2, 0.048], [0.009, 0.087, -0.3, 0.04],
+    [0.024, 0.086, 0.1, 0.045], [0.04, 0.083, -0.4, 0.038], [0.052, 0.075, -0.8, 0.032]
+  ];
+  fringe.forEach(([x, y, bend, L], i) => {
+    const z = hairFrontZ(sk, x, y);
+    fr.push(looseCurl({
+      p: [x, y + 0.002, z - 0.003], dir: [bend * 0.016 + (rand() - 0.5) * 0.01, -0.03 - 0.008 * rand(), 0.011 + 0.006 * rand()], len: L * (0.9 + 0.3 * rand()),
+      amp: 0.0055 + 0.002 * rand(), waves: 2.0 + rand() * 1.2, r: rF * (0.92 + 0.2 * rand()), droop: 0.0035, side: i % 2 ? 1 : -1
+    }));
+  });
+  const fringeShape = shapeCloud(fr, { k: 0.002, cell: 0.03 });
+  const fringeLocal = fromFn((x, y, z) => fringeShape.d(x, y, z), fringeShape.c, fringeShape.r + 0.01);
+  const fringeWorld = ctx.place(fringeLocal);
+  const fb = boundsFrom([[-0.08 * HS + hc[0], 0.02 * HS + hc[1], 0.05 * HS + hc[2]], [0.08 * HS + hc[0], 0.105 * HS + hc[1], 0.13 * HS + hc[2]]], 0.006);
+  parts.push({
+    name: "hairFringe", material: "hair", shape: fringeWorld, ...fb, h: hi ? 0.0012 : 0.0018, tris: hi ? 4200 : 1400, lipschitz: 1.5, error: hi ? 0.006 : 0.014,
+    color: withAO(() => [HAIR[0] * 1.1, HAIR[1] * 1.1, HAIR[2] * 1.1], fringeWorld, { small: 0.004, large: 0.012, strength: 0.4 }), rigid: "head", lockBorder: true
+  });
+  return parts;
 }
 
 // z of the hair surface in front of the forehead at (x, y) (head-local): just in front of the skull
@@ -378,6 +410,7 @@ function axisFrame(a, b) {
 // ---------------------------------------------------------------------------------------------
 // Smooth drape wrinkles: domain-warped directional waves in patches (soft pinched valleys, wide glossy ridges) + big lumps. No ridged noise:
 // sharp ridge lines turned into stair-steps at the voxel scale.
+let FOLD_FINE = 1; // set per level of detail by jacketParts (the lo voxel cannot carry the fine crinkles)
 function leatherFolds(x, y, z, amp = 1) {
   const w1 = noise3(x * 5 + 2, y * 5, z * 5 + 7) - 0.5;
   const w2 = noise3(x * 5 + 9, y * 5 + 3, z * 5) - 0.5;
@@ -389,7 +422,24 @@ function leatherFolds(x, y, z, amp = 1) {
   const sH = Math.sin(y * 108 + w1 * 10 + x * 12);
   const waist = smoothstep(1.2, 1.1, y);
   const sharp = (v) => Math.pow(0.5 + 0.5 * v, 1.8) - 0.33;
-  return amp * (0.0092 * lump + 0.0042 * e1 * sharp(s1) + 0.0034 * e2 * sharp(s2) + 0.0038 * waist * sharp(sH));
+  // second octave: crinkles about 16 mm apart, in patches, anisotropic (they run across the chest and above the belt, diagonally from the
+  // armholes), about 2.5 mm deep
+  let fine = 0;
+  if (FOLD_FINE > 0) {
+    // meandering creases: the direction rotates slowly over the surface and the phase is strongly warped, so they never read as ribbing
+    const pe = smoothstep(0.42, 0.74, noise3(x * 6 + 11, y * 6 + 2, z * 6 + 3));
+    const pe2 = smoothstep(0.44, 0.76, noise3(x * 5.5 + 4, y * 5.5 + 8, z * 5.5 + 13));
+    const w3 = noise3(x * 8 + 5, y * 8 + 1, z * 8) - 0.5;
+    const w4 = noise3(x * 13 + 2, y * 13 + 9, z * 13 + 6) - 0.5;
+    const a1 = 6.28 * noise3(x * 2.6 + 7, y * 2.6, z * 2.6 + 1), a2 = 6.28 * noise3(x * 2.4 + 3, y * 2.4 + 5, z * 2.4);
+    const c1 = Math.sin((x * Math.cos(a1) * 0.8 + y * Math.sin(a1) + z * 0.25 * Math.cos(a1 * 2)) * 300 + w3 * 9 + w4 * 4);
+    const c2 = Math.sin((x * Math.cos(a2) + y * Math.sin(a2) * 0.7 + z * 0.2) * 260 + w3 * 8 + w4 * 5 + 2.1);
+    const belt = smoothstep(1.2, 1.04, y) * smoothstep(0.96, 1.0, y);
+    // the sleeves have their own bunching: keep the crinkles to the torso (fading out over the shoulder / upper arm)
+    const torso = 1 - smoothstep(0.1, 0.17, Math.abs(x));
+    fine = FOLD_FINE * 0.0024 * torso * (pe * (0.7 + 0.6 * belt) * sharp(c1) + pe2 * 0.8 * sharp(c2));
+  }
+  return amp * (0.0104 * lump + 0.0046 * e1 * sharp(s1) + 0.0034 * e2 * sharp(s2) + 0.0038 * waist * sharp(sH) + fine);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -430,10 +480,10 @@ export function jacketParts(q, { skin }) {
       const r2 = Math.pow(Math.abs(Math.sin((sh / 0.0132) * Math.PI + 0.8 + 2.0 * warp)), 0.8);
       return env * (amp * (0.0044 * r1 - 0.0027) + 0.0016 * (r2 - 0.62) + 0.0034 * lump);
     };
-    const upper = capsule(sh, el, 0.0445, 0.0425);
-    const delt = ellipsoid(sh[0] + s * 0.006, sh[1] + 0.0, sh[2], 0.047, 0.048, 0.047);
-    const elbow = ellipsoid(el[0] + s * 0.004, el[1] - 0.004, el[2] - 0.012, 0.0465, 0.052, 0.046);
-    const lowerRaw = capsule(el, v3.add(cuff, v3.mul(u, 0.03)), 0.0455, 0.0505);
+    const upper = capsule(sh, el, 0.0405, 0.0392);
+    const delt = ellipsoid(sh[0] + s * 0.004, sh[1] - 0.002, sh[2], 0.0415, 0.043, 0.041);
+    const elbow = ellipsoid(el[0] + s * 0.004, el[1] - 0.004, el[2] - 0.012, 0.0432, 0.049, 0.0425);
+    const lowerRaw = capsule(el, v3.add(cuff, v3.mul(u, 0.03)), 0.0432, 0.0495);
     const lower = { c: lowerRaw.c, r: lowerRaw.r + 0.01, d: (x, y, z) => lowerRaw.d(x, y, z) - bunch(x, y, z) };
     let sl = union(0.026, upper, delt, elbow, lower);
     const slFull = sl; // flat end at the cuff (the rolled rim is added below)
@@ -447,20 +497,23 @@ export function jacketParts(q, { skin }) {
 
   // torso
   const body = loft([
-    [0.962, 0.138, 0.092, 0.0], [1.04, 0.145, 0.096, 0.0], [1.12, 0.143, 0.095, 0.0], [1.21, 0.144, 0.097, 0.002],
+    [0.985, 0.1395, 0.0925, 0.0], [1.04, 0.145, 0.096, 0.0], [1.12, 0.143, 0.095, 0.0], [1.21, 0.144, 0.097, 0.002],
     [1.30, 0.143, 0.1, 0.004], [1.38, 0.152, 0.097, 0.002], [1.43, 0.15, 0.09, -0.002]
-  ]);
+  ], 0.008);
   const upperChest = ellipsoid(0, 1.402, 0.0, 0.146, 0.07, 0.09);
   const trap = ellipsoid(0, 1.468, -0.018, 0.078, 0.036, 0.066);
   const shoulders = [-1, 1].map((s) => capsule([s * 0.05, 1.456, -0.012], [s * 0.19, 1.418, 0], 0.041, 0.0475));
-  let base = union(0.06, body, upperChest, trap, ...shoulders, ...sleeves.map((sl) => sl.shape));
+  // the body without the arms: what the torso bones own (used by jacketWeights)
+  const torsoCore = union(0.04, body, upperChest, trap, ...[-1, 1].map((s) => capsule([s * 0.05, 1.456, -0.012], [s * 0.115, 1.44, -0.006], 0.041, 0.043)));
+  // the torso masses blend softly; the sleeves join with a tight blend so no web forms between the arm and the body (the arms hang 5 cm away)
+  let base = union(0.022, union(0.06, body, upperChest, trap, ...shoulders), ...sleeves.map((sl) => sl.shape));
   base = subtract(base, capsule([0, 1.4, -0.012], [0, 1.72, -0.012], 0.05, 0.05), 0.01);
   const baseJ = { c: base.c, r: base.r, d: base.d };
 
   // black bands, laid on the base surface
   const bandCtrl = (s) => [
     // V-band: shoulder -> apex low centre (wide at the shoulder, narrow at the apex)
-    [[s * 0.152, 1.452, 0.01, 0.027], [s * 0.132, 1.41, 0.07, 0.0245], [s * 0.1, 1.325, 0.1, 0.0185], [s * 0.066, 1.215, 0.105, 0.0155], [s * 0.034, 1.118, 0.098, 0.0125], [s * 0.01, 1.062, 0.095, 0.0105]],
+    [[s * 0.152, 1.452, 0.01, 0.031], [s * 0.132, 1.41, 0.07, 0.0275], [s * 0.1, 1.325, 0.1, 0.021], [s * 0.066, 1.215, 0.105, 0.0175], [s * 0.034, 1.118, 0.098, 0.014], [s * 0.01, 1.062, 0.095, 0.0115]],
     // shoulder band: neck base -> outer shoulder, then down the outer sleeve to the cuff
     [[s * 0.07, 1.492, -0.012, 0.0135], [s * 0.12, 1.485, -0.01, 0.0135], [s * 0.17, 1.468, -0.008, 0.0135], [s * 0.226, 1.41, -0.006, 0.0135], [s * 0.246, 1.30, -0.004, 0.0135], [s * 0.262, 1.19, -0.004, 0.0135], [s * 0.275, 1.1, -0.006, 0.0135], [s * 0.285, 1.04, -0.008, 0.0135]]
   ];
@@ -470,6 +523,8 @@ export function jacketParts(q, { skin }) {
     for (let i = 0; i < bands.length; i++) { const v = bands[i](x, y, z); if (v > b) b = v; }
     return b;
   };
+  FOLD_FINE = isHi(q) ? 1 : 0.55;
+  const upperFrames = [1, -1].map((s) => axisFrame(armOf(s).sh, armOf(s).el));
   const gate = (z, z0 = 0.02) => smoothstep(z0, z0 + 0.025, z);
   // emboss field (metres, + = outwards): bands, placket, snap flap pocket, zip pocket + creases
   const decor = (x, y, z) => {
@@ -495,7 +550,19 @@ export function jacketParts(q, { skin }) {
       const abx = B[0] - A[0], aby = B[1] - A[1], l2 = abx * abx + aby * aby;
       const t = clamp(((x - A[0]) * abx + (y - A[1]) * aby) / l2, 0, 1);
       const dd = Math.hypot(x - A[0] - abx * t, y - A[1] - aby * t);
-      e += gate(z) * (-0.0024 * Math.exp(-((dd / 0.0017) ** 2)) + 0.0017 * Math.exp(-(((dd - 0.0072) / 0.0034) ** 2)));
+      e += gate(z) * (-0.0024 * Math.exp(-((dd / 0.0028) ** 2)) + 0.0019 * Math.exp(-(((dd - 0.0095) / 0.0048) ** 2)));
+    }
+    // back yoke seam (a stitched horizontal seam across the shoulder blades) and the set-in sleeve seams around the arm holes
+    if (z < -0.02 && ax < 0.17 && y > 1.3 && y < 1.44) {
+      const yS = 1.376 - 0.03 * (ax / 0.15) ** 2;
+      const g = smoothstep(-0.02, -0.05, z);
+      e -= g * (0.0016 * Math.exp(-(((y - yS) / 0.0016) ** 2)) + 0.0006 * Math.exp(-(((y - yS + 0.0085) / 0.0013) ** 2)));
+    }
+    for (let i = 0; i < 2; i++) {
+      const f = upperFrames[i](x, y, z);
+      if (f.r < 0.075 && f.r > 0.03 && Math.abs(f.s + 0.016) < 0.006) {
+        e -= 0.0014 * Math.exp(-(((f.s + 0.016) / 0.0017) ** 2)) * smoothstep(0.075, 0.06, f.r) * smoothstep(0.03, 0.04, f.r);
+      }
     }
     return e;
   };
@@ -526,14 +593,42 @@ export function jacketParts(q, { skin }) {
   };
   parts.push({
     name: "jacket", material: "leather", shape: jacketShape, ...boundsFrom([[-0.36, 0.95, -0.17], [0.36, 1.64, 0.17]], 0.02),
-    h: q.body.h * 0.66, tris: isHi(q) ? 32000 : 7600, lipschitz: 2.0, error: 0.02,
-    color: withAO(colorJ, jacketShape, { small: 0.012, large: 0.06, strength: 0.6 }),
-    weights: (p) => bodyWeightsFn(p), lockBorder: true
+    h: q.body.h * 0.66, tris: isHi(q) ? 26500 : 7600, lipschitz: 2.0, error: 0.02,
+    color: withAO(colorJ, jacketShape, { small: 0.012, large: 0.06, strength: 0.38 }),
+    weights: jacketWeights(sleeves, torsoCore), lockBorder: true
   });
   return { parts, jacketShape, baseJ, sleeves, bandVal };
 }
 
-const bodyWeightsFn = bodyWeights(BODY_BONES);
+// Skin weights of the jacket (and everything that lives in its shape, V-bands included). Plain proximity skinning pulled the torso side
+// into the raised arm (a torn cape under the armpit in the greeting wave), so the weights are decided by WHICH volume a vertex belongs to:
+// the sleeve tube follows the arm bones, the torso follows hips / spine / chest, and the two only blend inside a narrow band (about 2 cm)
+// at the armpit. `sleeves[i].shape` is the sleeve SDF, `torsoCore` the SDF of the body without the arms.
+const armWeights = (p) => proximityWeights(p, ["upperArm.L", "foreArm.L", "upperArm.R", "foreArm.R"], { power: 4, soft: 0.02 });
+const TORSO_BONES = ["hips", "spine", "chest", "neck"];
+function jacketWeights(sleeves, torsoCore, { lo = -0.006, hi = 0.012 } = {}) {
+  const arms = [["upperArm.L", "foreArm.L"], ["upperArm.R", "foreArm.R"]];
+  return (p) => {
+    const i = p[0] >= 0 ? 0 : 1;
+    const dA = sleeves[i].shape.d(p[0], p[1], p[2]);
+    const dT = torsoCore.d(p[0], p[1], p[2]);
+    const k = smoothstep(lo, hi, dT - dA); // 0 = torso, 1 = arm
+    const acc = new Map();
+    if (k < 0.999) {
+      const w = proximityWeights(p, TORSO_BONES, { power: 4, soft: 0.02 });
+      w.index.forEach((bi, j) => { if (w.weight[j] > 0) acc.set(bi, (acc.get(bi) || 0) + w.weight[j] * (1 - k)); });
+    }
+    if (k > 0.001) {
+      const w = proximityWeights(p, arms[i], { power: 4, soft: 0.02 });
+      w.index.forEach((bi, j) => { if (w.weight[j] > 0) acc.set(bi, (acc.get(bi) || 0) + w.weight[j] * k); });
+    }
+    const top = [...acc.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const sum = top.reduce((t, e) => t + e[1], 0) || 1;
+    const index = [0, 0, 0, 0], weight = [0, 0, 0, 0];
+    top.forEach((e, j) => { index[j] = e[0]; weight[j] = e[1] / sum; });
+    return { index, weight };
+  };
+}
 
 // ---------------------------------------------------------------------------------------------
 // QUILTED STAND-UP COLLAR: a thick ring around the neck, horizontal stitched channels, open and flared at the front, tall at the sides.
@@ -575,7 +670,7 @@ export function collarPart(q) {
   };
   return {
     name: "collar", material: "leather", shape: shell, ...boundsFrom([[-0.13, 1.44, -0.1], [0.13, 1.61, 0.14]], 0.01),
-    h: q.small.h * 0.78, tris: isHi(q) ? 4600 : 1900, lipschitz: 2.2, error: 0.015,
+    h: q.small.h * 0.78, tris: isHi(q) ? 4000 : 1900, lipschitz: 2.2, error: 0.015,
     color: withAO(colorC, shell, { small: 0.006, large: 0.03, strength: 0.6 }), rigid: "chest", lockBorder: false
   };
 }
@@ -583,40 +678,41 @@ export function collarPart(q) {
 // ---------------------------------------------------------------------------------------------
 // WAISTBAND (red rib), BELT STRAP + BUCKLE, FOREARM STRAPS + BUCKLES, METAL TRIMS
 // ---------------------------------------------------------------------------------------------
-const WAIST = { y: 1.0, a: 0.1445, b: 0.0975, zc: 0.0 }; // the jacket's waist ellipse (matches the loft knots at y ~ 1.0)
+const WAIST = { y: 0.99, a: 0.1425, b: 0.0955, zc: 0.0 }; // the jacket's waist ellipse (matches the loft knots at y ~ 1.0)
 const ellipseRho = (x, z, a, b, zc) => Math.hypot(x / a, (z - zc) / b);
 const ellipseRadial = (x, z, a, b, zc) => (ellipseRho(x, z, a, b, zc) - 1) * Math.min(a, b) * 0.92;
 
 export function waistParts(q) {
   const parts = [];
-  // ribbed waistband: vertical ribs, slightly flared below the blousing
+  // ribbed waistband (about 5 cm): vertical ribs, slightly flared under the belt, rounded lower edge, tucked under the jacket hem
   const band = fromFn((x, y, z) => {
-    const a = WAIST.a - 0.0045 + 0.0028 * smoothstep(1.02, 0.96, y), b = WAIST.b - 0.0045 + 0.0028 * smoothstep(1.02, 0.96, y);
+    const fl = 0.003 * smoothstep(0.985, 0.95, y);
+    const a = WAIST.a - 0.0005 + fl, b = WAIST.b + 0.0015 + fl;
     const ang = Math.atan2(x / a, (z - WAIST.zc) / b);
     let d = ellipseRadial(x, z, a, b, WAIST.zc);
-    d -= 0.0011 * (Math.pow(Math.abs(Math.sin(ang * 46)), 0.7) - 0.6);
-    d = smax(d, smax(0.956 - y, y - 1.05, 0.004), 0.004);
+    d -= 0.0007 * (Math.abs(Math.sin(ang * 46)) - 0.6) * smoothstep(0.952, 0.975, y);
+    d = smax(d, smax(0.943 - y, y - 1.03, 0.007), 0.006);
     return d;
-  }, [0, 1.0, 0], 0.3);
+  }, [0, 0.99, 0], 0.3);
   parts.push({
-    name: "waistband", material: "leather", shape: band, ...boundsFrom([[-0.17, 0.95, -0.12], [0.17, 1.06, 0.12]], 0.01),
-    h: q.small.h * 0.8, tris: isHi(q) ? 1800 : 600, lipschitz: 1.8, error: 0.015,
-    color: withAO((p) => shade(RED_RIM, 0.92 + 0.12 * (noise3(p[0] * 40, p[1] * 40, p[2] * 40) - 0.5)), band, { small: 0.006, large: 0.03, strength: 0.5 }),
+    name: "waistband", material: "leather", shape: band, ...boundsFrom([[-0.17, 0.93, -0.12], [0.17, 1.06, 0.12]], 0.01),
+    h: q.small.h * 0.8, tris: isHi(q) ? 2600 : 900, lipschitz: 1.8, error: 0.004,
+    color: withAO((p) => shade(RED_RIM, 0.94 + 0.1 * (noise3(p[0] * 40, p[1] * 40, p[2] * 40) - 0.5)), band, { small: 0.006, large: 0.03, strength: 0.4 }),
     weights: bodyWeights(["hips", "spine", "chest"]), lockBorder: false
   });
   // belt strap: flat black band round the waist over the rib, with a doubled tail near the buckle (wearer's left hip)
-  const BY = 1.0, BW = 0.0145, BT = 0.0026, bA = WAIST.a + 0.0, bB = WAIST.b + 0.0;
+  const BY = WAIST.y, BW = 0.0145, BT = 0.0026, bA = WAIST.a + 0.0, bB = WAIST.b + 0.0;
   const th0 = 62 * Math.PI / 180; // buckle azimuth from the front towards +x
   const belt = fromFn((x, y, z) => {
     const ang = Math.atan2(x / bA, (z - WAIST.zc) / bB);
     const tail = smoothstep(th0 - 0.12, th0 + 0.06, ang) * smoothstep(th0 + 0.62, th0 + 0.42, ang) * 0.0042;
-    const r = ellipseRadial(x, z, bA, bB, WAIST.zc) - (0.0021 + tail);
+    const r = ellipseRadial(x, z, bA, bB, WAIST.zc) - (0.0036 + tail);
     const qx = Math.abs(y - BY) - BW + 0.0012, qy = Math.abs(r) - BT + 0.0012;
     return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - 0.0012;
   }, [0, BY, 0], 0.3);
   parts.push({
     name: "belt", material: "leather", shape: belt, ...boundsFrom([[-0.17, 0.96, -0.12], [0.17, 1.04, 0.12]], 0.01),
-    h: q.small.h * 0.8, tris: isHi(q) ? 1400 : 440, lipschitz: 1.5, error: 0.015,
+    h: q.small.h * 0.8, tris: isHi(q) ? 1100 : 440, lipschitz: 1.5, error: 0.015,
     color: withAO(() => BLACK_LEATHER, belt, { small: 0.005, large: 0.02, strength: 0.4 }), weights: bodyWeights(["hips", "spine", "chest"]), lockBorder: false
   });
   return parts;
@@ -649,7 +745,7 @@ export function strapParts(q, J) {
     name: "straps", material: "leather", shape: straps, ...boundsFrom([[-0.34, 1.0, -0.1], [0.34, 1.1, 0.1]], 0.01),
     h: q.small.h * 0.8, tris: isHi(q) ? 1400 : 440, lipschitz: 1.5, error: 0.015,
     color: withAO(() => BLACK_LEATHER, straps, { small: 0.005, large: 0.02, strength: 0.4 }),
-    weights: bodyWeights(BODY_BONES), lockBorder: false
+    weights: armWeights, lockBorder: false
   });
   return { parts, strapInfo: shapes };
 }
@@ -678,7 +774,7 @@ export function trimParts(q, J) {
   const bx = WAIST.a * Math.sin(th0) * 1.0, bz = WAIST.zc + WAIST.b * Math.cos(th0) * 1.0;
   const nrm = v3.norm([bx / (WAIST.a * WAIST.a), 0, (bz - WAIST.zc) / (WAIST.b * WAIST.b)]);
   const tan = v3.norm(v3.cross([0, 1, 0], nrm));
-  const bc = [bx + nrm[0] * 0.0062, WAIST.y, bz + nrm[2] * 0.0062];
+  const bc = [bx + nrm[0] * 0.0112, WAIST.y, bz + nrm[2] * 0.0112];
   items.push(buckleFrame(bc, nrm, tan, [0, 1, 0], 0.0185, 0.0185, 0.0044, 0.0026));
   const metal = union(0.0008, ...items);
   const metalColor = (p) => {
@@ -687,7 +783,7 @@ export function trimParts(q, J) {
   };
   parts.push({
     name: "trims", material: "metal", shape: metal, ...boundsFrom([[-0.17, 0.95, -0.12], [0.17, 1.46, 0.14]], 0.01),
-    h: 0.0016, tris: isHi(q) ? 2200 : 800, color: withAO(metalColor, metal, { small: 0.003, large: 0.012, strength: 0.25 }), weights: bodyWeights(["hips", "spine", "chest"]), lockBorder: false
+    h: 0.0016, tris: isHi(q) ? 1500 : 800, color: withAO(metalColor, metal, { small: 0.003, large: 0.012, strength: 0.25 }), weights: bodyWeights(["hips", "spine", "chest"]), lockBorder: false
   });
   // forearm strap buckles (their own part: skinned to the arm bones)
   const armItems = J.strapInfo.map((si) => {
@@ -697,7 +793,7 @@ export function trimParts(q, J) {
   const armMetal = union(0.0008, ...armItems);
   parts.push({
     name: "armTrims", material: "metal", shape: armMetal, ...boundsFrom([[-0.34, 1.0, -0.1], [0.34, 1.12, 0.1]], 0.01),
-    h: 0.0016, tris: isHi(q) ? 1200 : 460, color: withAO(() => SILVER, armMetal, { small: 0.003, large: 0.012, strength: 0.25 }), weights: bodyWeights(BODY_BONES), lockBorder: false
+    h: 0.0016, tris: isHi(q) ? 900 : 460, color: withAO(() => SILVER, armMetal, { small: 0.003, large: 0.012, strength: 0.25 }), weights: armWeights, lockBorder: false
   });
   return parts;
 }
@@ -718,9 +814,65 @@ export function forearmParts(q, skin) {
     );
     parts.push({
       name, material: "skin", shape: arm, ...boundsFrom([el, wr, [s * 0.3, 0.86, 0.04], [s * 0.2, 1.17, -0.04]], 0.04),
-      h: q.hand.h * 0.9, tris: isHi(q) ? 1700 : 460,
+      h: isHi(q) ? 0.0023 : 0.0036, tris: isHi(q) ? 1500 : 460,
       color: withAO((p) => tintC(skin, shade(skin, 0.92), clamp((p[1] - 0.95) * 4, 0, 0.6)), arm, { small: 0.008, large: 0.03, strength: 0.3 }),
       weights: (p) => proximityWeights(p, [up, fore, hand], { power: 4, soft: 0.015 }), lockBorder: false
+    });
+  }
+  return parts;
+}
+
+// ---------------------------------------------------------------------------------------------
+// SLENDER HANDS: long, thin, separate fingers (the shared hand is a compact, chunky one). Built in the same wrist frame as the shared hand
+// (which the definition shrinks to a hidden stub inside the wrist), skinned to the forearm / hand bones.
+// ---------------------------------------------------------------------------------------------
+export function slenderHandParts(q, skin) {
+  const parts = [];
+  const fat = isHi(q) ? 1 : 1.3; // the lo voxel needs thicker fingers
+  for (const [name, s, bone, fore] of [["palmL", 1, "hand.L", "foreArm.L"], ["palmR", -1, "hand.R", "foreArm.R"]]) {
+    const W = [s * 0.285, 0.89, 0.02];
+    const F = v3.norm(v3.sub(W, [s * 0.24, 1.145, 0]));
+    const N = v3.norm(v3.sub([-s, 0, 0], v3.mul(F, v3.dot([-s, 0, 0], F))));
+    let T = [0, 0, 1];
+    T = v3.norm(v3.sub(v3.sub(T, v3.mul(F, v3.dot(T, F))), v3.mul(N, v3.dot(T, N))));
+    const at = (f, t, n) => v3.add(W, v3.add(v3.mul(F, f), v3.add(v3.mul(T, t), v3.mul(N, n))));
+    const toward = (dir, to, ang) => v3.norm(v3.add(v3.mul(dir, Math.cos(ang)), v3.mul(to, Math.sin(ang))));
+    const palm = ellipsoidAxes(at(0.043, 0, 0), T, F, N, 0.032, 0.044, 0.0142);
+    const wrist = capsule(at(-0.03, 0, 0), at(0.012, 0, 0), 0.0228, 0.0248);
+    const thenar = ellipsoidAxes(at(0.033, 0.027, 0.004), T, F, N, 0.016, 0.025, 0.0135);
+    const body = union(0.006, palm, wrist, thenar);
+    const offs = [0.0245, 0.0082, -0.0082, -0.0245], lens = [0.084, 0.096, 0.09, 0.07], curl = 0.95;
+    const tips = [];
+    const fingers = offs.map((off, i) => {
+      const base = at(0.082, off, 0.0);
+      const c = curl * (0.3 + i * 0.08);
+      const d0 = v3.norm(v3.add(F, v3.mul(T, off * 1.6)));
+      const dirs = [toward(d0, N, c * 0.5), toward(d0, N, c * 1.3), toward(d0, N, c * 2.0)];
+      const p1 = v3.add(base, v3.mul(dirs[0], lens[i] * 0.43)), p2 = v3.add(p1, v3.mul(dirs[1], lens[i] * 0.33)), p3 = v3.add(p2, v3.mul(dirs[2], lens[i] * 0.24));
+      tips.push({ p: p3, d: dirs[2] });
+      const k = i === 3 ? 0.88 : 1;
+      return strand([base, p1, p2, p3], [0.0072 * k * fat, 0.0067 * k * fat, 0.006 * k * fat, 0.0049 * k * fat], 0.002);
+    });
+    const tb = at(0.03, 0.03, 0.006);
+    const d1 = v3.norm(v3.add(v3.add(v3.mul(F, 0.7), v3.mul(T, 0.62)), v3.mul(N, 0.1)));
+    const d2 = v3.norm(v3.add(v3.add(v3.mul(F, 0.8), v3.mul(T, 0.3)), v3.mul(N, 0.4)));
+    const d3 = v3.norm(v3.add(v3.add(v3.mul(F, 0.7), v3.mul(T, 0.15)), v3.mul(N, 0.65)));
+    const t1 = v3.add(tb, v3.mul(d1, 0.037)), t2 = v3.add(t1, v3.mul(d2, 0.031)), t3 = v3.add(t2, v3.mul(d3, 0.027));
+    const thumb = strand([tb, t1, t2, t3], [0.0112 * fat, 0.0096 * fat, 0.0082 * fat, 0.0069 * fat], 0.002);
+    tips.push({ p: t3, d: d3 });
+    const shape = union(0.0032, body, ...fingers, thumb);
+    const b = boundsFrom([W, at(0.22, 0, 0), at(0.1, 0.07, 0.05), at(0.1, -0.07, -0.05)], 0.03);
+    const color = withAO((p) => {
+      let c = tintC(skin, [skin[0] * 0.92, skin[1] * 0.85, skin[2] * 0.85], clamp(0.5 - (p[1] - 0.72) * 2.2, 0, 0.6));
+      for (const t of tips) { // light nails on the back of each fingertip
+        const dx = p[0] - t.p[0], dy = p[1] - t.p[1], dz = p[2] - t.p[2];
+        if (dx * dx + dy * dy + dz * dz < 0.0085 * 0.0085 && dx * N[0] + dy * N[1] + dz * N[2] < -0.0008) c = tintC(c, [0.5, 0.33, 0.28], 0.55);
+      }
+      return c;
+    }, shape, { strength: 0.35 });
+    parts.push({
+      name, material: "skin", shape, min: b.min, max: b.max, h: isHi(q) ? 0.0026 : 0.0036, tris: isHi(q) ? 3000 : 1100, color,
+      weights: (p) => proximityWeights(p, [fore, bone], { power: 4, soft: 0.015 }), lockBorder: false
     });
   }
   return parts;
@@ -733,9 +885,9 @@ const PANTS = [0.57, 0.035, 0.045];
 export function legParts(q) {
   const parts = [];
   const HEM = 0.128;
-  const hip = (s) => [s * 0.088, 0.93, 0.0], knee = (s) => [s * 0.099, 0.52, 0.012], ank = (s) => [s * 0.1, HEM - 0.01, -0.006];
+  const hip = (s) => [s * 0.088, 0.905, 0.0], knee = (s) => [s * 0.099, 0.52, 0.012], ank = (s) => [s * 0.1, HEM - 0.01, -0.006];
   const pelvis = loft([[0.8, 0.07, 0.078, 0.0], [0.86, 0.118, 0.088, 0.0], [0.94, 0.134, 0.094, 0.0], [1.02, 0.134, 0.09, 0.0]], 0.01);
-  let shape = union(0.04, pelvis, ...[-1, 1].flatMap((s) => [capsule(hip(s), knee(s), 0.073, 0.051), capsule(knee(s), ank(s), 0.051, 0.0435)]));
+  let shape = union(0.04, pelvis, ...[-1, 1].flatMap((s) => [capsule(hip(s), knee(s), 0.066, 0.051), capsule(knee(s), ank(s), 0.051, 0.0435)]));
   // calves / knees: a little shape
   const sockHole = [-1, 1].map((s) => capsule([ank(s)[0], 0.04, ank(s)[2] + 0.002], [ank(s)[0], 0.2, ank(s)[2] + 0.002], 0.0315, 0.0315));
   const creases = (x, y, z) => {
@@ -755,12 +907,13 @@ export function legParts(q) {
     let d = shape.d(x, y, z);
     for (let i = 0; i < 2; i++) d = smax(d, -sockHole[i].d(x, y, z), 0.003);
     d = smax(d, HEM - y, 0.0025);
+    d = smax(d, y - 1.0, 0.01);
     if (Math.abs(d) < 0.02) d -= creases(x, y, z);
     return d;
   }, shape.c, shape.r + 0.05);
   parts.push({
     name: "trousers", material: "cloth", shape: trousersRaw, ...boundsFrom([[-0.24, HEM - 0.01, -0.16], [0.24, 1.04, 0.15]], 0.02),
-    h: q.legs.h * 0.8, tris: isHi(q) ? 3600 : 1500, lipschitz: 1.5, error: 0.02,
+    h: q.legs.h * 0.8, tris: isHi(q) ? 2400 : 1500, lipschitz: 1.5, error: 0.02,
     color: withAO((p) => shade(PANTS, 1 + (noise3(p[0] * 9, p[1] * 9, p[2] * 9) - 0.5) * 0.18), trousersRaw, { small: 0.01, large: 0.05, strength: 0.55 }),
     weights: bodyWeights(LEG_BONES_), lockBorder: false
   });
@@ -777,7 +930,7 @@ export function legParts(q) {
     const L = loafer(side);
     parts.push({
       name: side > 0 ? "shoeL" : "shoeR", material: "shoe", shape: L, ...boundsFrom([[side * 0.1 - 0.06, 0.0, -0.09], [side * 0.1 + 0.06, 0.14, 0.2]], 0.012),
-      h: q.shoe.h * 0.8, tris: isHi(q) ? 1250 : 460, lipschitz: 1.6, error: 0.015,
+      h: q.shoe.h * 0.8, tris: isHi(q) ? 1000 : 460, lipschitz: 1.6, error: 0.015,
       color: withAO((p) => (p[1] < 0.024 ? [0.07, 0.06, 0.058] : [0.035, 0.032, 0.036]), L, { small: 0.006, large: 0.025, strength: 0.5 }), rigid: bone, lockBorder: false
     });
   }

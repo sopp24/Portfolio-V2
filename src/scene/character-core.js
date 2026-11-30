@@ -422,8 +422,10 @@ const mixHex = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
 //   matte 1: MATTE skin: roughness ~0.7, specularIntensity ~0.3 (low F0 AND low grazing reflection: no plastic highlight, no grey veil on deep tones),
 //            no clearcoat lobe at all, a faint COOL rim, saturation +9 % and a warm ambient tint so deep brown stays rich, and a very subtle
 //            pore layer that only exists at close range.
-export function skinMaterial({ matte = 0, tier = "high", lid = false } = {}) {
-  const k = clamp01(matte), detail = detailOf(tier);
+//   depth 0..1: how deep the skin tone is (from the manifest's style.skin). The richness terms of the matte finish (saturation boost, warm
+//            ambient tint, red-orange terminator) are calibrated for deep brown skin and are scaled by it, so lighter skin does not turn orange.
+export function skinMaterial({ matte = 0, tier = "high", lid = false, depth = 1 } = {}) {
+  const k = clamp01(matte), detail = detailOf(tier), kd = k * clamp01(depth);
   const m = new THREE.MeshPhysicalMaterial({
     vertexColors: true, metalness: 0, name: lid ? "lid" : "skin",
     roughness: lid ? lerp(0.5, 0.68, k) : lerp(0.6, 0.7, k),
@@ -435,15 +437,15 @@ export function skinMaterial({ matte = 0, tier = "high", lid = false } = {}) {
   if (lid) {
     return patchCharacterMaterial(m, {
       detailScale: 95, detailBump: lerp(0.25, 0.08, k), sss: { wrap: 0.5, color: 0xff6a4a }, detail,
-      env: { spec: lerp(1, 0.6, k) }, sat: 1 + 0.08 * k, key: "lid"
+      env: { spec: lerp(1, 0.6, k) }, sat: 1 + 0.08 * kd, key: "lid"
     });
   }
   return patchCharacterMaterial(m, {
     detailScale: 60, detailBump: lerp(0.05, 0, k), detailAlbedo: 0.0, detail,
-    sss: { wrap: lerp(0.5, 0.56, k), color: mixHex(0xc06c5c, 0xc2553c, k) },
+    sss: { wrap: lerp(0.5, 0.56, k), color: mixHex(0xc06c5c, 0xc2553c, kd) },
     rim: { color: mixHex(0xf0a888, 0x8aaee0, k), power: lerp(3.2, 3.6, k), strength: lerp(0.08, 0.07, k) },
-    env: { spec: lerp(1, 0.55, k), diff: [lerp(1, 1.04, k), lerp(1, 0.93, k), lerp(1, 0.86, k)] },
-    sat: 1 + 0.09 * k,
+    env: { spec: lerp(1, 0.55, k), diff: [lerp(1, 1.04, kd), lerp(1, 0.93, kd), lerp(1, 0.86, kd)] },
+    sat: 1 + 0.09 * kd,
     pores: k > 0.01 ? { scale: 11, bump: 0.4 * k } : null,
     key: k > 0.01 ? "skin-matte" : "skin"
   });
@@ -457,8 +459,8 @@ export function clothMaterial({ roughness = 0.9, detailScale = 120, bump = 1.2, 
 }
 
 // Hair, art direction v2: clean and glossy (sculpted clumps, no strands). The sheen / terminator / rim colours follow the vertex colour:
-//   near-black hair: neutral-cool (blue-grey sheen, cool faint rim, neutral wrap) with a narrow clearcoat highlight band and a slightly warm
-//                    base specular, so black stays black (the old warm chestnut sheen + copper rim made it read brown);
+//   near-black hair: neutral (grey sheen, faint neutral rim and wrap, almost neutral specular) with a narrow clearcoat highlight band, so
+//                    black stays black: a warm chestnut sheen + copper rim read brown, a blue-tinted one read navy;
 //   blond / light hair: warm golden sheen and rim, a golden glow on the terminator.
 export function hairMaterial({ roughness = 0.45, clearcoat = 0.28, tier = "high" } = {}) {
   const detail = detailOf(tier);
@@ -472,9 +474,9 @@ export function hairMaterial({ roughness = 0.45, clearcoat = 0.28, tier = "high"
     sss: { wrap: 0.2, color: 0x6a4030 },
     rim: { color: 0xe0a070, power: 3.0, strength: 0.1 },
     adapt: {
-      dark: { sheen: 0x5f6c86, sss: 0x6a7288, rim: 0x7f9ac8 },
+      dark: { sheen: 0x686a70, sss: 0x6c6a6c, rim: 0x9ea4b0 },
       light: { sheen: 0xffd48c, sss: 0xc88a3c, rim: 0xffd890 },
-      lightSat: 1.16, lightCoat: 1.4, darkSpec: [0.74, 0.88, 1.22]
+      lightSat: 1.16, lightCoat: 1.4, darkSpec: [0.95, 0.97, 1.02]
     },
     env: { spec: 1.1 },
     key: "hair"
@@ -509,7 +511,7 @@ export function denimMaterial({ tier = "high" } = {}) {
     vertexColors: true, roughness: 0.88, metalness: 0, sheen: 0.04, sheenColor: new THREE.Color(0x8fa4c4), sheenRoughness: 0.9, specularIntensity: 0.5, name: "denim"
   });
   return patchCharacterMaterial(m, {
-    detail: detailOf(tier), detailBump: 0, twill: { scale: 21, bump: 0.3, tone: 0.5 }, wash: { scale: 1.6, amount: 0.38 },
+    detail: detailOf(tier), detailBump: 0, twill: { scale: 26, bump: 0.14, tone: 0.2 }, wash: { scale: 1.6, amount: 0.38 },
     sss: { wrap: 0.18, color: 0xe6e2f0 }, env: { spec: 0.6 }, key: "denim"
   });
 }
@@ -544,7 +546,7 @@ export function softClothMaterial({ roughness = 0.86, sheenColor = 0x9fb2cc, tie
 // Every factory takes ({ tier, skinMatte }) and returns a fresh material (materials are never shared between parts).
 export const MATERIAL_FACTORY = {
   soft: (opts) => softClothMaterial({ tier: opts?.tier }),
-  skin: (opts) => skinMaterial({ matte: opts?.skinMatte ?? 0, tier: opts?.tier }),
+  skin: (opts) => skinMaterial({ matte: opts?.skinMatte ?? 0, tier: opts?.tier, depth: opts?.skinDepth ?? 1 }),
   cloth: (opts) => clothMaterial({ tier: opts?.tier }),
   knit: (opts) => clothMaterial({ roughness: 0.95, detailScale: 90, bump: 2.0, sheen: 0.18, tier: opts?.tier }),
   denim: (opts) => denimMaterial({ tier: opts?.tier }),

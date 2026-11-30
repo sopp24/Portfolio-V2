@@ -116,6 +116,17 @@
         <div class="menu-bar-r"><kbd class="menu-esc" aria-hidden="true">ESC</kbd><button type="button" id="menu-close" class="icon-btn" data-i18n-aria="menu.close" aria-label="Fermer le menu"><span class="ico ico-close" aria-hidden="true"></span></button></div>
       </div>
       <div class="menu-grid">
+        <section class="menu-group" data-tone="coral" aria-labelledby="mg-go">
+          <h2 id="mg-go" data-i18n="menu.go">Aller à</h2>
+          <div class="menu-links">
+            <button type="button" class="btn btn-small" data-go="shopkeeper" data-i18n="menu.shopkeeper">LE DISQUAIRE</button>
+            <button type="button" class="btn btn-small" data-go="about" data-i18n="menu.about">À PROPOS</button>
+            <button type="button" class="btn btn-small" data-go="cv" data-i18n="menu.cv">CV</button>
+            <button type="button" class="btn btn-small" data-go="contact" data-i18n="menu.contact">CONTACT</button>
+            <button type="button" class="btn btn-small" data-go="directory" data-i18n="menu.directory">COLLECTION 2D</button>
+            <button type="button" class="btn btn-small btn-danger" id="opt-leave" data-i18n="menu.leave">QUITTER LA BOUTIQUE</button>
+          </div>
+        </section>
         <section class="menu-group" data-tone="sun" aria-labelledby="mg-lang">
           <h2 id="mg-lang" data-i18n="menu.language">Langue</h2>
           <div class="lang-switch" role="group" aria-label="Language / Langue">
@@ -138,17 +149,6 @@
           <label class="select"><span data-i18n="menu.quality">Qualité 3D</span>
             <select id="opt-quality"><option value="auto" data-i18n="menu.quality.auto">Auto</option><option value="high" data-i18n="menu.quality.high">Élevée</option><option value="medium" data-i18n="menu.quality.medium">Moyenne</option><option value="low" data-i18n="menu.quality.low">Légère</option></select>
           </label>
-        </section>
-        <section class="menu-group" data-tone="coral" aria-labelledby="mg-go">
-          <h2 id="mg-go" data-i18n="menu.go">Aller à</h2>
-          <div class="menu-links">
-            <button type="button" class="btn btn-small" data-go="shopkeeper" data-i18n="menu.shopkeeper">LE DISQUAIRE</button>
-            <button type="button" class="btn btn-small" data-go="about" data-i18n="menu.about">À PROPOS</button>
-            <button type="button" class="btn btn-small" data-go="cv" data-i18n="menu.cv">CV</button>
-            <button type="button" class="btn btn-small" data-go="contact" data-i18n="menu.contact">CONTACT</button>
-            <button type="button" class="btn btn-small" data-go="directory" data-i18n="menu.directory">COLLECTION 2D</button>
-            <button type="button" class="btn btn-small btn-danger" id="opt-leave" data-i18n="menu.leave">QUITTER LA BOUTIQUE</button>
-          </div>
         </section>
       </div>
     </header>

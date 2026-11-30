@@ -11,12 +11,17 @@ export function localizedTexture(ctx, draw, options = {}) {
 }
 
 // Painted board sign (plane) — either fixed text or a function of language.
-export function addSign(ctx, { text, draw = null, width = 1, height = .25, position, rotationY = 0, rotationX = 0, bg, fg, border, sub, font, emissive = 0, parent = null }) {
+// `unlit: true` makes it a self-lit panel (MeshBasicMaterial, colours exactly as painted): the shop's lavender sky fill and IBL wash every lit
+// colour toward pastel, which dropped aisle-sign contrast far below its canvas value. `gain` scales the panel so paper-white lettering does not
+// clip into the bloom.
+export function addSign(ctx, { text, draw = null, width = 1, height = .25, position, rotationY = 0, rotationX = 0, bg, fg, border, sub, font, emissive = 0, unlit = false, gain = .92, parent = null }) {
   const drawer = draw || ((lang) => drawSignBoard(typeof text === "function" ? text(lang) : text, {
     width: Math.round(width * 1024), height: Math.round(height * 1024), bg, fg, border, font, sub: typeof sub === "function" ? sub(lang) : sub
   }));
   const texture = localizedTexture(ctx, drawer);
-  const material = new THREE.MeshStandardMaterial({ map: texture, roughness: .88, metalness: 0, envMapIntensity: .35, emissive: emissive ? new THREE.Color(0xffffff) : new THREE.Color(0), emissiveMap: emissive ? texture : null, emissiveIntensity: emissive });
+  const material = unlit
+    ? new THREE.MeshBasicMaterial({ map: texture, color: new THREE.Color(gain, gain, gain), name: "signUnlit" })
+    : new THREE.MeshStandardMaterial({ map: texture, roughness: .88, metalness: 0, envMapIntensity: .35, emissive: emissive ? new THREE.Color(0xffffff) : new THREE.Color(0), emissiveMap: emissive ? texture : null, emissiveIntensity: emissive });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
   mesh.position.set(...position);
   mesh.rotation.set(rotationX, rotationY, 0, "YXZ");
@@ -64,31 +69,32 @@ export function addBin(ctx, { x, y, z, width = 1.18, depth = .5, rotY = 0, front
 }
 export { FONT };
 
-// A stock carton with packing tape over the top seam and down one face, plus a shipping label
-// (barcode, address lines, a "this side up" arrow). `face` = the yaw (relative to the box) of the labelled face.
-export function addCardboardBox(ctx, w, h, d, position, rotY = 0, face = 0) {
+// A stock crate in the day palette (flat lacquer body, ink tape over the top seam and down one face, a paper label with a
+// wide-display wordmark). It replaces the realistic v1 cardboard: colour blocking, not texture noise.
+// `face` = the yaw (relative to the box) of the labelled face. `paint` = one of coral | sun | cyan | mint | violet | sky | ink.
+const CRATE_PAINT = { coral: ["lacquerCoral", "paintedCoral"], sun: ["lacquerSun", "paintedSun"], cyan: ["lacquerCyan", "paintedCyan"], mint: ["lacquerMint", "paintedMint"], violet: ["lacquerViolet", "paintedViolet"], ink: ["lacquerInk", "paintedInk"], sky: ["lacquerCyan", "paintedCyan"] };
+export function addCardboardBox(ctx, w, h, d, position, rotY = 0, face = 0, paint = "sun") {
   const B = ctx.batcher, m = ctx.materials;
   if (!ctx.boxKit) {
     const c = createCanvas(256, 160);
     const g = c.getContext("2d");
     g.fillStyle = "#FFF6E3"; g.fillRect(0, 0, 256, 160);
-    g.fillStyle = "#12162B"; g.fillRect(0, 0, 256, 8);
-    for (let i = 0, x = 14; x < 150; i++) { const bw = 2 + ((i * 7) % 4); g.fillRect(x, 20, bw, 40); x += bw + 2 + ((i * 5) % 3); } // barcode
-    g.font = `700 11px ${FONT.mono}`; g.textBaseline = "alphabetic"; g.textAlign = "left";
-    g.fillText("SIDE A · STOCK 0042", 14, 76);
-    for (let i = 0; i < 3; i++) { g.fillStyle = i ? "rgba(18,22,43,.35)" : "#12162B"; g.fillRect(14, 88 + i * 12, 112 - i * 26, 5); }
-    g.fillStyle = "#FF5B4A"; roundRectPath(g, 160, 18, 82, 82, 14); g.fill();
-    g.fillStyle = "#FFF6E3"; g.beginPath(); g.moveTo(201, 28); g.lineTo(228, 60); g.lineTo(212, 60); g.lineTo(212, 88); g.lineTo(190, 88); g.lineTo(190, 60); g.lineTo(174, 60); g.closePath(); g.fill();
-    g.fillStyle = "#12162B"; g.font = `900 22px ${FONT.display}`; g.fillText("FRAGILE", 14, 140);
-    g.fillStyle = "#FFC83D"; g.fillRect(150, 118, 92, 22); g.fillStyle = "#12162B"; g.font = `700 11px ${FONT.mono}`; g.textAlign = "center"; g.fillText("THIS SIDE UP", 196, 133);
+    g.fillStyle = "#12162B"; g.fillRect(0, 0, 256, 12);
+    g.fillStyle = "#FF5B4A"; g.fillRect(0, 148, 86, 12); g.fillStyle = "#FFC83D"; g.fillRect(86, 148, 86, 12); g.fillStyle = "#19D5E8"; g.fillRect(172, 148, 84, 12);
+    g.textBaseline = "middle"; g.textAlign = "left";
+    g.fillStyle = "#12162B"; g.font = `900 44px ${FONT.display}`; g.fillText("SIDE A", 16, 58);
+    g.font = `700 20px ${FONT.mono}`; g.fillText("STOCK 0042 · 33⅓", 16, 100);
+    g.fillStyle = "#FF5B4A"; roundRectPath(g, 188, 34, 56, 56, 12); g.fill();
+    g.fillStyle = "#FFF6E3"; g.beginPath(); g.moveTo(216, 42); g.lineTo(236, 66); g.lineTo(224, 66); g.lineTo(224, 84); g.lineTo(208, 84); g.lineTo(208, 66); g.lineTo(196, 66); g.closePath(); g.fill();
     const label = textureFrom(c, { srgb: true, repeat: false, anisotropy: ctx.quality.anisotropy });
-    const labelMat = new THREE.MeshStandardMaterial({ map: label, roughness: .75, envMapIntensity: .5, name: "boxLabel" });
-    const tapeMat = new THREE.MeshStandardMaterial({ color: 0xd6c392, roughness: .3, metalness: 0, envMapIntensity: .8, name: "tape" });
+    const labelMat = new THREE.MeshStandardMaterial({ map: label, roughness: .6, envMapIntensity: .5, name: "boxLabel" });
+    const tapeMat = new THREE.MeshStandardMaterial({ color: 0x1b2145, roughness: .35, metalness: 0, envMapIntensity: .8, name: "tape" });
     ctx.owned.push(labelMat, tapeMat, label);
     ctx.boxKit = { labelMat, tapeMat, labelGeo: new THREE.PlaneGeometry(1, .625), stripGeo: new THREE.BoxGeometry(1, 1, 1) };
   }
   const { labelMat, tapeMat, labelGeo, stripGeo } = ctx.boxKit;
-  B.box(w, h, d, m.cardboard, position, [0, rotY, 0], { bevel: .004, tile: .5 });
+  const [lacquerKey, paintedKey] = CRATE_PAINT[paint] || CRATE_PAINT.sun;
+  B.box(w, h, d, m[lacquerKey] || m[paintedKey] || m.painted, position, [0, rotY, 0], { bevel: .012, tile: .5 });
   const at = (x, y, z, yaw = 0) => {
     const a = rotY + yaw, ox = x * Math.cos(rotY) + z * Math.sin(rotY), oz = -x * Math.sin(rotY) + z * Math.cos(rotY);
     return { pos: [position[0] + ox, position[1] + y, position[2] + oz], rot: [0, a, 0] };
@@ -98,8 +104,6 @@ export function addCardboardBox(ctx, w, h, d, position, rotY = 0, face = 0) {
   // the labelled face: half-extent depends on whether it is a long or a short side
   const half = Math.abs(Math.cos(face)) * d / 2 + Math.abs(Math.sin(face)) * w / 2;
   const fx = Math.sin(face), fz = Math.cos(face);
-  const tape = at(fx * (half + .0016), h * .3, fz * (half + .0016), face);
-  B.add(stripGeo, tapeMat, tape.pos, tape.rot, { cast: false, scale: [w * .15, h * .42, .0032] });
   const label = at(fx * (half + .0026) + fz * w * .2, -h * .02, fz * (half + .0026) - fx * w * .2, face);
-  B.add(labelGeo, labelMat, label.pos, label.rot, { cast: false, scale: [Math.min(w, d) * .5, Math.min(w, d) * .5, 1] });
+  B.add(labelGeo, labelMat, label.pos, label.rot, { cast: false, scale: [Math.min(w, d) * .62, Math.min(w, d) * .62, 1] });
 }

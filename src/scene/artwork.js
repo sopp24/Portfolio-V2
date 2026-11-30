@@ -22,13 +22,6 @@ export const FONT = {
   ui: `"Space Grotesk", ${FALLBACK}`,
   mono: '"JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace'
 };
-// retired v1 keys, kept so every importing file keeps working (they now resolve to the v2 families)
-FONT.grunge = FONT.display;
-FONT.serif = FONT.displayBold;
-FONT.type = FONT.mono;
-FONT.marker = FONT.mono;
-FONT.hand = FONT.ui;
-FONT.sans = FONT.ui;
 
 const FONT_DIR = new URL("../../assets/fonts/", import.meta.url).href;
 const FONT_ALIASES = [["Unbounded Black", "unbounded-latin-900-normal.woff2"], ["Unbounded Bold", "unbounded-latin-800-normal.woff2"]];
@@ -1239,10 +1232,10 @@ export function drawAppCase(app, index, lang = "fr", size = 512) {
   // spine
   ctx.fillStyle = dark; ctx.fillRect(0, 0, 40 * S, size);
   ctx.save(); ctx.translate(26 * S, size - 22 * S); ctx.rotate(-Math.PI / 2);
-  put(ctx, "SOPP AGENTS · WEB APP", 0, 0, { family: "mono", weight: 700, px: 15 * S, color: accent, track: .16 });
+  put(ctx, "SOPP AGENTS · WEB APP", 0, 0, { family: "mono", weight: 700, px: 17 * S, color: accent, track: .14 });
   ctx.restore();
-  chip(ctx, size - 22 * S, 22 * S, "WEB APP", { bg: dark, fg: accent, px: 15 * S, align: "right", track: .12 });
-  put(ctx, `${String(index + 1).padStart(2, "0")} / 08`, 64 * S, 40 * S, { family: "mono", weight: 700, px: 16 * S, color: dark, track: .12 });
+  chip(ctx, size - 22 * S, 22 * S, "WEB APP", { bg: dark, fg: accent, px: 21 * S, align: "right", track: .1 });
+  put(ctx, `${String(index + 1).padStart(2, "0")} / 08`, 64 * S, 46 * S, { family: "mono", weight: 700, px: 22 * S, color: dark, track: .1 });
   // title
   const name = String(app.name || "").toUpperCase();
   const { lines, px } = wrapFit(ctx, name, { maxW: size - 100 * S, maxPx: 70 * S, minPx: 22 * S, maxLines: 3, track: -.01 });
@@ -1251,7 +1244,7 @@ export function drawAppCase(app, index, lang = "fr", size = 512) {
   lines.forEach((l, i) => put(ctx, l, 64 * S, startY + i * lead, { family: "display", weight: 900, px, color: fg, track: -.01, shadow: { color: shade === INK ? dark : PAPER, dx: px * .055, dy: px * .055 } }));
   // category
   const catText = pick(app.category, lang).toUpperCase();
-  if (catText) chip(ctx, 64 * S, size - 70 * S, catText, { bg: dark, fg: PAPER, px: 16 * S, track: .1 });
+  if (catText) chip(ctx, 64 * S, size - 78 * S, catText, { bg: dark, fg: PAPER, px: 22 * S, track: .06 });
   ctx.fillStyle = dark; ctx.fillRect(0, size - 12 * S, size, 12 * S);
   addGrain(canvas, .02, index + 4);
   return canvas;

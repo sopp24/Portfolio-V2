@@ -50,7 +50,7 @@ Structural budget: static props merged per material, filler records instanced, s
 | Recent desktop with a discrete or recent integrated GPU, `high` | 60 fps at 1080p |
 | 2–3-year-old laptop, `medium` | ≥ 45 fps |
 | Mid-range phone, `low` | ≥ 30 fps, first interactive frame < 8 s on 4G |
-| Payload | `vendor/` ≈ 1.07 MB, fonts ≈ 0.26 MB, source ≈ 0.5 MB, **no image/model downloads** |
+| Payload | `vendor/` ≈ 1.07 MB, fonts ≈ 0.23 MB, source ≈ 0.5 MB, **no image/model downloads** |
 
 ### Honest measurement status
 

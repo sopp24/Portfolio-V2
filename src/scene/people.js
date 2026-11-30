@@ -4,17 +4,20 @@
 import * as THREE from "three";
 import { SHOPKEEPER_POS } from "./layout.js";
 import { loadCharacter } from "./character.js";
-import { addHeadphones } from "./character-accessories.js";
 import * as legacy from "./people-legacy.js";
 
 const BASE = new URL("../../assets/characters/", import.meta.url).href;
-const lodFor = (quality) => (quality.id === "high" ? "hi" : "lo");
+// Level of detail: only the shopkeeper (the hero, framed close up in the chat) gets the hi mesh, and only on the high tier. The decorative
+// customers always use lo: they are never seen closer than shop distance, and characters are the biggest triangle cost of a frame
+// (drawn again in the shadow and AO passes). The quality id is passed through so the low tier also gets the cheapest shaders.
+const lodFor = (quality, hero) => (hero && quality.id === "high" ? "hi" : "lo");
 const ease = (t) => t * t * (3 - 2 * t);
 
-async function load(id, quality) {
-  try { return await loadCharacter(id, { lod: lodFor(quality), base: BASE }); }
+async function load(id, quality, { hero = false } = {}) {
+  const lod = lodFor(quality, hero);
+  try { return await loadCharacter(id, { lod, base: BASE, quality: quality.id }); }
   catch (error) {
-    if (lodFor(quality) === "hi") { try { return await loadCharacter(id, { lod: "lo", base: BASE }); } catch { /* fall through */ } }
+    if (lod === "hi") { try { return await loadCharacter(id, { lod: "lo", base: BASE, quality: quality.id }); } catch { /* fall through */ } }
     console.warn(`Character "${id}" could not be loaded; using the procedural fallback.`, error);
     return null;
   }
@@ -40,14 +43,15 @@ function addPickProxies(character, { headRadius = 0.17, headY = 0.1 } = {}) {
 // ---------------------------------------------------------------------------------------------
 // shopkeeper
 // ---------------------------------------------------------------------------------------------
-// The boss is built at a slightly stylised scale (big head, narrow shoulders). world.focus('shopkeeper') aims the camera at
-// pickRoot.worldPosition + (0, 1.42, 0), so the character hangs from an invisible anchor lifted by FOCUS_LIFT: the hero zoom
-// (chat) then frames the FACE instead of the chest. userData.focus* are hints for the framing code (fov for the hero zoom).
+// The character hangs from an invisible anchor lifted by FOCUS_LIFT (the pick root; its marker height is relative to it).
+// world.focus('shopkeeper') aims at anchor + focusY with a telephoto focusFov: the chat hero zoom frames the face.
+// Eye height of the baked boss is about 1.676 m (head centre 1.665), so focusY = 1.67 - FOCUS_LIFT.
 const BOSS_SCALE = 1.0;
 const FOCUS_LIFT = 0.17;
+const EYE_Y = 1.67;
 
 export async function buildShopkeeper(ctx) {
-  const c = await load("shopkeeper", ctx.quality);
+  const c = await load("shopkeeper", ctx.quality, { hero: true });
   if (!c) { const rig = legacy.buildShopkeeper(ctx); rig.legacy = true; return rig; }
   const anchor = new THREE.Group();
   anchor.name = "shopkeeper-anchor";
@@ -58,8 +62,8 @@ export async function buildShopkeeper(ctx) {
   anchor.add(c.root);
   anchor.userData.pick = { kind: "shopkeeper", id: "shopkeeper" };
   anchor.userData.markerHeight = 1.9 - FOCUS_LIFT;
-  anchor.userData.focusFov = 15; // suggested hero-zoom fov (world.js currently uses 27)
-  anchor.userData.focusY = 1.42 + FOCUS_LIFT;
+  anchor.userData.focusFov = 7.5;
+  anchor.userData.focusY = EYE_Y * BOSS_SCALE - FOCUS_LIFT;
   addPickProxies(c, { headRadius: 0.2, headY: 0.1 });
   ctx.scene.add(anchor);
   ctx.pickRoots.push(anchor);
@@ -79,7 +83,7 @@ export function updateShopkeeper(rig, dt, elapsed, opts) {
   b.spine.rotation.set(0.06 + breathe * 0.008, 0, 0);
   b.chest.rotation.set(0.03 + breathe * 0.012 + Math.sin(elapsed * 4.2) * 0.006 * beat, Math.sin(elapsed * 0.3) * 0.02, 0);
   // character's left arm = +x side (screen right): rests on the counter, or waves
-  b["upperArm.L"].rotation.set(-0.8 * (1 - g) - 0.15 * g, 0, -0.1 + g * 2.05 + Math.sin(elapsed * 0.8) * 0.01);
+  b["upperArm.L"].rotation.set(-0.8 * (1 - g) - 0.15 * g, 0, -0.1 + g * 1.55 + Math.sin(elapsed * 0.8) * 0.01);
   b["foreArm.L"].rotation.set(-0.42 * (1 - g) - 0.55 * g + Math.sin(elapsed * 2.3) * 0.12 * t, 0, 0);
   b["hand.L"].rotation.set(0.1, 0, Math.sin(elapsed * 10) * 0.4 * g);
   // right arm: holding a sleeve near the register, gesturing while talking
@@ -102,7 +106,6 @@ export async function buildCustomers(ctx) {
   b.root.position.set(3.0, 0, -1.7);
   b.root.rotation.y = Math.PI / 2 - 0.1;
   b.root.scale.setScalar(0.95);
-  addHeadphones(b, { radius: 0.1, y: 0.205, drop: 0.09 });
   // the record the first customer is flipping through
   const cell = ctx.assets.decor.cells[3];
   const geo = new THREE.BoxGeometry(0.31, 0.31, 0.004);

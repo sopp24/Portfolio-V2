@@ -9,7 +9,7 @@ npm run check        # syntax, data, paths, secrets, sizes
 npm test             # node:test (shopkeeper knowledge, local FAQ, Worker, client)
 ```
 
-`npm run vendor` regenerates `vendor/three.module.min.js`, `vendor/three-addons.min.js` and `assets/fonts/*.woff2` from `node_modules`. Run it **only** when upgrading `three` or the fonts (edit `package.json` first), then re-test visually. Commit the regenerated files.
+`npm run vendor` regenerates `vendor/three.module.min.js`, `vendor/three-addons.min.js`, `assets/fonts/*.woff2` and the font licences `assets/fonts/OFL-*.txt` from `node_modules`. Run it **only** when upgrading `three` or the fonts (edit `package.json` first), then re-test visually. Commit the regenerated files.
 
 URL parameters: `?quality=high|medium|low` forces a tier (also stored as `store.quality` in localStorage when the governor steps down). Use `tests/visual/harness.html?quality=medium&lang=fr` for the bare world.
 

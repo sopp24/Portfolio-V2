@@ -6,7 +6,7 @@ import { mergeGeometries } from "three-addons";
 import { ROOM, COUNTER } from "./layout.js";
 import { createCanvas, textureFrom } from "./util.js";
 import { FONT } from "./artwork.js";
-import { PAL, NEON, fitPx, neonShared } from "./room.js";
+import { PAL, NEON, fitPx, neonShared, pickMat } from "./room.js";
 
 const PI = Math.PI;
 
@@ -100,8 +100,17 @@ export function buildDetails(ctx) {
   }
 
   // ---------------------------------------------------------------- hanging records (slow turn)
+  // v2: a thicker disc (8 mm), half of them in translucent-looking colour vinyl (coral / sun / cyan) and a big two-ring label on both faces, so
+  // from below they read as coloured discs rather than flat black ellipses. The cord is a visible ink thread (not a 1 px white scratch).
   const discs = [];
   const labelColors = [PAL.coral, PAL.sun, PAL.cyan, PAL.violet, PAL.mint, PAL.paper, PAL.coral];
+  const vinylTints = [null, 0xff5b4a, null, 0xffc83d, 0x19d5e8, null, 0x6b4dff];
+  const tintMats = new Map();
+  const vinylFor = (hex) => {
+    if (!hex) return m.vinyl;
+    if (!tintMats.has(hex)) { const mat = new THREE.MeshPhysicalMaterial({ color: hex, roughness: .32, metalness: 0, clearcoat: .9, clearcoatRoughness: .1, name: "colourVinyl" }); ctx.owned.push(mat); tintMats.set(hex, mat); }
+    return tintMats.get(hex);
+  };
   // one shared label material per colour; both label faces are ONE merged mesh and the thread is part of the static batch
   // (the disc turns on its own axis, the cord from the ceiling stays put): 4 draws per disc -> 2
   const discLabelMats = new Map();
@@ -110,18 +119,19 @@ export function buildDetails(ctx) {
     return discLabelMats.get(hex);
   };
   const labelGeo = (() => {
-    const a = new THREE.CircleGeometry(.036, 24), b = new THREE.CircleGeometry(.036, 24);
-    a.translate(0, 0, .0025); b.rotateY(PI); b.translate(0, 0, -.0025);
+    const a = new THREE.CircleGeometry(.05, 28), b = new THREE.CircleGeometry(.05, 28);
+    a.translate(0, 0, .0047); b.rotateY(PI); b.translate(0, 0, -.0047);
     return mergeGeometries([a, b]);
   })();
+  const ink = pickMat(m, "paintedInk", "paintedGreen");
   for (let i = 0; i < 7; i++) {
     const g = new THREE.Group();
     const x = -2.6 + i * .68 + (i % 2) * .15, z = 1.1 + (i * 37 % 11) * .12, y = 2.25 + (i % 3) * .28;
     g.position.set(x, y, z);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(.11, .11, .004, 40), m.vinyl);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(.11, .11, .008, 40), vinylFor(vinylTints[i]));
     disc.rotation.x = PI / 2; disc.castShadow = true; g.add(disc);
     g.add(new THREE.Mesh(labelGeo, labelMatFor(labelColors[i % labelColors.length])));
-    B.add(new THREE.CylinderGeometry(.0012, .0012, H - y, 4), m.steel, [x, y + (H - y) / 2 + .15, z], [0, 0, 0], { cast: false });
+    B.add(new THREE.CylinderGeometry(.0028, .0028, H - y, 5), ink, [x, y + (H - y) / 2 + .15, z], [0, 0, 0], { cast: false });
     g.rotation.y = i * .7;
     scene.add(g);
     discs.push({ g, speed: .15 + (i % 3) * .08, phase: i * 1.3, y });

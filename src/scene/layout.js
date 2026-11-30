@@ -30,9 +30,10 @@ export const FRONT = {
   sill: .85, lintel: 2.95, doorTop: 2.5
 };
 
-// Central gondola ("le rayon"): two tiers of three bins facing the visitor
+// Central gondola ("le rayon"): two tiers of three bins facing the visitor.
+// cx = -.5 (was -.7): at the home pose (fov 55, 16:9) the left bin was cropped by the frame, so the first record was half hidden.
 export const GONDOLA = {
-  cx: -.7, frontZ: .1, rearZ: -1.05, frontY: .76, rearY: 1.0, binWidth: 1.1, binGap: .06,
+  cx: -.5, frontZ: .1, rearZ: -1.05, frontY: .76, rearY: 1.0, binWidth: 1.1, binGap: .06,
   binDepth: .5
 };
 
@@ -44,11 +45,13 @@ export const SUN = {
 
 export const COUNTER = { x: 2.5, z: -3.62, width: 2.3, depth: .72, height: 1.02 };
 export const SHOPKEEPER_POS = new THREE.Vector3(2.6, 0, -4.35);
+// Top of the staff-picks unit behind the counter (the shelf speakers stand on it). Its "hero bay" behind the boss is a flat light backdrop.
+export const UNIT_TOP = 2.2;
 
 // Footprints (x0,z0,x1,z1) used for the baked floor ambient-occlusion
 export const FOOTPRINTS = [
-  [-2.45, .1 - .3, 1.05, .1 + .3],
-  [-2.45, -1.05 - .3, 1.05, -1.05 + .3],
+  [GONDOLA.cx - 1.75, GONDOLA.frontZ - .3, GONDOLA.cx + 1.75, GONDOLA.frontZ + .3],
+  [GONDOLA.cx - 1.75, GONDOLA.rearZ - .3, GONDOLA.cx + 1.75, GONDOLA.rearZ + .3],
   [COUNTER.x - COUNTER.width / 2, COUNTER.z - COUNTER.depth / 2, COUNTER.x + COUNTER.width / 2, COUNTER.z + COUNTER.depth / 2],
   [-3.7, -3.0, -3.0, .8],       // wall bins left
   [3.2, -2.9, 3.7, -.3],        // CD shelving right

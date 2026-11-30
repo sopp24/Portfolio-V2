@@ -38,6 +38,9 @@ export async function boot() {
   setLanguage(detectLanguage(), { persist: false });
   applyTranslations();
   document.title = t("site.title");
+  // The crawlable summary is visually hidden: keep its links out of the Tab order so keyboard focus never lands on something
+  // invisible (screen readers still read and activate them; sighted keyboard users have the real links in the 2D collection).
+  for (const link of $$("#seo-content a")) link.tabIndex = -1;
 
   const audio = createAudioEngine();
   const client = createShopkeeperClient({ endpoint: readEndpointFromDocument(), getLanguage });

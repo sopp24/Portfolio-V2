@@ -3,7 +3,7 @@
 // (lounge chair, memphis rug, globe lamp), clean glossy plants, small clutter.
 // Every pick root (turntable, cat, cv, contact, app cases, about plaque, music records) keeps its id and coordinates.
 import * as THREE from "three";
-import { ROOM, COUNTER } from "./layout.js";
+import { ROOM, COUNTER, UNIT_TOP } from "./layout.js";
 import { rng, createCanvas, textureFrom, woodBox, roundRectPath } from "./util.js";
 import { SLEEVE, createRecord, getGrooveSet, boxMesh } from "./records.js";
 import { atlasPlane, drawAppCase } from "./assets.js";
@@ -199,8 +199,8 @@ export function buildSpeakers(ctx) {
   mk(COUNTER.x - COUNTER.width / 2 - .4, .06, COUNTER.z - .35, .22, .34, 1.05, .3, true);
   B.box(.3, .06, .26, m.blackMetal, [COUNTER.x - COUNTER.width / 2 - .4, .03, COUNTER.z - .35], [0, .22, 0], { bevel: .006 });
   // shelf speakers on top of the staff-picks wall
-  mk(1.68, 2.0, ROOM.zBack + .26, 0, .3, .42, .26, false);
-  mk(3.38, 2.0, ROOM.zBack + .26, 0, .3, .42, .26, false);
+  mk(1.68, UNIT_TOP, ROOM.zBack + .26, 0, .3, .42, .26, false);
+  mk(3.42, UNIT_TOP, ROOM.zBack + .26, 0, .3, .42, .26, false);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -336,14 +336,21 @@ export function buildAppsRack(ctx, applications) {
   for (let r = 0; r <= rows; r++) B.add(new THREE.BoxGeometry(.012, .012, w - .1), r % 2 ? neonMint : neonCyan, [x - .25, baseY + r * rowGap - .028, zc], [0, 0, 0], { cast: false, receive: false });
   for (const sz of [-w / 2 + .02, w / 2 - .02]) B.box(.26, 2.45, .04, ink, [x - .12, 1.7, zc + sz], [0, 0, 0], { bevel: .006, grain: "y" });
   for (const sz of [-w / 2 + .045, w / 2 - .045]) B.add(new THREE.BoxGeometry(.012, 2.3, .012), neonCyan, [x - .252, 1.7, zc + sz], [0, 0, 0], { cast: false, receive: false });
-  // storage cabinet under the rack: ink doors with mint pulls
+  // storage cabinet under the rack: ink carcass, colour-blocked lacquer doors (mint / coral) with ink pulls, a cyan rim under the cream top,
+  // a sun kick stripe and two stickers (v1 had four plain navy doors that read as a dead mass)
   B.box(.34, .9, w - .04, ink, [x - .13, .45, zc], [0, 0, 0], { bevel: .008 });
   const doors = 4, doorW = (w - .14) / doors;
+  const doorMats = [pickMat(m, "lacquerMint", "paintedMint"), pickMat(m, "lacquerCoral", "paintedCoral")];
+  const pullMat = pickMat(m, "lacquerInk", "paintedInk");
   for (let i = 0; i < doors; i++) {
     const dz = zc - w / 2 + .07 + doorW * (i + .5);
-    B.box(.012, .74, doorW - .035, pickMat(m, "lacquerInk", "paintedInk"), [x - .303, .45, dz], [0, 0, 0], { bevel: .004 });
-    B.box(.014, .1, .012, pickMat(m, "plasticMint", "brass"), [x - .318, .55, dz + (i % 2 ? -1 : 1) * (doorW / 2 - .06)], [0, 0, 0], { bevel: .003 });
+    B.box(.012, .74, doorW - .035, doorMats[i % 2], [x - .303, .45, dz], [0, 0, 0], { bevel: .004 });
+    B.box(.014, .1, .012, pullMat, [x - .318, .55, dz + (i % 2 ? -1 : 1) * (doorW / 2 - .06)], [0, 0, 0], { bevel: .003 });
   }
+  B.box(.012, .03, w - .12, pickMat(m, "lacquerCyan", "paintedCyan"), [x - .306, .861, zc], [0, 0, 0], { bevel: .003 });
+  B.box(.012, .035, w - .12, pickMat(m, "lacquerSun", "paintedSun"), [x - .306, .045, zc], [0, 0, 0], { bevel: .003 });
+  ctx.sticker(3, [x - .311, .3, zc - doorW * 1.5 - .02], [0, -PI / 2, .05], .15);
+  ctx.sticker(15, [x - .311, .62, zc + doorW * .5 + .04], [0, -PI / 2, -.06], .15);
   B.box(.36, .035, w - .02, cream, [x - .13, .915, zc], [0, 0, 0], { bevel: .006, grain: "z" });
   // header: neon-style board
   addSign(ctx, {
@@ -527,6 +534,7 @@ export function buildAboutCorner(ctx, profile, musicProjects) {
     draw: (lang) => drawSignBoard(lang === "fr" ? "À PROPOS D’ADAM" : "ABOUT ADAM", { width: 1536, height: 256, bg: PAL.sun, fg: PAL.ink, border: PAL.ink, font: FONT.display, sub: lang === "fr" ? "CLIQUE POUR EN SAVOIR PLUS" : "CLICK TO LEARN MORE" }),
     width: 1.3, height: .22, position: [x + .045, 2.52, zc], rotationY: PI / 2, emissive: .12
   });
+  plaque.userData.signage = { category: "about", tier: "plaque" };
   const aboutPick = new THREE.Group();
   aboutPick.userData.pick = { kind: "about", id: "about" };
   plaque.removeFromParent();
@@ -736,13 +744,11 @@ export function buildListeningCorner(ctx) {
   buildPlant(ctx, x - 1.15, 0, z + .4, 1.6, 2);
 }
 
-// Small clutter: cardboard stacks, crate with records, bench, floor lamp, clock
+// Small clutter: one stock crate, crate with records, bench, floor lamp, clock
 export function buildClutter(ctx) {
   const m = ctx.materials, B = ctx.batcher;
   const ink = pickMat(m, "paintedInk", "paintedGreen");
-  // cardboard boxes behind the counter (left of the shopkeeper, in front of the staff-picks wall)
-  addCardboardBox(ctx, .5, .36, .38, [1.55, .18, -4.78], .15, 0);
-  addCardboardBox(ctx, .44, .3, .34, [1.58, .51, -4.76], -.1, 0);
+  // (the stock boxes that stood behind the counter are gone: the area around the boss stays clean for the hero zoom)
   // crate with records on the floor near the gondola
   const crate = new THREE.Group();
   crate.position.set(-2.55, 0, -.2);
@@ -756,8 +762,7 @@ export function buildClutter(ctx) {
   // low bench with record crates + floor lamp on the street-side left wall
   B.box(.5, .06, 1.7, pickMat(m, "lacquerPaper", "paintedCream"), [-3.38, .46, 2.55], [0, 0, 0], { bevel: .012 });
   for (const dz of [-.75, .75]) for (const dx of [-.18, .18]) B.box(.04, .43, .04, m.blackMetal, [-3.38 + dx, .215, 2.55 + dz], [0, 0, 0], { bevel: .004, grain: "y" });
-  addCardboardBox(ctx, .4, .3, .5, [-3.38, .64, 2.1], .1, Math.PI / 2);
-  addCardboardBox(ctx, .36, .26, .44, [-3.36, .62, 2.9], -.15, Math.PI / 2);
+  addCardboardBox(ctx, .4, .3, .5, [-3.38, .64, 2.2], .1, Math.PI / 2, "coral");
   const fl = new THREE.Group();
   fl.position.set(-3.25, 0, 3.95);
   mesh(new THREE.CylinderGeometry(.14, .16, .03, 24), m.blackMetal, { position: [0, .015, 0], parent: fl });

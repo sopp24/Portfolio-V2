@@ -90,6 +90,10 @@ export class Character {
     this.manifest = manifest;
     this.tier = resolveTier({ quality, lod: lod ?? manifest.lod });
     this.skinMatte = Math.min(1, Math.max(0, Number(skinMatte ?? manifest.style?.skinMatte ?? 0) || 0));
+    // how deep the skin tone is (0 = light, 1 = deep brown): scales the richness terms of the matte skin finish (see skinMaterial)
+    const tone = manifest.style?.skin;
+    const toneL = Array.isArray(tone) ? 0.2126 * tone[0] + 0.7152 * tone[1] + 0.0722 * tone[2] : 0.3;
+    this.skinDepth = 1 - THREE.MathUtils.smoothstep(toneL, 0.22, 0.5);
     const bones = buildSkeleton(manifest);
     for (const b of bones) this.bones[b.name] = b;
     this.root.add(bones[0]);
@@ -99,7 +103,7 @@ export class Character {
     for (const part of manifest.parts) {
       const geometry = buildGeometry(manifest, part, buffer);
       // unknown material names fall back to cloth inside createCharacterMaterial (never undefined, never invisible)
-      const mat = createCharacterMaterial(part.material, { tier: this.tier, skinMatte: this.skinMatte });
+      const mat = createCharacterMaterial(part.material, { tier: this.tier, skinMatte: this.skinMatte, skinDepth: this.skinDepth });
       this.materials[part.name] = mat;
       if (part.name === "head" && !this.materials.skin) this.materials.skin = mat;
       const mesh = new THREE.SkinnedMesh(geometry, mat);
@@ -125,9 +129,11 @@ export class Character {
     const headBone = this.bones.head;
     const R = 0.0135 * HS * (eyeDef.size || 1);
     const tex = eyeTexture(eyeDef.iris, eyeDef.irisR, eyeDef.pupil);
-    const skinMat = skinMaterial({ matte: this.skinMatte, tier: this.tier, lid: true }); // eyelids follow the skin finish
+    const skinMat = skinMaterial({ matte: this.skinMatte, tier: this.tier, lid: true, depth: this.skinDepth }); // eyelids follow the skin finish
     const eyeMat = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.28, metalness: 0, envMapIntensity: 0.5, name: "eye" });
-    const corneaMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.02, metalness: 0, transparent: true, opacity: 0.08, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.1, depthWrite: false, name: "cornea" });
+    // cornea: a black, additive glossy shell, so it only ADDS specular reflections (wet look, window glints) on top of the iris. A white
+    // translucent shell also adds its lit diffuse, which under the shop's bright daylight washed dark irises out into pale slits.
+    const corneaMat = new THREE.MeshPhysicalMaterial({ color: 0x000000, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, name: "cornea" });
     const sphereGeo = new THREE.SphereGeometry(R, 40, 28);
     // painted catch-light (stylised characters): a small white disc fixed to the head, upper-left of the pupil, so the eyes always look alive
     const catchMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false, name: "catchlight" });

@@ -1,10 +1,12 @@
 # Adam Soppelsa — Projects Store
 
-**Résumé (FR).** Portfolio web immersif : un disquaire indépendant des années 90 en 3D (Three.js), vu à la première personne depuis une position fixe — on tourne la tête et on zoome, on ne se déplace pas. Chaque projet est un vinyle que l'on sort du bac, retourne, ouvre et replace ; les applications ont leur propre rayon « SOPP AGENTS » ; le vieux disquaire est un agent IA (réel seulement une fois le Worker déployé avec une clé ; sinon mode catalogue, annoncé comme tel). Site statique pour GitHub Pages, bilingue FR/EN, avec une alternative 2D. Les pochettes sont des visuels provisoires ; le CV, l'e-mail, les réseaux, l'intitulé du Master 2 et la date de disponibilité restent à fournir (voir `docs/CONTENT.md`). Aucune mesure de performance sur appareil réel n'a encore été faite : voir `docs/ACCESSIBILITY_PERFORMANCE.md`.
+**Résumé (FR).** Portfolio web immersif : un disquaire indépendant des années 90 en 3D (Three.js), en plein jour, dans une direction artistique de « game hub » stylisé (couleurs franches, néons qui restent allumés au soleil, typographie large, HUD en verre dépoli). Il est vu à la première personne depuis une position fixe — on tourne la tête et on zoome, on ne se déplace pas. Chaque projet est un vinyle que l'on sort du bac, retourne, ouvre et replace ; les applications ont leur propre rayon « SOPP AGENTS » ; le patron de la boutique est un agent IA (réel seulement une fois le Worker déployé avec une clé ; sinon mode catalogue, annoncé comme tel), entouré de deux clients en tenues années 80. Site statique pour GitHub Pages, bilingue FR/EN, avec une alternative 2D. Les pochettes sont des visuels provisoires ; le CV, l'e-mail, les réseaux, l'intitulé du Master 2 et la date de disponibilité restent à fournir (voir `docs/CONTENT.md`). Aucune mesure de performance sur appareil réel n'a encore été faite (objectif : 60 images/s sur un laptop moyen, non vérifié) : voir `docs/ACCESSIBILITY_PERFORMANCE.md`.
 
 ---
 
-An immersive portfolio set in a 1990s independent record shop ("SIDE A / RECORDS"). The visitor stands at one fixed spot, looks around and zooms; projects are physical vinyl records filed in six category bins, web applications have their own rack, and the old shopkeeper answers recruiters' questions (real AI only after the backend is deployed; otherwise a labelled catalogue mode). A 2D collection is the accessible/fallback path.
+An immersive portfolio set in a 1990s independent record shop ("SIDE A / RECORDS"), rendered **by day** with a modern, game-like art direction: hard sunlight with coloured shadows, saturated colour blocking, neon that survives the sun, a punchy filmic grade, wide display type and a frosted-paper HUD (see [docs/ART_DIRECTION.md](docs/ART_DIRECTION.md)). The visitor stands at one fixed spot, looks around and zooms; projects are physical vinyl records filed in six category bins, web applications have their own rack, and the shop boss answers recruiters' questions (real AI only after the backend is deployed; otherwise a labelled catalogue mode). Two decorative customers in 1980s clothes browse the bins. A 2D collection is the accessible/fallback path.
+
+The look is the ceiling of a **procedural, no-build, browser-rendered** scene: stylised and game-like, not photoreal and not console-grade (no baked global illumination, no photoscanned or hand-authored high-resolution assets).
 
 ## Quick start
 
@@ -12,7 +14,7 @@ An immersive portfolio set in a 1990s independent record shop ("SIDE A / RECORDS
 npm install
 npm run dev        # http://localhost:8080/
 npm run check      # syntax, data, paths, secrets, sizes
-npm test           # shopkeeper knowledge / FAQ / Worker tests
+npm test           # shopkeeper knowledge / FAQ / Worker tests + UI guards (fonts, FR/EN strings)
 ```
 
 Requires Node 22+ (development only: the site has no build step; Three.js is vendored). Deployment and the optional AI backend: [docs/DEPLOY.md](docs/DEPLOY.md), [docs/BACKEND.md](docs/BACKEND.md).
@@ -40,28 +42,31 @@ src/main.js           entry
 src/app.js            orchestrator (world ↔ UI ↔ audio ↔ AI)
 src/core/             i18n, storage
 src/ui/               intro, header, hud, record-dock, panels, assistant, directory2d, radio, toast
-src/scene/            world, layout, room, furniture, props, people (+ character*.js: rigged 3D characters), records,
-                      artwork, textures, materials, environment, lighting, postfx, interaction, quality, util, kit, assets
+src/scene/            world, layout, room, furniture, props, details (neon, stickers, pennants), people (+ character*.js: rigged 3D
+                      characters; people-legacy.js: fallback), records, artwork, assets, textures, materials, environment (day IBL),
+                      reflection (planar floor, high tier), lighting (sun + coloured fills), postfx (single grade pass), interaction,
+                      quality (tiers), util, kit
 src/controls/look.js  fixed-position look controls
 src/audio/            synthesized SFX/ambience + YouTube music (README inside)
 src/ai/               shopkeeper client + local FAQ
 src/data/             projects, applications, profile, knowledge  ← edit content here
 worker/               Cloudflare Worker (AI proxy)
 vendor/               Three.js r187 + add-ons (minified, generated by `npm run vendor`)
-assets/fonts/         self-hosted fonts
-assets/characters/    baked 3D characters (shopkeeper + 2 customers, hi/lo level of detail)
+assets/fonts/         self-hosted fonts (Unbounded, Space Grotesk, JetBrains Mono) + their OFL licences, see fonts.css
+assets/characters/    baked 3D characters (boss + 2 customers, hi/lo level of detail)
 scripts/              dev server, vendor build, checks; scripts/characters/ = character sculpt + bake pipeline
-tests/                node:test suite + visual harness
+tests/                node:test suite (AI/Worker + UI guards) + visual harnesses
 docs/                 documentation
 ```
 
 ## Documentation
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): decisions, modules, render pipeline, camera/interaction rules, limitations
+- [docs/ART_DIRECTION.md](docs/ART_DIRECTION.md): the v2 brief (palette, type system, UI language, 3D language, cast, definition of done)
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): decisions, modules, type system, render pipeline, camera/interaction rules, limitations
 - [docs/CONTENT.md](docs/CONTENT.md): add/remove projects and apps, CV, links, profile fields, languages
 - [docs/DEPLOY.md](docs/DEPLOY.md): local run, GitHub Pages, Worker, YouTube, domain, rollback
 - [docs/BACKEND.md](docs/BACKEND.md): AI Worker, configuration, costs, privacy, threat model
-- [docs/CHARACTERS.md](docs/CHARACTERS.md): how the rigged 3D characters are sculpted, baked, loaded and animated; how to change them
+- [docs/CHARACTERS.md](docs/CHARACTERS.md): how the rigged 3D characters are sculpted, baked, loaded and animated; how to change them (`npm run bake:characters`)
 - [docs/ACCESSIBILITY_PERFORMANCE.md](docs/ACCESSIBILITY_PERFORMANCE.md): a11y, quality tiers, test protocol
 - [src/audio/README.md](src/audio/README.md): audio engine and YouTube limits
 
@@ -73,15 +78,17 @@ Legend: **V** = built and verified in headless Chromium (software renderer) only
 | Area | State | Notes |
 | --- | --- | --- |
 | 3D shop (room, gondola with 6 bins, counter, rack, about corner, listening corner) | V | Renders with no console errors; look/composition checked by screenshots. Frame rate on real GPUs: **D**. |
-| Rigged 3D characters (shopkeeper with cap/glasses/beard/bow tie, a customer in a burgundy leather jacket flipping records, a customer in a mustard leather jacket with headphones; curly hair, realistic proportions): sculpted procedurally, 18-bone skeleton, blink / eye + head tracking / jaw while talking, breathing, arm poses; hi LOD on the high tier, lo LOD otherwise | V (headless) / D | Renders and animates with no console errors on the three tiers (390 px mobile included). Realistic proportions and curly hair, but still sculpted-stylised, **not** photoreal: faces, skin and hair strands are far simpler than a hand-made game character. The characters are original: they do not depict real people. Cost on a real GPU: **D**. Pipeline and limits in `docs/CHARACTERS.md`. |
+| Art direction v2: day lighting (sun, coloured shadows, daylight IBL), saturated colour-blocked set, neon, punchy filmic grade, planar floor reflection (high tier) | V (headless) / D | Checked by screenshots at 1280×720 and 390×844 (headless Chromium, software renderer). The result is a stylised game-hub look, **not** console/GTA-grade: no baked GI, one shadow-casting light, procedural assets. |
+| Type system and HUD UI (Unbounded display, Space Grotesk UI, JetBrains Mono HUD; frosted-paper cards, keycap chips, corner brackets) | V (headless) | Text contrast on the real rendered pixels was measured for the intro (desktop and phone) and fixed where it fell under 4.5:1. Screen-reader and real-device passes: **D**. |
+| Rigged 3D characters: the shop boss (red leather jacket with black bands and quilted stand collar, red trousers, white socks, matte skin, short curly black hair) and two decorative 1980s customers (denim jacket + orange quilted vest; black biker jacket + leopard-print trousers + big hair); 18-bone skeleton, blink / eye + head tracking / jaw while talking, breathing, arm poses; hi LOD on the high tier, lo LOD otherwise | V (headless) / D | Renders and animates with no console errors on the three tiers (390 px mobile included). Outfits, materials and proportions were designed from the owner's reference images; the faces are **original** and no character depicts a real person. Sculpted-stylised, **not** photoreal: faces, skin and hair are far simpler than a hand-made game character, and cloth and hair do not simulate. Cost on a real GPU: **D**. Pipeline and limits in `docs/CHARACTERS.md`. |
 | Fixed camera, mouse look, zoom, recenter, keyboard look | V (harness) / D | Pointer behaviour needs a real mouse/trackpad pass. |
 | Touch look/pinch/tap and gyroscope | D | Code complete; no real phone tested; iOS permission flow untested. |
 | Pick, hover, extract, spin, flip, open sleeve, return | V (harness API) / D | |
 | Intro: closed → open sequence with doors, neon, dolly | V (harness) | Audio cues need a listening pass: **D**. |
 | Bilingual FR/EN (UI + painted signs + liner notes) | D | Mechanism in place; full read-through still to do. |
 | UI shell (intro, Esc menu, record dock, liner sheet, shopkeeper chat in catalogue mode, About/CV/Contact, 2D collection, desktop + 390 px mobile layout) | V (headless) | Driven end to end with Playwright; no console errors. Real-device pass still needed: **D**. |
-| 2D alternative collection | V (headless) / D | Verified with `?mode=2d`; verify on a device without WebGL. |
-| Quality tiers + adaptive governor | D | Logic present; never exercised on slow hardware. |
+| 2D alternative collection (text-accessible fallback) | V (headless) / D | Verified with `?mode=2d`; verify on a device without WebGL and with a screen reader. |
+| Quality tiers + adaptive governor (target: 60 fps on a mid-range laptop) | D | Logic present; the 60 fps target has **not** been measured: only headless Chromium on a software renderer was available. The tiers gate every new effect (see `src/scene/quality.js`). |
 | Synthesized SFX + ambience (Web Audio) | V (levels, no errors) / D | Not judged by ear. |
 | YouTube soundtrack (`RSXMwOvUui4`) | X / D | Unreachable from the build sandbox. **Random start in a live stream is only possible if it exposes a DVR window** — reported honestly in the UI; guaranteed random start: **N**. |
 | Shopkeeper AI | X | Real only after deploying the Worker with `AI_API_KEY`. Until then catalogue mode (labelled). Answer quality untested against a live model. |
@@ -92,9 +99,9 @@ Legend: **V** = built and verified in headless Chromium (software renderer) only
 | GitHub Pages deployment | D | Workflows written; first deploy not yet run. Set Pages source to "GitHub Actions". |
 | Abuse protection of the AI Worker | D | The per-IP rate limit and daily budget live in isolate memory (best effort). For real protection bind a Cloudflare rate-limit/KV namespace (see `docs/BACKEND.md`) and keep a spend cap at the provider. |
 | Content-Security-Policy | N | Not shipped: it has to be validated against the YouTube player and the Worker URL once those are final. |
-| GTA-class photorealism | N | Stylised procedural assets (including the characters) with real-time lighting and post-processing; no baked GI, no photoscanned assets. |
+| Console / GTA-class rendering | N | Stylised procedural assets (including the characters) with real-time lighting and post-processing; no baked GI, no photoscanned or hand-authored high-resolution assets. The goal is a modern game-like look within those limits. |
 <!-- STATUS:END -->
 
 ## Credits and licences
 
-Three.js (MIT). Fonts via `@fontsource` (Poppins, Anton, Caveat, Permanent Marker, Special Elite, Playfair Display: SIL OFL) plus the "Dirtyline 36 Days of Type 2022" font (© Dirtyline Studio, all rights reserved per its font file; it came with the original repository and is used for the intro title). **Check its licence for web redistribution** (https://dirtylinestudio.com/license) or swap it for an OFL font. All artwork, audio and models in the store are generated at runtime; fictional bands and posters are scenery, not real releases. This repository contains no secrets: the AI key lives only in the Cloudflare Worker.
+Three.js (MIT). Fonts, self-hosted from `@fontsource` under the SIL Open Font License 1.1 (licence texts in `assets/fonts/OFL-*.txt`): **Unbounded** (© The Unbounded Project Authors), **Space Grotesk** (© The Space Grotesk Project Authors) and **JetBrains Mono** (© The JetBrains Mono Project Authors). All artwork, audio and models in the store are generated at runtime or baked from code in this repository; fictional bands and posters are scenery, not real releases. The characters are original creations: reference images were used for clothing, materials and proportions only, never for faces. This repository contains no secrets: the AI key lives only in the Cloudflare Worker.
