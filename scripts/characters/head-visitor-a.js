@@ -11,7 +11,7 @@ import { surfaceZ } from "./head.js";
 export const HEAD_VISITOR_A_DEFAULTS = {
   skin: [0.79, 0.58, 0.49], lipColor: [0.62, 0.34, 0.32], blush: 0.5, freckles: 0.42,
   faceW: 1, lowerW: 1, faceLen: 1, jaw: 1, chin: 1, cheek: 1, nose: 1, noseTip: 1, noseLen: 1, lip: 1, lipFull: 1, mouthW: 1, smile: 1,
-  ear: 1, neck: 1, browRidge: 1, eyeGap: 0.0322, eyeY: 0.0155, eyeTilt: 0.055, eyeSock: 1
+  ear: 1, neck: 1, browRidge: 1, eyeGap: 0.0322, eyeY: 0.0155, eyeTilt: 0.055, eyeSock: 1, eyeDepth: 0.0083
 };
 
 const mulc3 = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
@@ -35,7 +35,7 @@ export function buildHeadVisitorA(opts = {}) {
   faceMass = intersect(faceMass, plane([0, -0.0875 * FL, 0.05], [0, -0.97, -0.25]), 0.014);
   const cheekbones = [-1, 1].map((s) => ellipsoid(s * 0.0425 * W * LW, -0.006, 0.047, 0.0185 * P.cheek, 0.0175 * P.cheek, 0.0185 * P.cheek));
     const chinY = -0.0735 * FL;
-  const chin = ellipsoid(0, chinY, 0.064, 0.0195 * P.chin, 0.0165 * P.chin, 0.0195 * P.chin);
+  const chin = ellipsoid(0, chinY, 0.0685, 0.0225 * P.chin, 0.0175 * P.chin, 0.0205 * P.chin);
   const neck = capsule([0, -0.06, -0.022], [0, -0.23, -0.012], 0.031 * P.neck, 0.0375 * P.neck);
   const scm = [-1, 1].map((s) => capsule([s * 0.031, -0.06, -0.03], [s * 0.0135, -0.2, 0.015], 0.0068, 0.0078));
   const adams = ellipsoid(0, -0.147, 0.0165, 0.0058, 0.0092, 0.0068);
@@ -60,24 +60,30 @@ export function buildHeadVisitorA(opts = {}) {
 
   // --- lips: full relaxed lips, soft cupid's bow, corners a touch raised ----------------------------------------------------
   const L = P.lip, MW = P.mouthW, my = MY;
-  const lipU = ellipsoid(0, my + 0.0054, 0.0856, 0.0188 * L * MW, 0.0078 * L * P.lipFull, 0.0110);
-  const bow = [-1, 1].map((s) => ellipsoid(s * 0.0056, my + 0.0088, 0.0880, 0.0054, 0.0036, 0.0066));
-  const lipD = ellipsoid(0, my - 0.0066, 0.0826, 0.0176 * L * MW, 0.0074 * L * P.lipFull, 0.0106);
+  // the lips stand ~4-5 mm proud of the face (the bare face is flat at z ~0.093 there), the lower lip a little behind the upper one
+  const lipU = ellipsoid(0, my + 0.0050, 0.0874, 0.0192 * L * MW, 0.0068 * L * P.lipFull, 0.0106);
+  const bow = [-1, 1].map((s) => ellipsoid(s * 0.0056, my + 0.0084, 0.0898, 0.0054, 0.0034, 0.0062));
+  const lipD = ellipsoid(0, my - 0.0064, 0.0852, 0.0178 * L * MW, 0.0072 * L * P.lipFull, 0.0104);
   const lift = 0.0009 * P.smile; // corners slightly higher than the centre line: a relaxed, friendly mouth
   const corners = [-1, 1].map((s) => ellipsoid(s * 0.0186 * MW, my + lift, 0.0752, 0.0054, 0.0050, 0.0056));
   const lips = union(0.0038, lipU, lipD, ...bow, ...corners);
   skull = union(0.006, skull, lips);
-  skull = subtract(skull, ellipsoid(0, my - 0.0150, 0.0872, 0.0112 * MW, 0.0019, 0.006), 0.005); // mentolabial groove
   const slit = union(0.0008, ...[-1, 1].map((sd) => ellipsoidRot(sd * 0.0092 * MW, my + lift * 0.3, 0.0865, 0.0115 * MW, 0.001, 0.013, 0, 0, sd * 0.07 * P.smile)));
-  const cavity = ellipsoid(0, my - 0.0022, 0.063, 0.0148 * MW, 0.0072, 0.028);
+  // the mouth cavity: a rounded pocket behind the lips (it stays clear of the lips' front surface so they keep their volume); the jaw
+  // bone opens it when he talks. Inside: an upper and a lower row of teeth and a tongue, so the open mouth is not an empty dark box
+  const cavity = ellipsoid(0, my - 0.0022, 0.06, 0.0146 * MW, 0.0086, 0.024);
   skull = subtract(skull, slit, 0.0012);
-  skull = subtract(skull, cavity, 0.002);
+  skull = subtract(skull, cavity, 0.004);
+  const teethU = ellipsoid(0, my + 0.0026, 0.0772, 0.0118 * MW, 0.0034, 0.0042);
+  const teethL = ellipsoid(0, my - 0.0044, 0.0752, 0.0106 * MW, 0.003, 0.004);
+  const tongue = ellipsoid(0, my - 0.0078, 0.064, 0.0104 * MW, 0.0038, 0.0155);
+  skull = union(0.0008, skull, teethU, teethL, tongue);
 
   // --- eye sockets: level, rounded almond ----------------------------------------------------------------------------------
   const eyeCenters = [], sockets = [];
   for (const s of [-1, 1]) {
     const z = surfaceZ(skull, s * e, ey, 0.16, 0.02);
-    const c = [s * e, ey, z - 0.0083];
+    const c = [s * e, ey, z - P.eyeDepth];
     eyeCenters.push(c);
     sockets.push(ellipsoidRot(c[0], c[1] + 0.0006, c[2] + 0.0012, 0.0176 * P.eyeSock, 0.0118 * P.eyeSock, 0.0155, 0, 0, s * -P.eyeTilt));
   }
@@ -85,12 +91,17 @@ export function buildHeadVisitorA(opts = {}) {
 
   // --- ears: modest, close to the head, a visible helix and lobe -----------------------------------------------------------
   const ears = [-1, 1].map((s) => {
-    const x0 = s * 0.0735 * W * Math.min(1.04, LW);
-    const helix = ellipsoidRot(x0, 0.004, -0.014, 0.0088 * P.ear, 0.0255 * P.ear, 0.0175 * P.ear, 0, s * -0.12, s * 0.08);
-    const lobe = ellipsoidRot(x0 - s * 0.0008, -0.0215, -0.0075, 0.006 * P.ear, 0.0088 * P.ear, 0.0088 * P.ear, 0, s * -0.12, 0);
-    const concha = ellipsoidRot(s * 0.0652 * W, 0.003, -0.0065, 0.0072 * P.ear, 0.0105 * P.ear, 0.0085 * P.ear, 0, s * -0.12, 0);
-    const antihelix = ellipsoidRot(x0 - s * 0.0042, 0.007, -0.0165, 0.0033, 0.011 * P.ear, 0.006, 0, s * -0.12, s * 0.08);
-    return union(0.004, subtract(union(0.003, helix, lobe), concha, 0.0042), antihelix);
+    const E = P.ear;
+    // the ear sits just behind the jaw hinge, its plane turned out a little (back edge off the head), the top leaning back
+    const x0 = s * (0.0624 * W + 0.0056);
+    const R = [-0.17, s * -0.16, s * 0.06];
+    const helix = ellipsoidRot(x0, 0.0015, -0.0135, 0.0062 * E, 0.0235 * E, 0.0158 * E, ...R);
+    const lobe = ellipsoidRot(x0 - s * 0.0006, -0.0192 * E, -0.0105, 0.0048 * E, 0.0082 * E, 0.0092 * E, ...R);
+    const concha = ellipsoidRot(x0 + s * 0.0048, 0.0006, -0.0125, 0.0048 * E, 0.0128 * E, 0.0078 * E, ...R);
+    const tragus = ellipsoidRot(x0 - s * 0.0004, -0.0015, -0.0035, 0.0042 * E, 0.0052 * E, 0.0042 * E, ...R);
+    let ear = union(0.007, helix, lobe);
+    ear = subtract(ear, concha, 0.0034);
+    return union(0.003, ear, tragus);
   });
   skull = union(0.009, skull, ...ears);
 
@@ -164,12 +175,16 @@ export function buildHeadVisitorA(opts = {}) {
     const dl = lips.d(p[0], p[1], p[2]);
     const lipT = 1 - smoothstep(-0.0004, 0.0016, dl);
     c = tint(c, p[1] > MY - 0.0005 ? [P.lipColor[0] * 0.9, P.lipColor[1] * 0.86, P.lipColor[2] * 0.9] : [P.lipColor[0] * 1.06, P.lipColor[1] * 1.08, P.lipColor[2] * 1.06], lipT);
-    c = tint(c, mulc3(c, 0.78), (1 - smoothstep(0.0015, 0.005, Math.abs(p[1] - (MY + 0.0185)))) * smoothstep(0.02, 0.0, Math.abs(p[0])) * 0.5); // shadow under the nose (philtrum)
+    c = tint(c, mulc3(c, 0.78), (1 - smoothstep(0.0015, 0.005, Math.abs(p[1] - (MY + 0.0185)))) * smoothstep(0.02, 0.0, Math.abs(p[0])) * 0.22); // shadow under the nose (philtrum)
     const ds = slit.d(p[0], p[1], p[2]);
     const dc = cavity.d(p[0], p[1], p[2]);
-    if (dc < 0.0035 || ds < 0.0015) c = tint(c, [0.16, 0.05, 0.05], 1 - smoothstep(-0.002, 0.0035, Math.min(ds * 2.5, dc)));
+    if (dc < 0.0035 || ds < 0.0015) c = tint(c, [0.07, 0.025, 0.025], 1 - smoothstep(-0.0015, 0.003, Math.min(ds * 2.5, dc)));
+    // teeth (off-white, in the mouth's shadow) and the tongue
+    const dtU = teethU.d(p[0], p[1], p[2]), dtL = teethL.d(p[0], p[1], p[2]), dtg = tongue.d(p[0], p[1], p[2]);
+    if (dtU < 0.0012 || dtL < 0.0012) c = tint(c, [0.68, 0.64, 0.58], 1 - smoothstep(-0.0008, 0.0012, Math.min(dtU, dtL)));
+    else if (dtg < 0.0012) c = tint(c, [0.42, 0.15, 0.15], 1 - smoothstep(-0.0008, 0.0012, dtg));
     const dn = Math.min(nostrils[0].d(p[0], p[1], p[2]), nostrils[1].d(p[0], p[1], p[2]));
-    if (dn < 0.004) c = tint(c, [0.2, 0.07, 0.06], (1 - smoothstep(-0.001, 0.004, dn)) * 0.7);
+    if (dn < 0.003) c = tint(c, [0.26, 0.1, 0.09], (1 - smoothstep(-0.001, 0.003, dn)) * 0.6);
     const dsock = Math.min(...sockets.map((so) => so.d(p[0], p[1], p[2])));
     if (dsock < 0.003) c = tint(c, [0.45, 0.28, 0.27], 0.65 * (1 - smoothstep(-0.003, 0.0025, dsock)));
     return c;

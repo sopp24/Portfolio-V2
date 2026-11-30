@@ -6,3 +6,6 @@
 node_modules/
 *.log
 .DS_Store
+
+# work-in-progress character bakes (OUT_ID=<id>-wip), never shipped
+assets/characters/*-wip.*
