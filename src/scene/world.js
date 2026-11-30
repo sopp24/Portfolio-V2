@@ -1,7 +1,7 @@
 // The world: renderer, scene assembly, intro choreography, render loop, quality governor and the
 // public API the UI talks to. Nothing here knows about DOM panels: the UI subscribes to events.
 import * as THREE from "three";
-import { ROOM, CAMERA, SUN } from "./layout.js";
+import { ROOM, CAMERA } from "./layout.js";
 import { detectTier, stepDown, TIERS, prefersReducedMotion } from "./quality.js";
 import { createMaterials } from "./materials.js";
 import { buildAssets, atlasPlane } from "./assets.js";
@@ -14,31 +14,48 @@ import {
   buildTurntable, buildCounterClutter, buildSpeakers, buildLuckyCat, buildDocuments, buildAppsRack, buildAboutCorner, buildListeningCorner, buildClutter
 } from "./props.js";
 import { buildShopkeeper, updateShopkeeper, buildCustomers, updateCustomers } from "./people.js";
-import { buildLighting } from "./lighting.js";
+import { buildLighting, HAZE } from "./lighting.js";
+import { buildDetails } from "./details.js";
 import { createPostFX } from "./postfx.js";
 import { createInteraction } from "./interaction.js";
+import { createFloorReflection } from "./reflection.js";
 import { createLookControls } from "../controls/look.js";
 import { ensureRecordDetail } from "./records.js";
+import { MUSIC_PROJECTS } from "../data/music.js";
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 const idle = (fn) => (window.requestIdleCallback ? window.requestIdleCallback(fn, { timeout: 800 }) : setTimeout(fn, 60));
 
-export const MUSIC_PROJECTS = [
-  { id: "davis-miles", slug: "davis-miles", year: null, categories: ["audiovisual-music"], artwork: ["#1f4e79", "#f1b35a", "#0e1c2b"],
-    title: { fr: "Davis Miles", en: "Davis Miles" },
-    short: { fr: "Création musicale personnelle d’Adam. Les détails de ce projet seront complétés après confirmation.", en: "A personal music project by Adam. Details will be added once confirmed." },
-    context: { fr: "Projet musical personnel faisant partie du parcours musical d’Adam.", en: "A personal music project that is part of Adam’s musical path." },
-    challenge: null, role: { fr: "Création et production musicale personnelles. Détails à confirmer.", en: "Personal music creation and production. Details to be confirmed." },
-    work: { fr: ["Écriture", "Composition", "Production", "Mix", "Promotion"], en: ["Writing", "Composition", "Production", "Mixing", "Promotion"] },
-    skills: ["Composition", "MAO", "Mix"], skillsEn: ["Songwriting", "Music production", "Mixing"], collaborators: [], outcome: null, visualStatus: "provisional" },
-  { id: "story", slug: "story", year: null, categories: ["audiovisual-music"], artwork: ["#d1452c", "#161412", "#f1ece0"],
-    title: { fr: "STORY.", en: "STORY." },
-    short: { fr: "Création musicale personnelle d’Adam. Les détails de ce projet seront complétés après confirmation.", en: "A personal music project by Adam. Details will be added once confirmed." },
-    context: { fr: "Projet musical personnel faisant partie du parcours musical d’Adam.", en: "A personal music project that is part of Adam’s musical path." },
-    challenge: null, role: { fr: "Création et production musicale personnelles. Détails à confirmer.", en: "Personal music creation and production. Details to be confirmed." },
-    work: { fr: ["Écriture", "Composition", "Production", "Mix", "Promotion"], en: ["Writing", "Composition", "Production", "Mixing", "Promotion"] },
-    skills: ["Composition", "MAO", "Mix"], skillsEn: ["Songwriting", "Music production", "Mixing"], collaborators: [], outcome: null, visualStatus: "provisional" }
-];
+export { MUSIC_PROJECTS };
+
+// Draw-budget diet for a tier (tiers that set `casterMin` / `lowDetail`; see quality.js). Pure render-cost cuts, never visible geometry that the
+// visitor can interact with:
+//  * small meshes stop casting into the sun shadow map (their shadow is a few texels; the shadow pass re-draws every caster),
+//  * on the lowest tier the records and app cases (~7 meshes each, 30+ objects sitting in bins) stop casting too: their shadows live inside the
+//    bins and the shadow pass was spending ~170 draws on them,
+//  * meshes flagged `userData.lowHide` (decoration other files may mark: wires, far micro props) are hidden on the lowest tier.
+// They still RECEIVE shadows and stay pickable; skinned meshes (characters) keep casting.
+const _sphere = new THREE.Sphere();
+function applyDetailBudget(scene, quality) {
+  if (!quality.casterMin && !quality.lowDetail) return { uncast: 0, hidden: 0 };
+  let uncast = 0, hidden = 0;
+  scene.updateMatrixWorld(true);
+  scene.traverse((o) => {
+    if (quality.lowDetail && o.userData?.lowHide && o.visible) { o.visible = false; hidden++; return; }
+    if (!o.isMesh || !o.castShadow || o.isSkinnedMesh || o.isInstancedMesh) return;
+    let pick = null;
+    for (let p = o; p && !pick; p = p.parent) pick = p.userData?.pick || null;
+    if (pick) {
+      if (quality.lowDetail && (pick.kind === "project" || pick.kind === "music" || pick.kind === "app")) { o.castShadow = false; uncast++; }
+      return;   // anything else the visitor can click keeps its shadow
+    }
+    const geometry = o.geometry;
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+    _sphere.copy(geometry.boundingSphere).applyMatrix4(o.matrixWorld);
+    if (_sphere.radius < quality.casterMin) { o.castShadow = false; uncast++; }
+  });
+  return { uncast, hidden };
+}
 
 export async function createWorld({ canvas, projects, categories, applications, profile, language = "fr", onProgress = () => {}, tier = null }) {
   const listeners = new Map();
@@ -51,18 +68,23 @@ export async function createWorld({ canvas, projects, categories, applications, 
   const progress = (label) => { steps.done = Math.min(steps.total, steps.done + 1); onProgress(steps.done / steps.total, label); };
 
   // --------------------------------------------------------------------------------- renderer
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance", alpha: false, stencil: false, preserveDrawingBuffer: !!new URLSearchParams(location.search).get("capture") });
+  // `?capture=1` = deterministic frames for screenshots/tests: keep the drawing buffer and freeze the adaptive governor (a software
+  // renderer would otherwise lower the pixel ratio / tier mid-capture and make every screenshot a different quality).
+  const captureMode = !!new URLSearchParams(location.search).get("capture");
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance", alpha: false, stencil: false, preserveDrawingBuffer: captureMode });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = .92;
+  // Tone mapping + grade live in ONE custom pass (postfx.js: colour-preserving "Neutral" shoulder + filmic grade); the renderer itself
+  // only writes linear HDR into the composer, so no renderer tone mapping here.
+  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.info.autoReset = true;
+  renderer.info.autoReset = false; // reset once per frame (below): otherwise stats() only ever sees the last post-processing pass
   const deviceRatio = window.devicePixelRatio || 1;
   let ratio = Math.min(deviceRatio, quality.dprCap);
   renderer.setPixelRatio(ratio);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
-  renderer.setClearColor(0xcfc3a8, 1);
+  renderer.setClearColor(HAZE.color, 1);
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(CAMERA.fov, window.innerWidth / window.innerHeight, .08, 120);
@@ -72,8 +94,8 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // --------------------------------------------------------------------------------- context
   const musicProjects = MUSIC_PROJECTS;
   const ctx = {
-    scene, quality, lang: language, camera, renderer,
-    owned: [], localized: [], pickRoots: [], lights: {}, neonMaterials: [], updaters: [], decorMaterial: null
+    scene, quality, lang: language, camera, renderer, reducedMotion,
+    owned: [], localized: [], pickRoots: [], lights: {}, neonMaterials: [], neonLights: [], updaters: [], decorMaterial: null
   };
   progress("renderer");
 
@@ -85,7 +107,8 @@ export async function createWorld({ canvas, projects, categories, applications, 
   ctx.assets = assets;
   await nextFrame();
 
-  scene.environment = createEnvironment(renderer);
+  scene.environment = createEnvironment(renderer, { size: quality.envSize });
+  materials.applyEnvironment?.(scene.environment); // glossy materials reflect the daylight stand-in a bit harder than matte ones
   progress("environment");
 
   // shared helper materials / batching
@@ -128,11 +151,12 @@ export async function createWorld({ canvas, projects, categories, applications, 
   const about = buildAboutCorner(ctx, profile, musicProjects);
   buildListeningCorner(ctx);
   buildClutter(ctx);
+  buildDetails(ctx);
   progress("props");
   await nextFrame();
 
-  const shopkeeper = buildShopkeeper(ctx);
-  const customers = buildCustomers(ctx);
+  const shopkeeper = await buildShopkeeper(ctx);
+  const customers = await buildCustomers(ctx);
   progress("people");
 
   const staticRoot = new THREE.Group();
@@ -149,8 +173,14 @@ export async function createWorld({ canvas, projects, categories, applications, 
   const pickRoots = ctx.pickRoots;
   void wall; void docs; void cat;
 
+  // The mirror pass leaves out what only produced milky veils or cost triangles: the floor itself, light shafts, dust, the ceiling sheet (the
+  // fixtures and sign wires hanging from it smeared into horizontal streaks) and the characters (3 skinned meshes re-drawn for a blur).
+  const ceilingSheet = scene.children.find((o) => o.isMesh && o.material?.name === "ceilingSky");
+  const characterRoots = [shopkeeper?.root, ...(Array.isArray(customers) ? customers.map((c) => c.char?.root || c.root) : [])].filter(Boolean);
+  const reflection = createFloorReflection({ renderer, scene, camera, material: materials.floor, hide: [room.floor, lighting.shafts, lighting.dust, ceilingSheet, ...characterRoots].filter(Boolean), scale: quality.reflScale ?? .5 });
+  reflection.setEnabled(!!quality.reflections);
   // --------------------------------------------------------------------------------- post + controls + interaction
-  let postfx = createPostFX({ renderer, scene, camera, quality, width: window.innerWidth, height: window.innerHeight, pixelRatio: ratio });
+  let postfx = createPostFX({ renderer, scene, camera, quality, width: window.innerWidth, height: window.innerHeight, pixelRatio: ratio, aoHide: [lighting.shafts], reducedMotion });
   progress("postfx");
 
   const interfaceSelector = "#site-header, .screen-overlay, .record-dock, .liner-panel, .dialog, dialog, .mode-2d, .assistant, .mobile-controls, button, a, input, select, textarea, .toast, .radio-card, .hud-card";
@@ -162,13 +192,24 @@ export async function createWorld({ canvas, projects, categories, applications, 
     onTap: (p) => interaction?.handleTap(p)
   });
   interaction = createInteraction({
-    scene, camera, canvas, pickRoots, records, apps, quality, getLanguage: () => ctx.lang, postfx, look, reducedMotion,
+    scene, camera, canvas, pickRoots, records, apps, quality, getLanguage: () => ctx.lang, getPostfx: () => postfx, look, reducedMotion,
     onHover: (info) => emit("hover", info),
     onSelect: (info) => emit("select", info),
     onHeldChange: (info) => emit("held", info),
-    onSound: (name) => emit("sound", name)
+    onSound: (name) => emit("sound", name),
+    // a record held close to the camera would be blown out by the lights standing right behind the visitor (bounce, street, sky fill, sun)
+    onHold: (amount) => lighting.setHold(amount)
   });
   progress("controls");
+
+  // --------------------------------------------------------------------------------- draw budget + shadow cadence
+  const budget = applyDetailBudget(scene, quality);
+  // Shadow maps are updated by hand, once per Nth frame (quality.shadowEvery): with autoUpdate on, three.js re-renders every shadow map on EVERY
+  // renderer.render() call, and the composer calls it more than once per frame (the main pass, and the GTAO normal pre-pass on the high tier), so the sun
+  // and the spot shadow were drawn twice per frame. The sun, the room and the dapple canopy are slow, so every 2nd (high, medium) or 3rd (low) frame is plenty.
+  let shadowFrame = 0;
+  const applyShadowCadence = () => { renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; };
+  applyShadowCadence();
 
   // --------------------------------------------------------------------------------- compile
   scene.traverse((o) => { if (o.isMesh && o.material && !o.userData.pick) o.frustumCulled = o.frustumCulled; });
@@ -203,6 +244,19 @@ export async function createWorld({ canvas, projects, categories, applications, 
   lighting.setNeon(false, true);
   placeCameraExterior(0);
   postfx.setFade(1);
+
+  // Eye adaptation: the street is in full sun and the shop interior is lit for a bright, airy read, so one fixed exposure cannot serve both (the facade,
+  // awnings and pavement clip to pastel at the interior exposure). The grade exposure follows how far the visitor is inside: low on the pavement,
+  // rising through the doors during the intro dolly (and falling again when the shop closes).
+  const EXPOSURE_IN = postfx.grade.uniforms.uExposure.value, EXPOSURE_OUT = EXPOSURE_IN * .8;
+  const inside = () => {
+    const tr = state.transition;
+    if (!tr) return state.open ? 1 : 0;
+    const u = tr.t < 0 ? 0 : Math.min(1, tr.t / tr.duration);
+    const smooth = (x) => { const k = Math.min(1, Math.max(0, x)); return k * k * (3 - 2 * k); };
+    return tr.kind === "open" ? smooth((u - .3) / .5) : 1 - smooth(u / .6);
+  };
+  let insideNow = 0;
 
   const cues = [];
   function schedule(delay, name) { cues.push({ at: state.elapsed + delay, name }); }
@@ -334,7 +388,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
 
   // --------------------------------------------------------------------------------- loop + governor
   const clock = { last: performance.now(), getDelta() { const now = performance.now(); const d = (now - this.last) / 1000; this.last = now; return d; }, start() { this.last = performance.now(); } };
-  const governor = { acc: 0, frames: 0, slow: 0, fast: 0, cooldown: 3 };
+  const governor = { acc: 0, frames: 0, slow: 0, fast: 0, cooldown: 2.5, window: 1.2 };
   let raf = 0;
   let paused = false;
   const camPos = new THREE.Vector3();
@@ -352,6 +406,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
       else placeCameraExterior(elapsed);
     }
     for (const fn of room.updaters) fn(dt, elapsed);
+    for (const fn of ctx.updaters) fn(dt, elapsed);
     lighting.update(dt, elapsed);
     interaction.update(dt, elapsed);
     camera.getWorldPosition(camPos);
@@ -360,26 +415,37 @@ export async function createWorld({ canvas, projects, categories, applications, 
     ctx.pickRoots.forEach((root) => root.userData.update?.(dt, elapsed, propState));
     updateShopkeeper(shopkeeper, dt, elapsed, { cameraPosition: camPos, greeting: state.greeting, talking: state.talking, beat: state.musicPlaying ? 1 : 0 });
     updateCustomers(customers, dt, elapsed);
+    // (no extra ramp in ?capture=1 frames, so a screenshot taken right after the open is never under-exposed, nor with reduced motion: inside() is already smooth)
+    insideNow = captureMode || reducedMotion ? inside() : insideNow + (inside() - insideNow) * (1 - Math.exp(-6 * dt));
+    postfx.setStrength({ exposure: EXPOSURE_OUT + (EXPOSURE_IN - EXPOSURE_OUT) * insideNow });
+    reflection.update();
+    renderer.shadowMap.needsUpdate = (shadowFrame++ % (quality.shadowEvery || 1)) === 0;
+    renderer.info.reset();
     postfx.render(dt, elapsed);
     adapt(dt);
   }
 
+  // Adaptive quality: samples the average frame time over ~1.2 s windows. Two slow windows (> 26 ms) in a row lower the pixel ratio first, then the
+  // tier. A SEVERE window (> 48 ms, i.e. under ~20 fps: an integrated or software GPU that detectTier could not recognise) counts double, so such
+  // a device steps down after one window instead of stuttering through two. The first windows after a (re)build only warm up (shader compile).
   function adapt(dt) {
-    if (state.transition) return;
+    if (captureMode) return;
+    if (state.transition && state.transition.t < 0) return;   // waiting on the doors: nothing is being rendered at full cost yet
     governor.acc += dt; governor.frames++;
     governor.cooldown -= dt;
-    if (governor.acc < 1.2) return;
+    if (governor.acc < governor.window) return;
     const avg = governor.acc / governor.frames * 1000;
     governor.acc = 0; governor.frames = 0;
     if (governor.cooldown > 0) return;
-    if (avg > 26) { governor.slow++; governor.fast = 0; } else if (avg < 11) { governor.fast++; governor.slow = 0; } else { governor.slow = 0; governor.fast = 0; }
+    const severe = avg > 48;
+    if (avg > 26) { governor.slow += severe ? 2 : 1; governor.fast = 0; } else if (avg < 11) { governor.fast++; governor.slow = 0; } else { governor.slow = 0; governor.fast = 0; }
     if (governor.slow >= 2) {
-      governor.slow = 0; governor.cooldown = 4;
-      if (ratio > Math.max(.8, quality.dprCap * .55)) { ratio = Math.max(.75, ratio * .85); applySize(); emit("quality", { reason: "dpr", ratio }); }
-      else {
-        const next = stepDown(quality);
-        if (next) { setQuality(next, true); }
-      }
+      governor.slow = 0; governor.cooldown = 2.5;
+      const next = stepDown(quality);
+      // a severely slow device needs a cheaper tier, not 15 % fewer pixels at a time
+      if (severe && next) setQuality(next, true);
+      else if (ratio > Math.max(.8, quality.dprCap * .55)) { ratio = Math.max(.75, ratio * .85); applySize(); emit("quality", { reason: "dpr", ratio }); }
+      else if (next) setQuality(next, true);
     }
   }
 
@@ -396,12 +462,16 @@ export async function createWorld({ canvas, projects, categories, applications, 
     if (!next || next.id === quality.id) return;
     quality = next;
     ctx.quality = next;
+    reflection.setEnabled(!!next.reflections);
+    lighting.setQuality?.(next);
     ratio = Math.min(deviceRatio, quality.dprCap);
     postfx.dispose();
-    postfx = createPostFX({ renderer, scene, camera, quality, width: window.innerWidth, height: window.innerHeight, pixelRatio: ratio });
-    interaction && (interaction.postfx = postfx);
+    postfx = createPostFX({ renderer, scene, camera, quality, width: window.innerWidth, height: window.innerHeight, pixelRatio: ratio, aoHide: [lighting.shafts], reducedMotion });
     lighting.sun.shadow.mapSize.set(quality.shadowMap, quality.shadowMap);
     lighting.sun.shadow.map?.dispose(); lighting.sun.shadow.map = null;
+    applyDetailBudget(scene, quality);
+    applyShadowCadence();
+    governor.cooldown = 2.5; governor.slow = 0; governor.fast = 0;
     applySize();
     if (!auto) { try { localStorage.setItem("store.quality", next.id); } catch { /* ignore */ } }
     emit("quality", { reason: auto ? "auto" : "manual", tier: next.id, ratio });
@@ -439,14 +509,33 @@ export async function createWorld({ canvas, projects, categories, applications, 
     getHeld: () => interaction.getHeld(),
     presentProject: (id) => interaction.present(id),
     setActive: (v) => interaction.setActive(v && state.open && !state.transition),
-    // point the camera at something and pulse it (used for the shopkeeper's recommendations)
-    focus(kind, id) {
+    // point the camera at something and pulse it (used for the shopkeeper's recommendations and the chat).
+    // Framing hints, all optional (the framing is safe when they are absent):
+    //   root.userData.focusFov = vertical fov of the framing (default: shopkeeper 27, everything else 40),
+    //   root.userData.focusY   = metres ABOVE the root's world position to aim at (default: shopkeeper 1.42, everything else .2).
+    // The shopkeeper hero zoom is a tight telephoto framing of the face (set focusFov ~10, focusY = anchor-to-eye offset), so two screen-space
+    // offsets keep the face clear of the chat panel: `lift` raises the subject (fraction of the viewport height, the bottom sheet on a phone)
+    // and `shift` pushes it to the right (fraction of the viewport width, the left-docked panel on desktop). Both default to what the CSS
+    // layout of the assistant panel needs, so callers that pass nothing still get a face that is not covered.
+    focus(kind, id, { lift, shift } = {}) {
       let root = interaction.findRoot(kind === "app" ? "app" : kind, id);
       if (!root) root = interaction.findRoot(null, id);
       if (!root) return false;
       const point = root.getWorldPosition(new THREE.Vector3());
-      point.y += root.userData.pick.kind === "shopkeeper" ? 1.5 : .2;
-      look.lookAtPoint(point, { fov: 40, hold: 4.5 });
+      const isKeeper = root.userData.pick.kind === "shopkeeper";
+      point.y += root.userData.focusY ?? (isKeeper ? 1.42 : .2);
+      const fov = root.userData.focusFov ?? (isKeeper ? 27 : 40);
+      const w = window.innerWidth, h = window.innerHeight;
+      // layout of the assistant panel (styles/app.css): docked on the left (max 430 px) from 861 px wide up, or min(380px, 46vw) on short landscape
+      // screens; a bottom sheet (70 % of the height) at 860 px and below. Callers may pass their own shift, and a larger lift.
+      const shortLandscape = h <= 520 && w > h;
+      const sheet = w <= 860 && !shortLandscape;
+      lift = Math.max(lift ?? 0, isKeeper && sheet ? .36 : 0);   // a caller can only raise the face further, never bury it behind the sheet
+      if (shift === undefined) {
+        const panel = shortLandscape ? Math.min(380, w * .46) : Math.min(430, w - 29);
+        shift = isKeeper && !sheet ? (panel + 22) / (2 * w) : 0;
+      }
+      look.lookAtPoint(point, { fov, hold: isKeeper ? 600 : 4.5, lift, shift });
       interaction.pulse(root.userData.pick.kind, id, 5);
       return true;
     },
@@ -463,9 +552,9 @@ export async function createWorld({ canvas, projects, categories, applications, 
     setMusicPlaying(v) { state.musicPlaying = !!v; },
     getRecordCount: () => records.length,
     getProjectsInStore: () => gondola.records.map((r) => r.project.id),
-    stats() { return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ratio, tier: quality.id }; },
+    stats() { return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ratio, tier: quality.id, shadowEvery: quality.shadowEvery, budget }; },
     resize: onResize,
-    _debug: { scene, camera, renderer, look, interaction, state, postfx: () => postfx, lighting, room, ctx },
+    _debug: { scene, camera, renderer, look, interaction, state, postfx: () => postfx, lighting, room, ctx, reflection },
     dispose() {
       disposed = true;
       cancelAnimationFrame(raf);
@@ -478,6 +567,5 @@ export async function createWorld({ canvas, projects, categories, applications, 
       renderer.dispose();
     }
   };
-  void SUN;
   return api;
 }

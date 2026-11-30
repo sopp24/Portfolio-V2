@@ -1,20 +1,71 @@
 // Device-aware quality tiers. The tier decides texture sizes, shadow resolution and which
 // post-processing passes run. The adaptive governor in world.js can step the tier down at runtime.
-
+//
+// Art direction v2 ("Midnight Video, but by day") adds the look knobs below. Every new effect is gated here so the
+// low tier stays cheap:
+//   grade       - strength of the display grade extras (split tone, vibrance, vignette tint, grain)
+//   sharpen     - unsharp amount applied inside the grade pass (4 extra taps)  [0 = off]
+//   smaa        - SMAA edge anti-aliasing after the grade (medium: the only AA; high uses 4x MSAA)
+//   fxaa        - edge-adaptive FXAA-lite inside the grade pass (low tier: the only AA it can afford; 0 taps on flat areas)
+//   bloomStrength / bloomRadius / bloomThreshold - HDR bloom (neon + windows + sun glints)
+//   skyFill     - cool shadow-free "sky" directional fill (coloured shadows). Cheap (no shadow map), so every tier has it
+//   rim         - narrow cool spot that outlines the shopkeeper against the warm key (a SpotLight: medium / high only)
+//   streetBounce - cool street bounce point lights through the windows
+//   hazeFog     - atmospheric depth haze (scene.fog) tinted with the sky colour
+//   envSize     - PMREM source resolution for the daylight image-based light
+//   sunSoft     - sun shadow radius (higher = softer penumbra)
+//   dapple      - shadow-only moving leaf canopy in the sun's path (leaf-shaped sunlight patches)
+//   aoScale     - GTAO resolution factor (high: half resolution, the blur pass hides the difference)
+//   reflScale   - planar floor reflection resolution factor
+//   shadowEvery - shadow maps are re-rendered every Nth frame (the sun and the room are static; only the characters, doors and the leaf canopy
+//                 move, slowly): 2 on high and medium, 3 on low (the high tier's shadow passes re-draw the hi-LOD characters, ~2 M triangles each)
+//   casterMin   - sun shadow pass diet: meshes whose bounding sphere is smaller than this (metres) stop casting (0 = everything casts)
+//   lowDetail   - hide objects flagged `userData.lowHide` (decoration other files can mark: wires, far micro props)
 export const TIERS = {
   high: {
     id: "high", textureSize: 1024, coverSize: 1024, shadowMap: 2048, dprCap: 2, msaa: 4,
-    ao: true, bloom: true, grade: true, dof: true, shafts: true, dust: 420, spots: 4, anisotropy: 8, spotShadows: 1
+    ao: true, reflections: true, bloom: true, grade: 1, dof: true, shafts: true, dust: 420, spots: 4, anisotropy: 8, spotShadows: 1,
+    sharpen: .16, smaa: false, fxaa: false, bloomStrength: .17, bloomRadius: .62, bloomThreshold: 2.5, skyFill: true, rim: true, streetBounce: true, hazeFog: true, envSize: 256, sunSoft: 2.4, dapple: true,
+    aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false
   },
   medium: {
     id: "medium", textureSize: 1024, coverSize: 768, shadowMap: 1024, dprCap: 1.5, msaa: 0,
-    ao: false, bloom: true, grade: true, dof: false, shafts: true, dust: 220, spots: 3, anisotropy: 4, spotShadows: 0
+    ao: false, reflections: false, bloom: true, grade: 1, dof: false, shafts: true, dust: 220, spots: 3, anisotropy: 4, spotShadows: 0,
+    sharpen: .1, smaa: true, fxaa: false, bloomStrength: .15, bloomRadius: .55, bloomThreshold: 2.5, skyFill: true, rim: true, streetBounce: false, hazeFog: true, envSize: 128, sunSoft: 2, dapple: true,
+    aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false
   },
   low: {
     id: "low", textureSize: 512, coverSize: 512, shadowMap: 1024, dprCap: 1.25, msaa: 0,
-    ao: false, bloom: false, grade: true, dof: false, shafts: true, dust: 90, spots: 1, anisotropy: 2, spotShadows: 0
+    ao: false, reflections: false, bloom: false, grade: 1, dof: false, shafts: true, dust: 60, spots: 1, anisotropy: 2, spotShadows: 0,
+    sharpen: 0, smaa: false, fxaa: true, bloomStrength: 0, bloomRadius: .5, bloomThreshold: 1.2, skyFill: true, rim: false, streetBounce: false, hazeFog: true, envSize: 64, sunSoft: 1.5, dapple: false,
+    aoScale: .5, reflScale: .5, shadowEvery: 3, casterMin: .22, lowDetail: true
   }
 };
+
+// WEBGL_debug_renderer_info through a throw-away context (released at once). Returns "" when the browser hides it.
+let gpuName = null;
+export function gpuRenderer() {
+  if (gpuName !== null) return gpuName;
+  gpuName = "";
+  try {
+    const canvas = document.createElement("canvas");
+    const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+    if (gl) {
+      const info = gl.getExtension("WEBGL_debug_renderer_info");
+      gpuName = String((info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || "");
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    }
+  } catch { gpuName = ""; }
+  return gpuName;
+}
+// "software" = no GPU at all (the browser rasterises on the CPU): start on low. "integrated" = shared-memory GPUs that cannot
+// carry the high tier's four extra scene passes (GTAO pre-pass, planar reflection, spot shadow, MSAA): start on medium.
+export function gpuClass(name = gpuRenderer()) {
+  if (/swiftshader|llvmpipe|softpipe|software|basic render|lavapipe|mesa offscreen/i.test(name)) return "software";
+  // (Safari reports every Apple chip as "Apple GPU": not classified here, phones are already handled by the coarse-pointer rule)
+  if (/intel(?!.*\barc\b)|\bmali\b|adreno|powervr|videocore|vivante|radeon\(tm\) graphics|radeon graphics|vega \d|\bamd custom gpu\b/i.test(name)) return "integrated";
+  return "discrete";
+}
 
 export function detectTier(search = location.search) {
   const forced = new URLSearchParams(search).get("quality");
@@ -26,8 +77,10 @@ export function detectTier(search = location.search) {
   const memory = Number(navigator.deviceMemory) || 0;
   const cores = Number(navigator.hardwareConcurrency) || 0;
   const smallScreen = Math.min(screen.width, screen.height) < 600;
-  if (coarse || smallScreen) return memory >= 6 && cores >= 8 ? TIERS.medium : TIERS.low;
-  if ((memory && memory <= 4) || (cores && cores <= 4)) return TIERS.medium;
+  const gpu = gpuClass();
+  if (gpu === "software") return TIERS.low;
+  if (coarse || smallScreen) return memory >= 6 && cores >= 8 && gpu !== "integrated" ? TIERS.medium : TIERS.low;
+  if (gpu === "integrated" || (memory && memory <= 4) || (cores && cores <= 4)) return TIERS.medium;
   return TIERS.high;
 }
 

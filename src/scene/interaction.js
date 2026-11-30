@@ -17,7 +17,9 @@ function findPick(object) {
   return null;
 }
 
-export function createInteraction({ scene, camera, canvas, pickRoots, records, apps, quality, getLanguage, postfx, look, onHover, onSelect, onHeldChange, onSound, reducedMotion }) {
+export function createInteraction({ scene, camera, canvas, pickRoots, records, apps, quality, getLanguage, postfx: postfxArg, getPostfx, look, onHover, onSelect, onHeldChange, onSound, onHold, reducedMotion }) {
+  // the post-processing chain is rebuilt on every quality-tier change: always go through the getter, never keep a stale reference
+  const fx = () => (getPostfx ? getPostfx() : postfxArg);
   const raycaster = new THREE.Raycaster();
   raycaster.far = 40;
   const ndc = new THREE.Vector2();
@@ -103,8 +105,10 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     if (root && (root.userData.pick.kind === "project" || root.userData.pick.kind === "music" || root.userData.pick.kind === "app")) onSound("hover");
   }
 
+  let lastTap = 0;
   function handleTap(point) {
     if (!active || held) return;
+    lastTap = performance.now();
     setPointer(point);
     const root = pick();
     if (root) activate(root);
@@ -112,6 +116,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
 
   function handleClick(event) {
     if (event.button !== 0 || !active || held) return;
+    if (performance.now() - lastTap < 600) return; // the click synthesized after a touch tap: already handled
     setPointer({ x: event.clientX, y: event.clientY, type: "mouse" });
     const root = pick();
     if (root) activate(root);
@@ -161,7 +166,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     if (record) ensureRecordDetail(record, getLanguage(), quality);
     root.userData.hover = 0;
     onSound(record ? "vinyl-pull" : "click");
-    postfx?.setFocus?.(presentationDistance(0));
+    fx()?.setFocus?.(presentationDistance(0));
     notify();
   }
 
@@ -281,7 +286,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     } else if (h.state === "held") {
       root.position.lerp(target, 1 - Math.exp(-14 * dt));
       root.quaternion.slerp(targetQuat, k);
-      postfx?.setFocus?.(root.position.distanceTo(camera.position));
+      fx()?.setFocus?.(root.position.distanceTo(camera.position));
     } else if (h.state === "returning") {
       h.t = Math.min(1, h.t + dt / (reducedMotion ? .35 : .85));
       const e = easeInOut(h.t);
@@ -301,11 +306,14 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
         root.position.copy(home.position); root.quaternion.copy(home.quaternion); root.scale.copy(home.scale);
         if (h.record) { h.record.flap.rotation.y = 0; h.record.disc.position.copy(h.record.discHome); h.record.disc.rotation.z = 0; }
         held = null;
-        postfx?.setDof?.(0);
+        fx()?.setDof?.(0);
+        onHold?.(0);
         notify();
       }
     }
-    postfx?.setDof?.(held ? (held.state === "returning" ? Math.max(0, 1 - held.t * 1.6) : easeOut(Math.min(1, held.t * 1.4 + (held.state === "held" ? 1 : 0)))) : 0);
+    const holdAmount = held ? (held.state === "returning" ? Math.max(0, 1 - held.t * 1.6) : easeOut(Math.min(1, held.t * 1.4 + (held.state === "held" ? 1 : 0)))) : 0;
+    fx()?.setDof?.(holdAmount);
+    onHold?.(holdAmount);
   }
 
   // ------------------------------------------------------------------------------------------

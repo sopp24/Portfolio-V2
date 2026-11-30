@@ -5,6 +5,19 @@ import { rng, createCanvas, textureFrom, noiseField, grayCanvas, canvasFromImage
 import { drawProjectCover, drawProjectBack, drawProjectInner, FONT } from "./artwork.js";
 
 export const SLEEVE = { size: .314, t: .0025, gap: .0016, disc: .3048 / 2 };
+
+// A box whose faces are listed as 6 materials [+x, -x, +y, -y, +z, -z]. Consecutive faces that share a material become ONE draw
+// group (a sleeve = edge x4 + front + back is 3 draws instead of 6; a record is 12 of them).
+export function boxMesh(w, h, d, faceMats) {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const uniq = [...new Set(faceMats)];
+  geo.clearGroups();
+  let start = 0;
+  for (let i = 1; i <= 6; i++) {
+    if (i === 6 || faceMats[i] !== faceMats[start]) { geo.addGroup(start * 6, (i - start) * 6, uniq.indexOf(faceMats[start])); start = i; }
+  }
+  return new THREE.Mesh(geo, uniq);
+}
 const RING = Math.PI * 2;
 
 // ---------------------------------------------------------------------------------------------
@@ -51,13 +64,15 @@ function labelTexture(project, index) {
   g.fillStyle = c0; g.beginPath(); g.arc(128, 128, 128, 0, RING); g.fill();
   g.fillStyle = c1; g.beginPath(); g.arc(128, 128, 118, 0, RING); g.fill();
   g.fillStyle = c0; g.beginPath(); g.arc(128, 128, 96, 0, RING); g.fill();
-  g.fillStyle = "#f3e9d1";
-  g.font = `400 26px ${FONT.display}`; g.textAlign = "center"; g.textBaseline = "middle";
+  // lettering colour follows the label colour so the SIDE A mark stays readable on pale artwork
+  const lum = (hex) => { const v = parseInt(String(hex).replace("#", "").slice(0, 6), 16); return (((v >> 16) & 255) * .2126 + ((v >> 8) & 255) * .7152 + (v & 255) * .0722) / 255; };
+  g.fillStyle = lum(c0) > .62 ? "#12162b" : "#fff6e3";
+  g.font = `900 24px ${FONT.display}`; g.textAlign = "center"; g.textBaseline = "middle";
   g.fillText("SIDE A", 128, 92);
-  g.font = `500 11px ${FONT.sans}`;
+  g.font = `700 11px ${FONT.ui}`;
   const title = String((project.title && project.title.fr) || project.id).toUpperCase();
   g.fillText(title.length > 24 ? title.slice(0, 23) + "…" : title, 128, 148);
-  g.font = `10px ${FONT.type}`; g.fillText(`CAT. ${String(index + 1).padStart(3, "0")} · 33⅓ RPM`, 128, 168);
+  g.font = `700 10px ${FONT.mono}`; g.fillText(`CAT. ${String(index + 1).padStart(3, "0")} · 33⅓ RPM`, 128, 168);
   g.fillStyle = c2; g.beginPath(); g.arc(128, 128, 8, 0, RING); g.fill();
   g.fillStyle = "#151515"; g.beginPath(); g.arc(128, 128, 3.2, 0, RING); g.fill();
   return textureFrom(c, { srgb: true, repeat: false });
@@ -84,7 +99,7 @@ export function createRecord({ project, index, quality, materials, edgeMaterial,
   }
 
   const makeFace = (map) => new THREE.MeshPhysicalMaterial({
-    map, roughness: .62, metalness: 0, clearcoat: .1, clearcoatRoughness: .4, normalMap: paperNormal || null,
+    map, roughness: .55, metalness: 0, clearcoat: .22, clearcoatRoughness: .32, normalMap: paperNormal || null,
     normalScale: new THREE.Vector2(.25, .25), envMapIntensity: .8, name: "sleeveFace"
   });
   const frontMat = makeFace(frontTexture);
@@ -94,14 +109,14 @@ export function createRecord({ project, index, quality, materials, edgeMaterial,
   const edge = edgeMaterial;
 
   // back board (carries the back cover on -z and the right inner panel on +z)
-  const back = new THREE.Mesh(new THREE.BoxGeometry(S, S, t), [edge, edge, edge, edge, innerPaper, backPaper]);
+  const back = boxMesh(S, S, t, [edge, edge, edge, edge, innerPaper, backPaper]);
   back.castShadow = true; back.receiveShadow = true;
   group.add(back);
 
   // hinged front cover
   const flap = new THREE.Group();
   flap.position.set(-S / 2, 0, t / 2 + gap + t / 2);
-  const front = new THREE.Mesh(new THREE.BoxGeometry(S, S, t), [edge, edge, edge, edge, frontMat, innerLeftMat]);
+  const front = boxMesh(S, S, t, [edge, edge, edge, edge, frontMat, innerLeftMat]);
   front.position.x = S / 2;
   front.castShadow = true; front.receiveShadow = true;
   flap.add(front);
@@ -161,7 +176,7 @@ export function ensureRecordDetail(record, lang, quality) {
   }
   // BoxGeometry orients each face's UVs for a viewer outside it, so no mirroring is needed.
   for (const [mat, map] of [[record.backMat, entry.back], [record.innerLeftMat, entry.left], [record.innerRight, entry.right]]) {
-    mat.map = map; mat.color.set(0xffffff); mat.needsUpdate = true;
+    mat.map = map; mat.color.set(0xd9d3c6); mat.needsUpdate = true; // slightly below pure white so lit paper never clips
   }
   record.detailLang = lang;
 }
@@ -175,7 +190,7 @@ export function disposeRecord(record) {
 // ---------------------------------------------------------------------------------------------
 // Instanced filler sleeves with per-instance atlas cell
 // ---------------------------------------------------------------------------------------------
-export function createFillerSystem({ decorAtlas, quality, edgeMaterial, capacity = 900 }) {
+export function createFillerSystem({ decorAtlas, quality, edgeMaterial, capacity = 1300 }) {
   const { size: S } = SLEEVE;
   const geometry = new THREE.BoxGeometry(S, S, .0032);
   const uvAttr = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
@@ -204,7 +219,7 @@ export function createFillerSystem({ decorAtlas, quality, edgeMaterial, capacity
   function addRow(parent, { origin, rotY = 0, width = S, count, lean = .16, pitch = .0105, skip = 0, jitter = .004 }) {
     rotation.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
     for (let i = 0; i < count; i++) {
-      if (n >= capacity) return;
+      if (n >= capacity) { console.warn("Filler sleeves: capacity reached, some records are not drawn."); break; }
       const cell = decorAtlas.cells[Math.floor(rand() * decorAtlas.cells.length)];
       const flip = rand() < .5;
       uvAttr.setXYZW(n, flip ? cell.u1 : cell.u0, cell.v0, flip ? cell.u0 - cell.u1 : cell.u1 - cell.u0, cell.v1 - cell.v0);

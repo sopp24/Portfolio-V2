@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>character harness</title>
+<style>html,body{margin:0;height:100%;background:#202226;overflow:hidden}canvas{width:100vw;height:100vh;display:block}</style>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.min.js","three-addons":"../../vendor/three-addons.min.js"}}</script>
+</head><body><canvas id="c"></canvas>
+<script type="module">
+// Character harness (screenshots and material tests). Query options:
+//   id=<character> lod=hi|lo cam=x,y,z target=x,y,z fov look=x,y,z env=<environment intensity> key=<key light> exp=<exposure>
+//   pose=talk  parts=a,b (show only these)  base=<asset folder>
+// Added for the materials work:
+//   light=day        daylight rig close to the shop's: warm sun from the windows, cool sky fill, warm bounce, env 0.36, PBR-neutral tone map
+//                    at exposure 0.8 (the shop's grade pass uses that tone mapper). Without it: the original studio rig.
+//   bg=rrggbb        background colour (sRGB hex)
+//   tier=high|medium|low   shading tier (default: from lod; lo = medium)
+//   matte=0..1       force the skin finish (default: manifest style.skinMatte)
+//   yaw=<deg>        rotate the character around the vertical axis
+//   mat=<material>:<part,part|*|clothes>[:<rrggbb>]   force a material on parts (repeatable). `clothes` = every part that is not skin / hair / shoes.
+//                    The optional colour re-tints the vertex colours (keeps the baked AO) so red / black / orange leather and nylon can be tested on
+//                    the old characters. e.g. mat=leather:jacket:c8141e&mat=metal:shoeL,shoeR:d4af37
+//   swatch=<material>[:<rrggbb>],...   material swatches (a folded cloth cylinder + a sphere per entry, no character loaded), e.g.
+//                    swatch=leather:c8141e,leather:15151a,denim:4a6890,nylon:f08a1e,metal:d4af37,metal:c8ccd2,skin:6b4630,hair:101014
+import * as THREE from "three";
+import { createEnvironment } from "../../src/scene/environment.js";
+import { createCharacterMaterial } from "../../src/scene/character-core.js";
+const q = new URLSearchParams(location.search);
+window.__logs = [];
+window.addEventListener("error", (e) => window.__logs.push("ERR " + e.message));
+const day = q.get("light") === "day";
+const canvas = document.getElementById("c");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight, false);
+renderer.toneMapping = day ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = +(q.get("exp") || (day ? 0.8 : 1));
+renderer.shadowMap.enabled = true;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(q.get("bg") ? "#" + q.get("bg") : day ? 0xbcd3e4 : 0x202226);
+scene.environment = createEnvironment(renderer); scene.environmentIntensity = +(q.get("env") || (day ? 0.36 : 0.5));
+const swatchSpec = q.get("swatch");
+const cam = (q.get("cam") || (swatchSpec ? "0,0.9,2.3" : "0,1.68,.7")).split(",").map(Number), tgt = (q.get("target") || (swatchSpec ? "0,0.55,0" : "0,1.66,0")).split(",").map(Number);
+const camera = new THREE.PerspectiveCamera(+(q.get("fov") || (swatchSpec ? 32 : 28)), innerWidth / innerHeight, .05, 50);
+camera.position.set(...cam); camera.lookAt(...tgt);
+if (day) {
+  // the shop's sun comes through the storefront (front, left, high), the cool sky fill from the other side, the warm bounce from the floor
+  const sun = new THREE.DirectionalLight(0xffdba6, +(q.get("key") || 6)); sun.position.set(-1.7, 1.9, 2.6); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+  Object.assign(sun.shadow.camera, { left: -1.4, right: 1.4, top: 2.2, bottom: -0.4, near: 0.5, far: 9 }); sun.shadow.camera.updateProjectionMatrix();
+  const sky = new THREE.DirectionalLight(0x9db4ff, 0.9); sky.position.set(1.8, 2.4, -0.4);
+  const bounce = new THREE.DirectionalLight(0xffc08a, 0.55); bounce.position.set(0.4, -1.2, 1.6);
+  scene.add(sun, sky, bounce);
+} else {
+  const key = new THREE.DirectionalLight(0xffe0c0, +(q.get("key") || 3.2)); key.position.set(1.2, 2.6, 1.6); key.castShadow = true; scene.add(key);
+  const rim = new THREE.DirectionalLight(0x9ab8ff, 1.2); rim.position.set(-1.5, 2, -1.2); scene.add(rim);
+  const fill = new THREE.DirectionalLight(0xffd0b0, .5); fill.position.set(-1.2, 1.2, 1.4); scene.add(fill);
+}
+const tier = q.get("tier") || null;
+const matte = q.get("matte") === null ? null : +q.get("matte");
+const linear = (hex) => new THREE.Color("#" + hex);
+
+let ch = null;
+const look = new THREE.Vector3(...(q.get("look") || "0.6,1.7,3").split(",").map(Number));
+const pose = q.get("pose");
+
+if (swatchSpec) {
+  // ---- material swatches ------------------------------------------------------------------------------
+  const items = swatchSpec.split(",").map((s) => { const [name, hex] = s.split(":"); return { name, hex: hex || "b0b0b8" }; });
+  const spacing = 0.34, x0 = -((items.length - 1) * spacing) / 2;
+  const folds = (() => {
+    const g = new THREE.CylinderGeometry(0.1, 0.1, 0.46, 160, 64, true);
+    const p = g.attributes.position, k = new Float32Array(p.count);
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x);
+      k[i] = 1 + 0.085 * Math.sin(5 * a + 5.5 * y) + 0.04 * Math.sin(11 * a - 9 * y + 1.3) + 0.03 * Math.sin(3 * a + 14 * y);
+      p.setXYZ(i, x * k[i], y, z * k[i]);
+    }
+    g.computeVertexNormals();
+    g.userData.ao = k.map((v) => 0.74 + 0.26 * Math.min(1, Math.max(0, (v - 0.88) / 0.24))); // valleys darker, like the baked AO
+    return g;
+  })();
+  const ball = new THREE.SphereGeometry(0.1, 96, 64);
+  const paint = (geo, hex, ao) => {
+    const c = linear(hex), n = geo.attributes.position.count, col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { const a = ao ? ao[i] : 0.85 + 0.15 * (geo.attributes.normal.getY(i) * 0.5 + 0.5); col[i * 3] = c.r * a; col[i * 3 + 1] = c.g * a; col[i * 3 + 2] = c.b * a; }
+    const g = geo.clone(); g.setAttribute("color", new THREE.BufferAttribute(col, 3)); return g;
+  };
+  items.forEach((it, i) => {
+    const mat = createCharacterMaterial(it.name, { tier, skinMatte: matte ?? 1 });
+    const a = new THREE.Mesh(paint(folds, it.hex, folds.userData.ao), mat), b = new THREE.Mesh(paint(ball, it.hex, null), mat);
+    a.position.set(x0 + i * spacing, 0.5, 0); b.position.set(x0 + i * spacing, 0.12, 0.02);
+    a.castShadow = b.castShadow = a.receiveShadow = b.receiveShadow = true;
+    scene.add(a, b);
+  });
+  window.__swatches = scene.children.filter((o) => o.isMesh);
+  window.__logs.push("swatches: " + items.map((s) => s.name + ":" + s.hex).join(" "));
+} else {
+  // ---- character ----------------------------------------------------------------------------------------
+  const { loadCharacter } = await import("../../src/scene/character.js");
+  ch = await loadCharacter(q.get("id") || "visitor-a", { lod: q.get("lod") || "lo", base: q.get("base") || "../../assets/characters/", quality: tier, skinMatte: matte });
+  scene.add(ch.root);
+  if (q.get("yaw")) ch.root.rotation.y = THREE.MathUtils.degToRad(+q.get("yaw"));
+  const only = q.get("parts") ? q.get("parts").split(",") : null;
+  if (only) for (const [name, mesh] of Object.entries(ch.meshes)) mesh.visible = only.includes(name);
+  if (pose === "talk") ch.state.talk = 1;
+  const SKINNY = new Set(["skin", "hair", "shoe", "fur"]);
+  for (const spec of q.getAll("mat")) {
+    const [name, parts = "*", hex] = spec.split(":");
+    const wanted = parts.split(",");
+    for (const part of ch.manifest.parts) {
+      const hit = parts === "*" || (parts === "clothes" ? !SKINNY.has(part.material) : wanted.includes(part.name));
+      const mesh = ch.meshes[part.name];
+      if (!hit || !mesh) continue;
+      mesh.material = createCharacterMaterial(name, { tier: ch.tier, skinMatte: ch.skinMatte });
+      if (hex) { // re-tint keeping the relative brightness (baked AO / folds) of the original colours
+        const attr = mesh.geometry.attributes.color, a = attr.array, c = linear(hex);
+        let sum = 0; for (let i = 0; i < a.length; i += 3) sum += 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2];
+        const mean = sum / (a.length / 3) || 1;
+        for (let i = 0; i < a.length; i += 3) {
+          const k = Math.min(1.1, Math.max(0.2, (0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2]) / mean)) * 0.92;
+          a[i] = c.r * k; a[i + 1] = c.g * k; a[i + 2] = c.b * k;
+        }
+        attr.needsUpdate = true;
+      }
+    }
+  }
+}
+window.__ch = ch;
+window.__renderer = renderer;
+window.__ready = true;
+let last = performance.now(), t = 0;
+function frame() {
+  const now = performance.now(); const dt = Math.min(.05, (now - last) / 1000); last = now; t += dt;
+  if (ch) ch.animateFace(dt, t, { lookAt: look, look: 1, talk: pose === 'talk' ? 1 : 0 });
+  renderer.render(scene, camera); requestAnimationFrame(frame);
+}
+frame();
+</script></body></html>

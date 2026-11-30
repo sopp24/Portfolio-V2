@@ -9,7 +9,7 @@ npm run check        # syntax, data, paths, secrets, sizes
 npm test             # node:test (shopkeeper knowledge, local FAQ, Worker, client)
 ```
 
-`npm run vendor` regenerates `vendor/three.module.min.js`, `vendor/three-addons.min.js` and `assets/fonts/*.woff2` from `node_modules`. Run it **only** when upgrading `three` or the fonts (edit `package.json` first), then re-test visually. Commit the regenerated files.
+`npm run vendor` regenerates `vendor/three.module.min.js`, `vendor/three-addons.min.js`, `assets/fonts/*.woff2` and the font licences `assets/fonts/OFL-*.txt` from `node_modules`. Run it **only** when upgrading `three` or the fonts (edit `package.json` first), then re-test visually. Commit the regenerated files.
 
 URL parameters: `?quality=high|medium|low` forces a tier (also stored as `store.quality` in localStorage when the governor steps down). Use `tests/visual/harness.html?quality=medium&lang=fr` for the bare world.
 
@@ -37,7 +37,7 @@ and keep `ALLOWED_ORIGINS` in `wrangler.jsonc` limited to `https://sopp24.github
 
 ## Music (YouTube)
 
-The soundtrack uses the official IFrame player and the video id configured in `src/audio/engine.js` (`RSXMwOvUui4`; the `youtube-video-id` meta in `index.html` may be used by the UI). Things to know: sound starts only after the visitor chooses "enter with sound"; the player must remain visible (≥ 200×200) per YouTube's policy; the random start only works if the stream exposes a DVR window; if embedding is disabled by the owner of the video the UI shows an error state. Details and limits: `src/audio/README.md`. None of this could be tested from the build sandbox.
+The soundtrack uses the official IFrame player and the video id `DEFAULT_VIDEO_ID` in `src/audio/youtube-music.js` (`RSXMwOvUui4`; `createAudioEngine({ youtubeVideoId })` can override it). Things to know: sound starts only after the visitor chooses "enter with sound"; the player must remain visible (≥ 200×200) per YouTube's policy; the random start only works if the stream exposes a DVR window; if embedding is disabled by the owner of the video the UI shows an error state. Details and limits: `src/audio/README.md`. None of this could be tested from the build sandbox.
 
 ## Custom domain later
 

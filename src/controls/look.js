@@ -4,11 +4,23 @@
 //  - Gyroscope: opt-in (permission aware), relative to the pose when it was enabled.
 //  - Keyboard: arrow keys look, +/- zoom (accessibility).
 // The camera position never changes: only yaw, pitch and field of view.
+// Camera feel (art direction v2): yaw/pitch follow a CRITICALLY DAMPED spring (eased start and stop, no instant top speed like the old
+// exponential chase) and the camera banks a hair into fast turns; both are disabled with reduced motion (the spring stays, the bank goes).
 import * as THREE from "three";
 import { CAMERA } from "../scene/layout.js";
 
 const clamp = THREE.MathUtils.clamp;
 const wrap180 = (deg) => ((deg + 540) % 360) - 180;
+
+// Critically damped smoothing (Unity-style SmoothDamp): returns [value, velocity]. `smooth` ~ time (s) to settle on the target.
+function damp(current, target, velocity, smooth, dt) {
+  const omega = 2 / Math.max(.0001, smooth);
+  const x = omega * dt;
+  const e = 1 / (1 + x + .48 * x * x + .235 * x * x * x);
+  const change = current - target;
+  const temp = (velocity + omega * change) * dt;
+  return [target + (change + temp) * e, (velocity - omega * temp) * e];
+}
 
 export function createLookControls({ camera, canvas, isOverInterface = () => false, reducedMotion = false, onPointer = () => {}, onTap = () => {}, onChange = () => {} }) {
   const home = { yaw: 0, pitch: -.035, fov: CAMERA.fov };
@@ -19,6 +31,8 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
   let enabled = true;
   let targetYaw = home.yaw, targetPitch = home.pitch, targetFov = home.fov;
   let yaw = targetYaw, pitch = targetPitch;
+  let yawVel = 0, pitchVel = 0;                      // spring velocities (rad/s)
+  let roll = 0;
   let pointer = { x: 0, y: 0, active: false, type: "mouse" };
   let dragOffsetYaw = 0, dragOffsetPitch = 0;       // touch/gyro-induced offsets
   let gyro = { enabled: false, a0: null, b0: null, g0: null, yaw: 0, pitch: 0 };
@@ -30,6 +44,14 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
   let disposed = false;
   let pointerLock = false;    // freeze pointer-steering (e.g. while a record is held)
   const keys = new Set();
+
+  // The visitor takes control (mouse, drag, arrow keys) while a programmatic framing is active. A tight hero zoom (the shopkeeper's face at
+  // fov ~10) would turn every pointer move into a violent swing, so such a framing eases back to the normal zoom range first.
+  function releaseGlide() {
+    if (!glide) return;
+    if (glide.fov < CAMERA.zoomMinFov * fovScale) targetFov = home.fov * fovScale;
+    glide = null;
+  }
 
   // Shaped response: calm in the centre, brisk toward the edges.
   const shape = (v) => Math.sign(v) * Math.pow(Math.abs(v), 1.55);
@@ -50,7 +72,7 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
       pointer.x = clamp(((event.clientX - rect.left) / rect.width - .5) * 2, -1, 1);
       pointer.y = clamp(((event.clientY - rect.top) / rect.height - .5) * 2, -1, 1);
       pointer.active = true;
-      if (glide && (Math.abs(event.movementX) + Math.abs(event.movementY)) > 6) glide = null;
+      if (glide && (Math.abs(event.movementX) + Math.abs(event.movementY)) > 6) releaseGlide();
       if (enabled) setPointerTarget();
       onPointer({ x: event.clientX, y: event.clientY, type: "mouse" });
     }
@@ -61,7 +83,8 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
   function onWheel(event) {
     if (disposed || !enabled || isOverInterface(event.target)) return;
     event.preventDefault();
-    targetFov = clamp(targetFov + event.deltaY * .03, CAMERA.zoomMinFov * fovScale, CAMERA.zoomMaxFov * fovScale);
+    const unit = event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 400 : 1; // Firefox reports lines, not pixels
+    targetFov = clamp(targetFov + event.deltaY * unit * .03, CAMERA.zoomMinFov * fovScale, CAMERA.zoomMaxFov * fovScale);
     onChange();
   }
 
@@ -79,7 +102,7 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
     }
   }
   function onTouchMove(event) {
-    if (disposed || !enabled) return;
+    if (disposed || !enabled || pointerLock) return; // a held record is being spun: the drag must not also pan the camera
     if (event.cancelable) event.preventDefault();
     if (event.touches.length === 1 && touch) {
       const t = event.touches[0];
@@ -87,7 +110,7 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
       touch = { x: t.clientX, y: t.clientY };
       moved += Math.abs(dx) + Math.abs(dy);
       const k = (camera.fov / 55) * .0042;
-      glide = null;
+      releaseGlide();
       targetYaw = clamp(targetYaw + dx * k, -limits.yaw, limits.yaw);
       targetPitch = clamp(targetPitch + dy * k * .85, -limits.down, limits.up);
       if (moved > 10) tapCandidate = null;
@@ -101,6 +124,7 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
     if (event.touches.length === 0) {
       if (tapCandidate && performance.now() - tapCandidate.time < 450 && !isOverInterface(event.target)) onTap({ x: tapCandidate.x, y: tapCandidate.y, type: "touch" });
       touch = null; tapCandidate = null; pinch = 0;
+      onPointer(null); // a finger that lifted is no pointer: stop hover-picking against stale coordinates
     } else if (event.touches.length === 1) {
       const t = event.touches[0];
       touch = { x: t.clientX, y: t.clientY }; pinch = 0;
@@ -112,7 +136,9 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
     if (disposed || event.metaKey || event.ctrlKey || event.altKey) return;
     const tag = event.target?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || event.target?.isContentEditable) return;
-    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) { keys.add(event.key); glide = null; event.preventDefault(); }
+    // never hijack the arrow keys (page scroll, list navigation) while a panel, dialog or the 2D directory is in use
+    if (!enabled || event.target?.closest?.("dialog, #mode-2d, #liner-panel, #assistant, #site-header, .record-dock")) return;
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) { keys.add(event.key); releaseGlide(); event.preventDefault(); }
     if (event.key === "+" || event.key === "=") { targetFov = clamp(targetFov - 4, CAMERA.zoomMinFov * fovScale, CAMERA.zoomMaxFov * fovScale); }
     if (event.key === "-" || event.key === "_") { targetFov = clamp(targetFov + 4, CAMERA.zoomMinFov * fovScale, CAMERA.zoomMaxFov * fovScale); }
   }
@@ -122,10 +148,11 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
   function onOrientation(event) {
     if (!gyro.enabled || event.alpha === null || event.beta === null) return;
     const angle = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
-    const landscape = Math.abs(angle) === 90;
+    const norm = ((angle % 360) + 360) % 360;
+    const landscape = norm === 90 || norm === 270;
     if (gyro.a0 === null) { gyro.a0 = event.alpha; gyro.b0 = landscape ? (event.gamma || 0) : event.beta; return; }
     const dAlpha = wrap180(event.alpha - gyro.a0);
-    const pitchDeg = landscape ? (angle === 90 ? -(event.gamma || 0) : (event.gamma || 0)) : event.beta;
+    const pitchDeg = landscape ? (norm === 90 ? -(event.gamma || 0) : (event.gamma || 0)) : event.beta;
     const dPitch = pitchDeg - gyro.b0;
     gyro.yaw = clamp(THREE.MathUtils.degToRad(dAlpha), -limits.yaw, limits.yaw);
     gyro.pitch = clamp(THREE.MathUtils.degToRad(dPitch), -limits.down, limits.up);
@@ -167,11 +194,15 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
     targetFov = home.fov * fovScale;
   }
 
-  // Smoothly look toward a world-space point (used by the shopkeeper's recommendations).
-  function lookAtPoint(point, { fov = 44, hold = 3 } = {}) {
+  // Smoothly look toward a world-space point (used by the shopkeeper's recommendations and the chat).
+  // `lift` (0..0.4) pushes the subject up on screen by that fraction of the viewport height, so it stays visible above a bottom sheet.
+  // `shift` (0..0.3) pushes it to the right by that fraction of the viewport width, so it stays visible beside a left-docked panel.
+  function lookAtPoint(point, { fov = 44, hold = 3, lift = 0, shift = 0 } = {}) {
     const d = point.clone().sub(camera.position);
-    const yawTo = Math.atan2(-d.x, -d.z);
-    const pitchTo = Math.atan2(d.y, Math.hypot(d.x, d.z));
+    const fovRad = THREE.MathUtils.degToRad(fov);
+    const hFov = 2 * Math.atan(Math.tan(fovRad / 2) * Math.max(.3, camera.aspect));
+    const yawTo = Math.atan2(-d.x, -d.z) + shift * hFov;     // turning the camera left moves the subject right on screen
+    const pitchTo = Math.atan2(d.y, Math.hypot(d.x, d.z)) - lift * fovRad;
     glide = { yaw: clamp(yawTo, -limits.yaw, limits.yaw), pitch: clamp(pitchTo, -limits.down, limits.up), fov, hold };
     targetFov = fov;
   }
@@ -197,13 +228,19 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
       }
     }
     if (gyro.enabled) { ty = clamp(ty + gyro.yaw, -limits.yaw, limits.yaw); tp = clamp(tp + gyro.pitch, -limits.down, limits.up); }
-    const k = 1 - Math.exp(-(glide ? 3.2 : 6.5) * d);
-    yaw += (ty - yaw) * k;
-    pitch += (tp - pitch) * k;
+    // critically damped spring: pointer steering reaches 90% in ~0.3 s, programmatic glides (recommendations, recenter) take their time
+    const smooth = glide ? .55 : .26;
+    [yaw, yawVel] = damp(yaw, ty, yawVel, smooth, d);
+    [pitch, pitchVel] = damp(pitch, tp, pitchVel, smooth, d);
+    yaw = clamp(yaw, -limits.yaw, limits.yaw);
+    pitch = clamp(pitch, -limits.down, limits.up);
     sway += d;
     const bob = reducedMotion ? 0 : 1;
+    // bank into fast turns (max ~0.45 deg), eased so it never snaps
+    const bank = clamp(yawVel * .0065, -.008, .008) * bob;
+    roll += (bank - roll) * (1 - Math.exp(-9 * d));
     camera.position.set(CAMERA.position.x + Math.sin(sway * .31) * .004 * bob, CAMERA.position.y + Math.sin(sway * .52) * .0035 * bob, CAMERA.position.z);
-    camera.rotation.set(pitch + Math.sin(sway * .43) * .0012 * bob, yaw, Math.sin(sway * .27) * .0009 * bob, "YXZ");
+    camera.rotation.set(pitch + Math.sin(sway * .43) * .0012 * bob, yaw, Math.sin(sway * .27) * .0009 * bob + roll, "YXZ");
     const f = camera.fov + (targetFov - camera.fov) * (1 - Math.exp(-6 * d));
     if (Math.abs(f - camera.fov) > .005) { camera.fov = f; camera.updateProjectionMatrix(); }
   }
@@ -217,6 +254,10 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
   canvas.addEventListener("touchcancel", onTouchEnd, { passive: true });
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
+  const onBlur = () => keys.clear();            // an alt-tab must not leave an arrow key "held"
+  const onOrient = () => { gyro.a0 = null; gyro.b0 = null; }; // re-baseline the gyroscope after a rotation
+  window.addEventListener("blur", onBlur);
+  window.addEventListener("orientationchange", onOrient);
 
   return {
     update, recenter, lookAtPoint, enableGyroscope, disableGyroscope,
@@ -226,8 +267,10 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
     setZoom(fov) { targetFov = clamp(fov, CAMERA.zoomMinFov * fovScale, CAMERA.zoomMaxFov * fovScale); },
     getTargetFov: () => targetFov,
     // Debug / tests: jump straight to a pose (radians, degrees for fov) without easing
-    setPose(nextYaw, nextPitch, fov) { glide = null; targetYaw = yaw = clamp(nextYaw, -limits.yaw, limits.yaw); targetPitch = pitch = clamp(nextPitch, -limits.down, limits.up); if (fov) { targetFov = fov; camera.fov = fov; camera.updateProjectionMatrix(); } },
+    setPose(nextYaw, nextPitch, fov) { glide = null; yawVel = pitchVel = 0; roll = 0; targetYaw = yaw = clamp(nextYaw, -limits.yaw, limits.yaw); targetPitch = pitch = clamp(nextPitch, -limits.down, limits.up); if (fov) { targetFov = fov; camera.fov = fov; camera.updateProjectionMatrix(); } },
     getState: () => ({ yaw, pitch, fov: camera.fov }),
+    // angular speed of the view (rad/s): lets the renderer react to camera motion
+    getSpeed: () => Math.hypot(yawVel, pitchVel),
     getHome: () => ({ ...home, fov: home.fov * scaleFor() }),
     setLimits(next) { Object.assign(limits, next); },
     isGliding: () => !!glide,
@@ -243,6 +286,8 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
       canvas.removeEventListener("touchcancel", onTouchEnd);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("orientationchange", onOrient);
     }
   };
 }

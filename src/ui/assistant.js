@@ -1,6 +1,6 @@
 // The shopkeeper chat. Real AI only when the backend is configured and answering; otherwise it says so
 // plainly and answers from the local catalogue (never pretends).
-import { $, h, trapFocus } from "./dom.js";
+import { $, h, ico, trapFocus } from "./dom.js";
 import { t, L, getLanguage } from "../core/i18n.js";
 
 export function createAssistant({ world, client, findEntity, onAction, sfx }) {
@@ -18,6 +18,7 @@ export function createAssistant({ world, client, findEntity, onAction, sfx }) {
   let isOpen = false;
   let talkTimer = 0;
   let announcedOffline = false;
+  let opener = null; // focus returns here when the panel closes
 
   function renderStatus() {
     statusEl.classList.toggle("is-ai", mode === "ai");
@@ -27,7 +28,7 @@ export function createAssistant({ world, client, findEntity, onAction, sfx }) {
   function bubble(role, text, { note = false, thinking = false } = {}) {
     const el = h("div", { class: `msg ${note ? "msg-note" : role === "user" ? "msg-user" : "msg-bot"}${thinking ? " msg-thinking" : ""}`, text });
     log.append(el);
-    log.scrollTop = log.scrollHeight;
+    reveal(el);
     return el;
   }
 
@@ -44,9 +45,16 @@ export function createAssistant({ world, client, findEntity, onAction, sfx }) {
     if (!actions || !actions.length) return;
     const row = h("div", { class: "msg-actions" });
     for (const action of actions.slice(0, 3)) {
-      row.append(h("button", { type: "button", class: "btn btn-small", text: t("chat.go", { label: actionLabel(action) }) + " ↗", onclick: () => onAction(action) }));
+      row.append(h("button", { type: "button", class: "btn btn-small", onclick: () => onAction(action) }, t("chat.go", { label: actionLabel(action) }), ico("ext")));
     }
     messageEl.append(row);
+    reveal(messageEl);
+  }
+
+  // keep the newest answer in view: its start when it is long, otherwise the bottom of the log
+  function reveal(el) {
+    if (el.offsetHeight > log.clientHeight - 24) log.scrollTop = el.offsetTop - log.offsetTop - 8;
+    else log.scrollTop = log.scrollHeight;
   }
 
   function renderChips() {
@@ -75,11 +83,14 @@ export function createAssistant({ world, client, findEntity, onAction, sfx }) {
     try {
       const result = await client.ask(history.slice(-8), { signal: abort.signal });
       thinking.remove();
+      // the header must always tell the truth about the last answer: AI only when this reply really came from the AI
+      mode = result.mode === "ai" ? "ai" : "offline";
       if (result.mode === "catalogue" && !announcedOffline) {
         announcedOffline = true;
         bubble("bot", result.degraded ? t("chat.degradedNote") : t("chat.offlineNote"), { note: true });
       }
-      if (result.mode === "ai") { mode = "ai"; renderStatus(); }
+      if (result.mode === "ai") announcedOffline = false; // re-arm: a later fallback is announced again
+      renderStatus();
       const el = bubble("bot", result.reply);
       addActions(el, result.actions);
       history.push({ role: "assistant", content: result.reply });
@@ -106,10 +117,12 @@ export function createAssistant({ world, client, findEntity, onAction, sfx }) {
   async function open() {
     if (isOpen) return;
     isOpen = true;
+    opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     panel.hidden = false;
     sfx("chat-open");
     if (!log.childElementCount) reset();
     renderStatus();
+    // on phones the chat is a bottom sheet: raise the shopkeeper into the visible upper third
     world.focus("shopkeeper", "shopkeeper");
     world.setShopkeeper({ greeting: true });
     setTimeout(() => world.setShopkeeper({ greeting: false }), 2200);
@@ -123,6 +136,8 @@ export function createAssistant({ world, client, findEntity, onAction, sfx }) {
     isOpen = false; panel.hidden = true;
     if (abort) abort.abort();
     world.setShopkeeper({ talking: false });
+    if (opener && opener.isConnected && !opener.hidden && opener !== document.body && !panel.contains(opener)) opener.focus({ preventScroll: true });
+    opener = null;
   }
 
   form.addEventListener("submit", (event) => { event.preventDefault(); send(input.value); });

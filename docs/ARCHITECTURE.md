@@ -2,14 +2,16 @@
 
 Adam Soppelsa — Projects Store is a static site: HTML + ES modules + one canvas. There is no bundler in the runtime path. GitHub Pages serves the repository files as they are; an optional Cloudflare Worker (`worker/`) is the only server-side piece.
 
+The visual brief (art direction v2, "a video-club game hub, but by day") lives in [ART_DIRECTION.md](ART_DIRECTION.md): palette, type system, UI language, 3D language, cast and definition of done. This file describes how the code delivers it.
+
 ## 1. Technology decisions
 
 | Decision | Why | Trade-off |
 | --- | --- | --- |
 | **No-build static ES modules** (`index.html` + import map → `src/main.js`) | Works on GitHub Pages from a sub-path with no toolchain; every file stays readable; a failed deploy cannot be caused by a bundler. | No tree-shaking of our own code (≈ 0.5 MB of source, served uncompressed-friendly text), no TypeScript. |
-| **Three.js r187, vendored** in `vendor/three.module.min.js` + `vendor/three-addons.min.js`, produced by `npm run vendor` (`scripts/vendor.mjs`, esbuild) | No CDN dependency at runtime, exact version pinned, add-ons limited to the list exported by `scripts/addons-entry.js` (EffectComposer, RenderPass, ShaderPass, UnrealBloomPass, GTAOPass, OutputPass, SMAAPass, BokehPass, mergeGeometries, RectAreaLightUniformsLib, RoundedBoxGeometry; RectAreaLightUniformsLib and SMAAPass are exported but not currently used). The import map maps `three` and `three-addons`. | Upgrading three means re-running `npm run vendor` and re-testing. |
+| **Three.js r187, vendored** in `vendor/three.module.min.js` + `vendor/three-addons.min.js`, produced by `npm run vendor` (`scripts/vendor.mjs`, esbuild) | No CDN dependency at runtime, exact version pinned, add-ons limited to the list exported by `scripts/addons-entry.js` (EffectComposer, RenderPass, ShaderPass, UnrealBloomPass, GTAOPass, OutputPass, SMAAPass, BokehPass, mergeGeometries, RectAreaLightUniformsLib, RoundedBoxGeometry; OutputPass and RectAreaLightUniformsLib are exported but not currently used: the grade pass replaces OutputPass). The import map maps `three` and `three-addons`. | Upgrading three means re-running `npm run vendor` and re-testing. |
 | **Plain Three.js, not React / react-three-fiber** | Smaller payload and faster start (no React runtime, no reconciler); we own the render loop, which matters for the adaptive quality governor, post-processing order and the "frozen camera position" rule; the UI is ordinary DOM. | More imperative code than R3F. |
-| **Procedural assets, not GLB files** | Zero download weight for geometry/textures, total art-direction control from code, everything bilingual-aware (signs are canvas textures redrawn on language change), no licensing questions. Fonts are the only binary assets (≈ 260 KB). | Procedural people and furniture are stylised, not photo-real; the look is bounded by what code can generate. |
+| **Procedural assets, not GLB files** | Zero download weight for the room geometry/textures, total art-direction control from code, everything bilingual-aware (signs are canvas textures redrawn on language change), no licensing questions. The only binary assets are the fonts (11 woff2 files, ≈ 230 KB) and the three **baked characters** (`assets/characters/`, sculpted by code in `scripts/characters/`, ≈ 0.65 MB each in the lo LOD, ≈ 1.6–1.7 MB in hi; see `docs/CHARACTERS.md`). | Procedural people and furniture are stylised, not photo-real; the look is bounded by what code can generate (a game-like stylised ceiling, not console-grade). |
 | **Web Audio synthesis** for SFX/ambience (`src/audio/`) | No audio files to license or download. | Sounds are synthetic; a listening pass by a human is still needed. |
 | **YouTube IFrame API** for the music | Official, no re-hosting. | Needs a visible 200×200 player; random start is best-effort (see `src/audio/README.md`). |
 | **Cloudflare Worker proxy** for the AI | The provider key can never be in a public static site. | An external account and a key are required for a real AI (see `docs/BACKEND.md`). |
@@ -29,31 +31,53 @@ None of this is done: the shipped shell is 100 % procedural.
 
 | Path | Responsibility |
 | --- | --- |
-| `index.html`, `styles/app.css` | Document shell, import map, meta (description, OG, `assistant-endpoint`, `youtube-video-id`), accessible 2D fallback markup, all overlay UI styling. |
+| `index.html`, `styles/app.css` | Document shell, import map, meta (description, OG, `assistant-endpoint`), accessible 2D fallback markup, all overlay UI styling (tokens on `:root`, see §2.1). |
+| `assets/fonts/` | `fonts.css` (the only `@font-face` file) plus the 11 vendored woff2 files and the three `OFL-*.txt` licences (see §2.1). |
 | `src/main.js` | Entry. Imports `src/app.js`. |
 | `src/app.js` | Orchestrator: boots the world, wires UI ↔ world ↔ audio ↔ AI, intro/loading states, first-visit memory, language, mode switching (3D / 2D). |
 | `src/core/i18n.js`, `src/core/storage.js` | UI strings (FR/EN) and language helper; safe `localStorage` wrapper (private-mode safe). |
-| `src/ui/*` | DOM only: `intro` (closed/open screen, entry with/without sound, returning-visitor shortcut), `header` (Esc / mobile menu), `hud` (hover label, hints), `record-dock` (flip / open / details / put back), `panels` (project liner notes, about, contact, CV, app panel), `assistant` (chat), `directory2d` (accessible 2D collection), `radio` (the visible YouTube player card), `toast`. |
+| `src/ui/*` | DOM only: `dom` (helpers: `$`, `h`, `ico`, focus trap, clock), `intro` (closed/open screen, entry with/without sound, returning-visitor shortcut), `header` (Esc / mobile menu drawer), `hud` (hover label, keycap hint chips, status chip, touch buttons), `record-dock` (flip / open / details / put back), `panels` (project liner notes, about, contact, CV, app panel), `assistant` (chat), `directory2d` (accessible 2D collection), `radio` (the visible YouTube player card), `toast`. |
 | `src/scene/world.js` | `createWorld()`: renderer, assembly, intro/outro camera choreography, render loop, quality governor, event emitter, public API. |
 | `src/scene/layout.js` | Single source of truth for geometry (room, camera, gondola, counter, sun direction, footprints). |
-| `src/scene/quality.js` | Tier table (`high`/`medium`/`low`), device detection, `?quality=` override, step-down. |
 | `src/scene/room.js` | Floor (baked AO), walls, wainscot, ceiling, storefront, animated doors, open/closed card, exterior facade/street/sky. |
 | `src/scene/furniture.js` | Central two-tier gondola (6 category bins, project records, hanging aisle signs), floor dig bins, wall-hung sleeves, poster collages, counter, shelving, window display. |
+| `src/scene/details.js` | Atmosphere and detail pass: architectural neon tubes (coral / cyan / sun, vivid in daylight), the neon vinyl, sticker accents, entrance mat, slowly turning hanging records, palette pennants. v2 is clean (no grime or scuffs). |
 | `src/scene/props.js` | Turntable, counter clutter, speakers, lucky cat, CV folder + business cards, SOPP Agents rack, about corner (corkboard, guitar, keyboard, own records), listening corner, plants. |
-| `src/scene/people.js` | Procedural humans: the shopkeeper (head tracks the camera, breathing, blinking, wave/gestures) and two decorative customers. |
+| `src/scene/people.js` | Places the shop boss (the interactive AI host: head/eyes track the camera, breathing, blinking, jaw while talking, wave/gestures) and the two decorative 1980s customers; falls back to `people-legacy.js` (old procedural stand-ins) if the baked files cannot load. The cast and the likeness rule (original faces, clothing-only references) are in `ART_DIRECTION.md` §6; the sculpt and bake pipeline in `CHARACTERS.md`. |
+| `src/scene/character.js`, `character-core.js` | Loader for the baked characters (quantised binary + JSON manifest), skinned meshes + 18-bone skeleton, character materials (skin with optional matte finish, leather, denim, nylon, metal, hair, cloth; triplanar detail faded by footprint, tiered), procedural eyes with lids, face animation. See `docs/CHARACTERS.md`. |
 | `src/scene/records.js` | The physical record (hinged sleeve + disc with groove normal map), lazy liner-note/inner-spread textures, instanced filler sleeves. |
 | `src/scene/artwork.js`, `assets.js` | Canvas artwork: one composition per project sleeve, liner notes, decorative covers/posters/stickers atlases (fictional bands), app cases, sign boards. |
-| `src/scene/textures.js`, `materials.js`, `environment.js`, `util.js`, `kit.js` | Procedural PBR texture sets, material library, PMREM environment, noise/canvas/batching helpers, sign/bin/contact-shadow helpers. |
-| `src/scene/lighting.js` | Sun (shadow-casting), track spots, practical lamps, neon, light shafts, dust motes; lights-on/neon-on ramps. |
-| `src/scene/postfx.js` | Composer chain (GTAO → bloom → DOF → output → grade). |
+| `src/scene/textures.js`, `materials.js`, `environment.js`, `util.js`, `kit.js` | Procedural PBR texture sets (graphic floor, colour-blocked walls), material library, the daylight PMREM environment (cool lavender sky, warm sunlit floor bounce), noise/canvas/batching helpers, sign/bin/contact-shadow helpers. |
+| `src/scene/reflection.js` | Planar floor reflection (high tier only): the room is drawn once more through a mirror into a reduced-resolution mip-mapped HDR target and blended into the floor shader with a Fresnel term, a roughness-driven blur and an edge fade. The ceiling, characters, shafts and dust are left out of the mirror pass. |
+| `src/scene/lighting.js` | The day rig (`DAY_SUN`): a low, warm, shadow-casting sun through the windows, a cool shadow-free sky fill and street bounce for coloured shadows, a hemisphere whisper, track spots, practical lamps, neon, light shafts, dust motes, a shadow-only leaf canopy (dapple), a cool rim spot on the boss; lights-on/neon-on ramps. |
+| `src/scene/postfx.js` | Composer chain (GTAO → bloom → DOF → one **grade** pass, + SMAA on medium). The grade pass does exposure, contrast, split tone, vibrance, a colour-preserving tone map, sRGB encoding, tinted vignette, grain, optional unsharp mask and FXAA-lite (low tier) and the fade; no chromatic aberration. |
+| `src/scene/quality.js` | Tier table (`high` / `medium` / `low`): every effect and resolution is a field of the tier, so new effects are gated in one place; device detection (including software / integrated GPU classes), `?quality=` override, step-down. |
 | `src/scene/interaction.js` | Picking, hover reaction, present / flip / open / return, hints markers, recommendation pulses. |
 | `src/controls/look.js` | Fixed-position look controls (mouse, touch, pinch, gyro, keyboard, programmatic look-at). |
 | `src/audio/*` | `createAudioEngine()`; see `src/audio/README.md`. |
 | `src/ai/*` | `createShopkeeperClient()` (Worker call with fallback) and `local-faq.js` (deterministic catalogue mode). |
 | `src/data/*` | `projects.js`, `applications.js`, `profile.js` (validated content), `knowledge.js` (derives the shopkeeper knowledge base from them). Pure modules: no DOM, importable by the Worker. |
 | `worker/*` | Cloudflare Worker proxy (`index.js`, `prompt.js`, `providers.js`); see `docs/BACKEND.md`. |
-| `scripts/*` | `serve.mjs` (dev server), `vendor.mjs` + `addons-entry.js` (vendor build), `check.mjs` (checks). |
-| `tests/*` | `ai.test.mjs` (node:test) and `visual/harness.html` (loads the world for headless screenshots). |
+| `scripts/*` | `serve.mjs` (dev server), `vendor.mjs` + `addons-entry.js` (vendor build: three.js, add-ons, the 11 fonts and their OFL licences), `check.mjs` (checks), `sync-static.mjs` (crawlable summary block), `characters/` (sculpt + bake pipeline, `npm run bake:characters`). |
+| `tests/*` | `ai.test.mjs` (shopkeeper knowledge, FAQ, Worker) and `ui.test.mjs` (UI guards: fonts on disk = `fonts.css` = `vendor.mjs` = `package.json`, no retired family named in the shipped code, FR/EN string parity and every translation key used exists), both node:test; `visual/harness.html` (loads the world for headless screenshots) and `visual/character.html` (single-character viewer). |
+
+### 2.1 Type system and UI layer
+
+Three families, self-hosted from `@fontsource` (SIL OFL 1.1), declared once in `assets/fonts/fonts.css` and used everywhere, DOM and painted in-world text alike:
+
+| Role | Family | Weights | Where |
+| --- | --- | --- | --- |
+| Display, titles, signage | **Unbounded** | 400, 600, 800, 900 | intro title, dialog / panel headings, hanging aisle signs, neon and bin plates, sleeve lettering (`--f-display` in CSS, `FONT.display` in `src/scene/artwork.js`) |
+| UI, body | **Space Grotesk** | 400, 500, 600, 700 | buttons, paragraphs, chat, liner notes (`--f-ui`) |
+| HUD, labels, numbers, keycaps | **JetBrains Mono** | 400, 500, 700 | status chip, kickers, chips, hint keycaps; in-world small print and tags (the retired `FONT.marker` / `FONT.type` keys of `artwork.js` alias to it) (`--f-mono`) |
+
+Adding or changing a weight is three edits kept in sync by `tests/ui.test.mjs`: the `@font-face` line, the `fonts` list in `scripts/vendor.mjs` (then `npm run vendor`), and the `@fontsource/*` entry in `package.json`. The v1 faces (a poster/condensed set, a typewriter face, a script face and a commercial display face with a licence question) are gone from the repository, the vendor script and the credits; a test fails if one is named again in the shipped code.
+
+`styles/app.css` is one file organised by section: palette and surface tokens on `:root` (the day palette of `ART_DIRECTION.md` §2: `--ink`, `--paper`, `--sun`, `--coral`, `--cyan`, `--violet`, `--mint`, `--sky`, plus darker `*-ink` variants used for small text so it stays above 4.5:1 on paper), CSS-mask icons (no emoji, no icon font), buttons and controls, then loading, intro, HUD, menu drawer, record dock, project sheet, chat, radio, dialogs, toast, the 2D collection, motion and responsive rules. The overlay language is frosted paper cards with an ink hairline and a hard offset shadow, mono HUD labels, keycap chips and corner brackets (`.brk`, `.hud-frame`); the loader and the intro title are the only dark surfaces. Accessibility rules live next to the components: `:focus-visible` draws a 2 px ink outline plus a 2 px sun ring; the ring travels through the `--ring` custom property, which every component that draws its own offset shadow includes (`box-shadow: var(--sh), var(--ring)`), because a plain `:focus-visible` shadow would lose to the component rule and the ink outline alone disappears on the dark intro and over dark scenery. Then 44 px targets (`pointer: coarse` raises the small ones), and `prefers-reduced-motion`, `prefers-contrast`, `prefers-reduced-transparency` and `forced-colors` blocks at the end of the file. The visually hidden crawlable summary keeps its links out of the Tab order (`app.js`), so focus never lands on something invisible.
+
+The radio card hosts the official YouTube player, which must stay visible at 200×200 whenever music is on, so its layout adapts instead of hiding: it sits above the dock on desktop, moves to the top of the screen on phones while a record is in hand (so it covers the corner of the sleeve, not its title), drops its footnote on windows under 680 px tall, and goes two-column (player | controls) on viewports under 520 px tall (landscape phones). Collapsing it is the visitor's choice and pauses the music.
+
+The intro sits on top of the live street view, so its text contrast depends on what the scene draws behind it: the scrim gradients in `.intro` (one for wide screens, one for phones) are tuned from contrast measured on the rendered pixels, not from the CSS colours alone. Re-measure after changing the exterior look.
 
 ## 3. Data flow
 
@@ -74,14 +98,15 @@ The world never touches UI panels; the UI never touches meshes. The UI calls the
 
 ## 4. Render pipeline
 
-- **Renderer**: WebGL2, ACES tone mapping (exposure 0.92), PCF shadows, adaptive pixel ratio. Output goes through an `EffectComposer` with a half-float target (MSAA on the high tier).
-- **Image-based light**: `environment.js` renders a stand-in model of the shop (bright street windows, warm lamps, dark floor) into a PMREM cube once; vinyl, glass, varnish and metal reflect it.
-- **Direct light**: one shadow-casting directional "sun" aimed through the storefront (window mullions cast real shadows), 2–5 warm track spot lights (+ a cool one on the rack), a few practical point lights (counter, lamp, neon). Neon and shop lights ramp on during the opening sequence.
+- **Renderer**: WebGL2, no renderer tone mapping (the grade pass does it), sRGB output, PCF shadows, adaptive pixel ratio. Output goes through an `EffectComposer` with a half-float target (MSAA on the high tier).
+- **Image-based light**: `environment.js` renders a stand-in model of the shop (bright sky-blue windows, cool lavender ceiling, warm sunlit-floor bounce, a few warm practicals) into a PMREM cube once; it is the coloured ambient of every vertical surface and what vinyl, glass, varnish and metal reflect.
+- **Direct light**: one shadow-casting directional "sun" aimed through the storefront (window mullions cast real shadows), a shadow-free cool sky fill and street-bounce points (coloured shadows: violet-blue fill against the warm sun), a warm floor bounce, 1–4 warm track spot lights, a few practical point lights (counter, lamp, neon). Neon and shop lights ramp on during the opening sequence. There is exactly one shadow-casting light plus one optional spot shadow on the high tier; there is no global illumination.
 - **Volumetric look**: additive light-shaft ribbons (custom shader with a camera-distance fade) and GPU-animated dust motes; no ray-marching.
 - **Baked ambient occlusion**: furniture footprints and wall edges are baked into the floor's `aoMap`; soft contact-shadow decals elsewhere.
 - **Draw-call budget**: `StaticBatcher` merges every static prop per material; filler record sleeves are one `InstancedMesh` with a per-instance atlas cell (patched shader); plants are instanced leaf cards; poster / decor / sticker quads share atlas materials.
-- **Post chain**: `RenderPass` → `GTAOPass` (high only) → `UnrealBloomPass` → `BokehPass` (only while a record is held, high only) → `OutputPass` → final grade shader (split-tone, filmic curve, vignette, grain, faint chromatic aberration, fade).
-- **Tiers** (`quality.js`): see `docs/ACCESSIBILITY_PERFORMANCE.md`. A governor in `world.js` samples frame time every ~1.2 s; two consecutive slow samples lower the pixel ratio first, then step the tier down (`high → medium → low`) and rebuild the composer. It never steps up automatically.
+- **Floor**: the glossy graphic floor mixes a planar reflection on the high tier (`reflection.js`) and the IBL on the others.
+- **Post chain**: `RenderPass` → `GTAOPass` (high only, half resolution) → `UnrealBloomPass` (high / medium) → `BokehPass` (only while a record is held, high only) → one **grade** pass (exposure, contrast, split tone, vibrance, colour-preserving tone map, sRGB, vignette, grain, unsharp mask, FXAA-lite on low, fade) → `SMAAPass` (medium only).
+- **Tiers** (`quality.js`): see `docs/ACCESSIBILITY_PERFORMANCE.md`. Detection classes the GPU (`software` → low, `integrated` → medium at most, otherwise by cores / memory / pointer type). A governor in `world.js` samples frame time every ~1.2 s; two consecutive slow samples lower the pixel ratio first, then step the tier down (`high → medium → low`) and rebuild the composer. It never steps up automatically. Shadow maps are refreshed every 2nd or 3rd frame (the room is static; only characters, doors and the leaf canopy move, slowly) and the low tier skips small shadow casters. The 60 fps target on a mid-range laptop is the goal of the next phase and has not been measured.
 
 ## 5. Camera rules (`src/controls/look.js`, `layout.js`)
 
@@ -115,9 +140,9 @@ No key, token or secret exists in the browser or the repository (`scripts/check.
 ## 10. Known limitations
 
 - Performance has been measured only in headless Chromium on a software renderer (SwiftShader): no frame-rate claim exists for real hardware. See `docs/ACCESSIBILITY_PERFORMANCE.md` for the protocol.
-- All sleeves are **provisional generated artwork**; `visualStatus: "provisional"` marks them. The data model has no consumed `cover.front/back` field yet (see `docs/CONTENT.md`).
+- All sleeves are **provisional generated artwork**; `visualStatus: "provisional"` marks them. `cover.front` / `cover.back` are consumed by `records.js` (see `docs/CONTENT.md`) but have not been exercised with a real image yet.
 - Project data has no `images`/`videos`/`documents`/`externalUrl` fields yet, although the brief lists them.
-- People and furniture are stylised procedural models, not GTA-class photoreal assets; there is no screen-space reflection and no baked global illumination.
+- People and furniture are stylised procedural models, not GTA-class photoreal assets (the characters are sculpted and rigged, with eyes, blink, jaw and head tracking, but hair/cloth do not simulate and faces are simpler than a hand-made game hero); there is no screen-space reflection and no baked global illumination.
 - The YouTube random start depends on the stream exposing a DVR window; unverified from the build sandbox.
 - The AI is real only after the Worker is deployed with a key; the answer quality was not tested against a live model.
 - Sound effects are synthesized and were only checked for levels/clipping, not by ear.
