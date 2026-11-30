@@ -1,0 +1,82 @@
+# Performance: the 60 fps budget
+
+Target: **60 fps on an average laptop** (integrated GPU: Intel UHD / Iris Xe, AMD APU, Apple M-series base chip, NVIDIA MX), at the
+laptop's native resolution, with the adaptive governor allowed to lower the resolution. Nothing here is a measured frame rate on real
+hardware: this repository is built and checked with a software renderer. The budgets below are counted; the frame rate has to be
+measured on the device with `HEADED=1 npm run perf` (see the end).
+
+## Tier selection (`src/scene/quality.js`)
+
+| GPU reported by the browser | Starting tier |
+| --- | --- |
+| Software rendering (SwiftShader, llvmpipe, …) | low |
+| Phones and tablets (coarse pointer, small screen) | low (medium on high-end non-integrated) |
+| Intel (except Arc), AMD APUs ("Radeon Graphics"), Apple M1/M2/M3 base chips, unnamed "Apple GPU" (Safari), NVIDIA MX | **medium** |
+| Everything else (discrete GPUs, Apple Pro/Max/Ultra) | high |
+
+`?quality=high|medium|low` forces a tier, and so does the menu ("Qualité 3D", stored). The governor can step a tier down at runtime,
+never up.
+
+## Per-tier budget
+
+Counted with the probe on the home view (one full frame including the sun's shadow pass), 1280×720, before (`main` at the end of
+phase 1) and after phase 2:
+
+| Tier | Lights per lit pixel | Draw calls (shadow pass) | Post passes | Resolution cap |
+| --- | --- | --- | --- | --- |
+| high | 23 → 23 | 1446 (435) → 979 (255) | scene + GTAO + bloom + grade, 4× MSAA, planar reflection | DPR 2 |
+| **medium** | **20 → 9** | **805 (277) → 550 (181)** | scene + bloom (half resolution) + grade with FXAA-lite (was + SMAA, + sharpen) | DPR 1.5 |
+| low | 16 → 6 | 653 (145) → 464 (109) | scene + grade with FXAA-lite | DPR 1.25 |
+
+What changed:
+
+- **Light budget.** Every lit pixel evaluates every visible light, so the light count is the main fragment cost. Each light carries
+  `userData.minTier`; `applyDetailBudget()` (world.js) hides the ones a tier cannot afford (they leave the shader's light loop; a manual
+  step back up shows them again). Medium keeps the sun, the sky fill, the hemisphere, three track spots (the shopkeeper's key first), the
+  SOPP rack spot, the counter lamp and one (merged) window bounce. The faint neon spills, the practical lamps' lights, the second bounce and
+  the shopkeeper's rim light are high-only. The mean luminance of the home view is unchanged (0.564 vs 0.567).
+- **Draw calls.** Light shafts are one mesh (32 → 1). A record standing in a bin draws only its sleeve: the disc and the gatefold faces
+  are shown while it is held (11 → 4 draws per record, 9 → 4 in the shadow pass). Character parts are merged per material when loaded
+  (about 23 → 7 meshes per character, in both passes). Customers skip the cornea shell and catch-light (never seen up close).
+- **Post chain (medium).** SMAA (three full-screen passes) is replaced by the FXAA-lite already inside the grade pass, the unsharp mask
+  is off, and the bloom mip chain runs at half resolution.
+- **Characters.** Only the shopkeeper uses the hi mesh, and only on high; customers always use lo.
+
+## The 60 fps governor (`src/scene/governor.js`)
+
+Pure logic, unit-tested with simulated devices (`tests/governor.test.mjs`). Every frame's delta is fed in; decisions are taken on 1 s
+windows after a 2.5 s warm-up (shader compilation).
+
+1. Under ~54 fps (> 18.5 ms): pixel ratio −10 % (−20 % under ~33 fps), down to a floor of 0.6.
+2. Under ~21 fps (> 48 ms): the tier steps down at once.
+3. At the floor, two windows under ~45 fps step the tier down (high → medium → low).
+4. On low at the floor, three windows under ~30 fps emit `perf-floor` once; the app then offers the 2D collection and the text version
+   (it never switches by itself).
+5. A 60 Hz display never reports less than 16.7 ms, so headroom is probed: after 4 good windows the ratio goes up 7 %; a probe that makes
+   the next window slow is undone and the next probe waits 20 s, then 40 s, … up to 160 s.
+6. A steady ~33.3 ms with no jitter is either a browser capping rAF at 30 fps (battery saver) or a GPU-bound frame that always just misses
+   the refresh. One window at the resolution floor tells them apart: if it is still 33.3 ms it is a cap (the ratio goes back, nothing else
+   changes), otherwise it was load.
+
+Simulated laptops (frame time = CPU + GPU × pixels, on a v-synced 60 Hz screen) settle at 60 fps for 99 % of frames within seconds, by
+lowering the resolution (for example a GPU that needs 26 ms at DPR 1.5 settles near DPR 1.1). These are models, not measurements.
+
+## Measuring on real hardware
+
+```bash
+npm run dev                       # terminal 1
+HEADED=1 npm run perf             # terminal 2: opens a real browser window on this machine's GPU
+```
+
+Options: `TIERS=medium`, `POSES=home,bins,counter,rack`, `SECONDS=8`, `SIZE=1920x1080`, `--json`. Keep the window visible and the laptop
+on mains power. It prints, per tier and view: lights, draw calls, triangles, post passes, then the median fps, the 95th percentile frame
+time and the share of frames that met a 60 Hz refresh, measured with the governor frozen (so each tier is shown at its full resolution;
+in normal use the governor would lower the resolution until 60 fps holds). Headless (no `HEADED`), it runs on SwiftShader: the budgets are
+right, the frame rates are meaningless.
+
+## Known costs and limits
+
+- First load compiles about 120 shader programs. With `KHR_parallel_shader_compile` (Chrome on real GPUs) this runs off the main thread; the
+  software renderer used here does not have it, so the build appears to block the page for several seconds there.
+- The sun's shadow map is re-rendered every 2nd frame (every 3rd on low): frame costs alternate slightly.
+- Not measured: real frame rates, GPU memory, thermals, battery. No fps figure in this repository is a measurement.
