@@ -530,7 +530,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
       // screens; a bottom sheet (70 % of the height) at 860 px and below. Callers may pass their own shift, and a larger lift.
       const shortLandscape = h <= 520 && w > h;
       const sheet = w <= 860 && !shortLandscape;
-      lift = Math.max(lift ?? 0, isKeeper && sheet ? .3 : 0);   // a caller can only raise the face further, never bury it behind the sheet
+      lift = Math.max(lift ?? 0, isKeeper && sheet ? .36 : 0);   // a caller can only raise the face further, never bury it behind the sheet
       if (shift === undefined) {
         const panel = shortLandscape ? Math.min(380, w * .46) : Math.min(430, w - 29);
         shift = isKeeper && !sheet ? (panel + 22) / (2 * w) : 0;
