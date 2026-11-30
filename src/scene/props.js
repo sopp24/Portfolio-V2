@@ -716,6 +716,7 @@ export function buildListeningCorner(ctx) {
   ctx.scene.add(lampGroup);
   ctx.lights.lamp = new THREE.PointLight(0xffc27a, 1.4, 4.2, 2);
   ctx.lights.lamp.position.set(x + 1.0, .95, z + .1);
+  ctx.lights.lamp.userData.minTier = "high";   // practical lamp: the emissive shade stays on every tier, its light only on high
   ctx.scene.add(ctx.lights.lamp);
   // headphones hanging on the chair
   const hp = new THREE.Group();
@@ -773,6 +774,7 @@ export function buildClutter(ctx) {
   ctx.scene.add(fl);
   ctx.lights.floorLamp = new THREE.PointLight(0xffc27a, 2.2, 5.5, 2);
   ctx.lights.floorLamp.position.set(-3.1, 1.6, 3.95);
+  ctx.lights.floorLamp.userData.minTier = "high";   // practical lamp: the emissive shade stays on every tier, its light only on high
   ctx.scene.add(ctx.lights.floorLamp);
   buildPlant(ctx, -3.3, 0, 4.4, 1.5, 4);
   // wall clock above the door (inside): ink ring, cream face, coral second hand

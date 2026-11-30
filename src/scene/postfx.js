@@ -179,6 +179,12 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
   if (quality.bloom) {
     // soft, wide bloom: neon tubes, bright windows, sun glints on glossy plastic - not a haze over the whole frame
     const bloom = new UnrealBloomPass(new THREE.Vector2(width, height), quality.bloomStrength ?? .26, quality.bloomRadius ?? .6, quality.bloomThreshold ?? 1.1);
+    const bloomScale = quality.bloomScale ?? 1;
+    if (bloomScale !== 1) {
+      // the whole mip chain runs at bloomScale (the final additive blend still covers the full frame)
+      const setSize = bloom.setSize.bind(bloom);
+      bloom.setSize = (w, h) => setSize(Math.max(4, Math.round(w * bloomScale)), Math.max(4, Math.round(h * bloomScale)));
+    }
     composer.addPass(bloom);
     state.bloom = bloom;
   }

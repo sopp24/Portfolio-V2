@@ -14,6 +14,7 @@ function neonLight(ctx, color, intensity, distance, position) {
   const l = new THREE.PointLight(color, 0, distance, 2);
   l.position.set(...position);
   l.userData.base = intensity;
+  l.userData.minTier = "high";   // faint coloured spill: worth its per-pixel cost on discrete GPUs only (see the light budget, world.js)
   ctx.scene.add(l);
   ctx.neonLights.push(l);
   return l;

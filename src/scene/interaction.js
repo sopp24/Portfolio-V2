@@ -4,7 +4,7 @@
 //  - "present": a record is slid out of its bin, arcs to the camera, can be dragged (springs to a face),
 //    flipped to Side B, opened (gatefold flap swings, disc slides out) and returned to its slot.
 import * as THREE from "three";
-import { SLEEVE, ensureRecordDetail } from "./records.js";
+import { SLEEVE, ensureRecordDetail, setRecordInterior } from "./records.js";
 import { softDotTexture } from "./textures.js";
 
 const ease = (t) => t * t * (3 - 2 * t);
@@ -163,7 +163,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
       start: { position: root.position.clone(), quaternion: root.quaternion.clone(), scale: root.scale.clone() },
       fromWorld: { position: root.getWorldPosition(new THREE.Vector3()), quaternion: root.getWorldQuaternion(new THREE.Quaternion()) }
     };
-    if (record) ensureRecordDetail(record, getLanguage(), quality);
+    if (record) { ensureRecordDetail(record, getLanguage(), quality); setRecordInterior(record, true); }
     root.userData.hover = 0;
     onSound(record ? "vinyl-pull" : "click");
     fx()?.setFocus?.(presentationDistance(0));
@@ -304,7 +304,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
       }
       if (h.t >= 1) {
         root.position.copy(home.position); root.quaternion.copy(home.quaternion); root.scale.copy(home.scale);
-        if (h.record) { h.record.flap.rotation.y = 0; h.record.disc.position.copy(h.record.discHome); h.record.disc.rotation.z = 0; }
+        if (h.record) { h.record.flap.rotation.y = 0; h.record.disc.position.copy(h.record.discHome); h.record.disc.rotation.z = 0; setRecordInterior(h.record, false); }
         held = null;
         fx()?.setDof?.(0);
         onHold?.(0);

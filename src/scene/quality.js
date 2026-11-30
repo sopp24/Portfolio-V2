@@ -5,9 +5,10 @@
 // low tier stays cheap:
 //   grade       - strength of the display grade extras (split tone, vibrance, vignette tint, grain)
 //   sharpen     - unsharp amount applied inside the grade pass (4 extra taps)  [0 = off]
-//   smaa        - SMAA edge anti-aliasing after the grade (medium: the only AA; high uses 4x MSAA)
-//   fxaa        - edge-adaptive FXAA-lite inside the grade pass (low tier: the only AA it can afford; 0 taps on flat areas)
+//   smaa        - SMAA edge anti-aliasing after the grade (3 extra full-screen passes: no tier uses it any more, high has 4x MSAA)
+//   fxaa        - edge-adaptive FXAA-lite inside the grade pass (medium and low: 0 extra passes, 4 taps on flat areas)
 //   bloomStrength / bloomRadius / bloomThreshold - HDR bloom (neon + windows + sun glints)
+//   bloomScale  - resolution factor of the bloom chain (.5 on medium: the glow is soft anyway, the chain costs a quarter)
 //   skyFill     - cool shadow-free "sky" directional fill (coloured shadows). Cheap (no shadow map), so every tier has it
 //   rim         - narrow cool spot that outlines the shopkeeper against the warm key (a SpotLight: medium / high only)
 //   streetBounce - cool street bounce point lights through the windows
@@ -25,13 +26,13 @@ export const TIERS = {
   high: {
     id: "high", textureSize: 1024, coverSize: 1024, shadowMap: 2048, dprCap: 2, msaa: 4,
     ao: true, reflections: true, bloom: true, grade: 1, dof: true, shafts: true, dust: 420, spots: 4, anisotropy: 8, spotShadows: 1,
-    sharpen: .16, smaa: false, fxaa: false, bloomStrength: .17, bloomRadius: .62, bloomThreshold: 2.5, skyFill: true, rim: true, streetBounce: true, hazeFog: true, envSize: 256, sunSoft: 2.4, dapple: true,
+    sharpen: .16, smaa: false, fxaa: false, bloomStrength: .17, bloomRadius: .62, bloomThreshold: 2.5, bloomScale: 1, skyFill: true, rim: true, streetBounce: true, hazeFog: true, envSize: 256, sunSoft: 2.4, dapple: true,
     aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false
   },
   medium: {
     id: "medium", textureSize: 1024, coverSize: 768, shadowMap: 1024, dprCap: 1.5, msaa: 0,
     ao: false, reflections: false, bloom: true, grade: 1, dof: false, shafts: true, dust: 220, spots: 3, anisotropy: 4, spotShadows: 0,
-    sharpen: .1, smaa: true, fxaa: false, bloomStrength: .15, bloomRadius: .55, bloomThreshold: 2.5, skyFill: true, rim: true, streetBounce: false, hazeFog: true, envSize: 128, sunSoft: 2, dapple: true,
+    sharpen: 0, smaa: false, fxaa: true, bloomStrength: .15, bloomRadius: .5, bloomThreshold: 2.5, bloomScale: .5, skyFill: true, rim: true, streetBounce: false, hazeFog: true, envSize: 128, sunSoft: 2, dapple: true,
     aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false
   },
   low: {
@@ -58,12 +59,15 @@ export function gpuRenderer() {
   } catch { gpuName = ""; }
   return gpuName;
 }
-// "software" = no GPU at all (the browser rasterises on the CPU): start on low. "integrated" = shared-memory GPUs that cannot
-// carry the high tier's four extra scene passes (GTAO pre-pass, planar reflection, spot shadow, MSAA): start on medium.
+// "software" = no GPU at all (the browser rasterises on the CPU): start on low. "integrated" = shared-memory or entry-level GPUs that cannot
+// carry the high tier's four extra scene passes (GTAO pre-pass, planar reflection, spot shadow, MSAA) at 60 fps: start on medium. That is the
+// "average laptop" class: Intel UHD / Iris Xe, AMD APUs, Apple M-series base chips (MacBook Air class: Chrome names the chip, Safari only says
+// "Apple GPU", so an unnamed Apple GPU is treated the same way) and NVIDIA's entry-level MX laptop chips. The 60 fps governor (governor.js)
+// still adapts the resolution, and steps down further if needed (it never steps up a tier).
 export function gpuClass(name = gpuRenderer()) {
   if (/swiftshader|llvmpipe|softpipe|software|basic render|lavapipe|mesa offscreen/i.test(name)) return "software";
-  // (Safari reports every Apple chip as "Apple GPU": not classified here, phones are already handled by the coarse-pointer rule)
   if (/intel(?!.*\barc\b)|\bmali\b|adreno|powervr|videocore|vivante|radeon\(tm\) graphics|radeon graphics|vega \d|\bamd custom gpu\b/i.test(name)) return "integrated";
+  if (/\bapple m\d+\b(?!\s*(pro|max|ultra))|^apple gpu$|\bmx ?\d{2,3}\b/i.test(name.trim())) return "integrated";
   return "discrete";
 }
 
