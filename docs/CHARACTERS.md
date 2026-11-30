@@ -81,13 +81,18 @@ to force a material, `swatch=<material>[:hex],...` for material swatches without
 
 ## Level of detail and budgets
 
-* `hi`: the boss only, on the high tier (about 109 k triangles, 1.7 MB). `lo`: everything else (the boss about 41 k triangles, 0.65 MB).
+* `hi`: the boss only, on the high tier (about 109 k triangles, 1.7 MB). `lo`: everything else (the boss about 41 k triangles, 0.65 MB;
+  customer A about 34 k, 0.54 MB; customer B about 35 k, 0.56 MB). The customers' `hi` files (about 105 k / 101 k triangles) are kept for the
+  harness and future use; the shop does not load them.
 * The customers always load `lo`, also on the high tier: they are never seen closer than shop distance, and characters are the biggest
   triangle cost of a frame (drawn again in the shadow and AO passes).
 
-## Shopkeeper behaviour (`people.js`)
+## Behaviour (`people.js`)
 
-Counter pose, breathing, **greeting wave** (`world.greetShopkeeper()`), head and eye tracking of the camera, **jaw while talking**
+Customers: A bends over a bin flipping a record (the bend is in the back, the head only tilts a little: a strong head-bone pitch parts
+the lips); B reaches to the CD shelf. Neither talks.
+
+Shopkeeper: counter pose, breathing, **greeting wave** (`world.greetShopkeeper()`), head and eye tracking of the camera, **jaw while talking**
 (`world.setShopkeeper({ talking: true })`), random blinking, nodding to the music, invisible **pick proxies** (head, torso, arms).
 The character hangs from an invisible `shopkeeper-anchor` lifted by 0.17 m. `world.focus('shopkeeper')` aims at
 `anchor + userData.focusY` (eye height) with `userData.focusFov = 7.5`: the chat hero zoom frames head and shoulders, pushed aside so the chat

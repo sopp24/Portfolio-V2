@@ -1,6 +1,7 @@
 # Art direction v2 — "Midnight Video, but by day"
 
-> Status: brief written for the v2 redesign. The reference site (midnightvideo.cuchillo.rocks) could **not** be opened from the build
+> Status: implemented (phase 1 of the v2 redesign, November 2026): daylight render, set and signage, UI and fonts, and the revised
+> cast of §6 are in the site. The reference site (midnightvideo.cuchillo.rocks) could **not** be opened from the build
 > environment (DNS blocked), so this direction is derived from the owner's description ("same DA, but in daytime, a much more modern
 > font and global style, game-like, PS5/GTA-grade ambition") and from the character reference image they supplied. Nothing here
 > copies the reference site's assets.
@@ -106,5 +107,5 @@ All three: unique silhouettes, 80s costume language, original faces, same sculpt
 - Side-by-side with the owner's model (`images/10`), the boss shows the same outfit, finish and silhouette at the hero zoom (chat focus) and still reads well at shop distance; the face is original. Customers read as 1980s at shop distance (denim + orange down vest; black biker jacket + leopard trousers + big hair).
 - Day lighting: mean luminance of the home view >= 0.50, saturated paints keep their hue in shade (no crimson/olive drift), the sun is legible from the home pose.
 - The scene reads as "bright, saturated, stylised game hub" at first glance, desktop 1280×720 and mobile 390×844, all three tiers.
-- No console errors, 28/28 tests green, `npm run check` clean, FR/EN intact, a11y floor intact.
+- No console errors, all tests green (`npm test`), `npm run check` clean, FR/EN intact, a11y floor intact.
 - No old fonts left in UI or signage; no text clipped by the wider typefaces at 390 px.

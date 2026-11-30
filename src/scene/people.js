@@ -129,14 +129,16 @@ export function updateCustomers(customers, dt, elapsed) {
     const c = A.char, b = c.bones;
     const flip = Math.sin(elapsed * 1.1);
     b.hips.rotation.set(0, 0, Math.sin(elapsed * 0.4) * 0.01);
-    b.spine.rotation.set(0.2 + Math.sin(elapsed * 1.1) * 0.015, 0, 0);
-    b.chest.rotation.set(0.1 + Math.sin(elapsed * 1.5) * 0.008, 0, 0);
+    // Looking down into the bin: most of the bend is in the back. A strong head-bone pitch would part the lips (the jaw follows the head
+    // fully, the upper lip is partly weighted to the neck), so the head itself only tilts a little.
+    b.spine.rotation.set(0.27 + Math.sin(elapsed * 1.1) * 0.015, 0, 0);
+    b.chest.rotation.set(0.17 + Math.sin(elapsed * 1.5) * 0.008, 0, 0);
     b["upperArm.R"].rotation.set(-0.62 - flip * 0.1, 0, 0.08);
     b["foreArm.R"].rotation.set(-0.8 - flip * 0.14, 0, 0);
     b["hand.R"].rotation.set(0.35 + flip * 0.1, 0, 0);
     b["upperArm.L"].rotation.set(-0.58 + flip * 0.08, 0, -0.1);
     b["foreArm.L"].rotation.set(-0.75, 0, 0);
-    c.animateFace(dt, elapsed, { lookAt: null, look: 0, restPitch: 0.42 + Math.sin(elapsed * 0.7) * 0.05, restYaw: Math.sin(elapsed * 0.3) * 0.22 });
+    c.animateFace(dt, elapsed, { lookAt: null, look: 0, restPitch: 0.2 + Math.sin(elapsed * 0.7) * 0.04, restYaw: Math.sin(elapsed * 0.3) * 0.22 });
   }
   if (B) {
     const c = B.char, b = c.bones;
