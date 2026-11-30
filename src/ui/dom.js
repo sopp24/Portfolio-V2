@@ -32,6 +32,14 @@ export function ico(name, extra = "") {
   return el;
 }
 
+// Spoken-only text, e.g. "(new tab)" after a link that opens a new tab (its visible cue is the ↗ icon).
+export function srOnly(text) {
+  const el = document.createElement("span");
+  el.className = "visually-hidden";
+  el.textContent = " " + text;
+  return el;
+}
+
 // Local wall-clock for the HUD labels ("14:02"). Cosmetic only.
 export function clockText() {
   try { return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }); } catch { return ""; }

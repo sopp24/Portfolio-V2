@@ -36,13 +36,25 @@
   </script>
   <noscript><style>
     body { overflow: auto !important; }
-    #experience, #skip-link { display: none !important; }
+    #experience, #skip-link, #boot-fallback { display: none !important; }
     #seo-content { position: static !important; width: auto !important; height: auto !important; margin: 0 auto !important; padding: 2rem 1.25rem; max-width: 44rem; overflow: visible !important; clip: auto !important; white-space: normal !important; color: #12162b; background: #fff6e3; font-family: "Space Grotesk", system-ui, sans-serif; }
     #seo-content a, .noscript a { color: #5638e6; }
+    .noscript { padding: 1.5rem 1.25rem 0; max-width: 44rem; margin: 0 auto; color: #12162b; background: #fff6e3; font-family: "Space Grotesk", system-ui, sans-serif; }
   </style></noscript>
 </head>
 <body>
-  <a class="skip-link" href="#mode-2d" id="skip-link" data-i18n="dir.skip">Aller au contenu</a>
+  <nav class="skip-links" aria-label="Accès rapide" data-i18n-aria="text.quickNav">
+    <a class="skip-link" href="texte.html" hreflang="fr" id="skip-text" data-text-version data-i18n="text.link">Version texte</a>
+    <a class="skip-link" href="#mode-2d" id="skip-link" data-i18n="dir.skip">Aller au contenu</a>
+  </nav>
+  <noscript>
+    <div class="noscript">
+      <h1>Adam Soppelsa — Projects Store</h1>
+      <p lang="fr">Ce portfolio a besoin de JavaScript pour ouvrir la boutique 3D et la collection 2D. Sa version texte fonctionne sans : <a href="texte.html" hreflang="fr">lire la version texte en français</a>.</p>
+      <p lang="en">This portfolio needs JavaScript to open the 3D record shop and the 2D collection. Its text version works without it: <a href="text.html" hreflang="en">read the text version in English</a>.</p>
+      <p><a href="https://sopp24.github.io/Portfolio/index.html">Previous portfolio / Ancien portfolio</a></p>
+    </div>
+  </noscript>
 
   <main id="experience">
     <canvas id="world" data-i18n-aria="a11y.canvas" role="img" aria-label="Boutique de disques en 3D"></canvas>
@@ -87,6 +99,7 @@
         <div class="intro-links">
           <button type="button" id="intro-direct" class="link-btn" hidden data-i18n="intro.returning">Ce n’est pas votre première visite ? Aller directement aux projets.</button>
           <button type="button" id="intro-2d" class="link-btn" data-i18n="intro.2d">Consulter la collection en 2D</button>
+          <a id="intro-text" class="link-btn" href="texte.html" hreflang="fr" data-text-version data-i18n="intro.textVersion">Lire la version texte (sans 3D, accessible)</a>
         </div>
       </div>
       <div class="intro-foot" aria-hidden="true">
@@ -101,6 +114,7 @@
     <div id="hud-frame" class="hud-frame" hidden aria-hidden="true"></div>
     <div id="hud-status" class="hud-status" hidden aria-hidden="true"><span class="hud-chip"><span class="hud-dot"></span><span id="hud-status-text">SIDE A</span><span class="hud-sep">/</span><span id="hud-clock">--:--</span></span></div>
     <button type="button" id="menu-button" class="menu-button" hidden aria-haspopup="dialog" aria-expanded="false" aria-controls="site-header" aria-keyshortcuts="Escape"><span class="ico ico-menu" aria-hidden="true"></span><span data-i18n="hud.menuButton">MENU</span><kbd>ESC</kbd></button>
+    <div id="perf-notice" class="perf-notice" role="status" aria-live="polite"></div>
     <div id="hud-hint" class="hud-hint" hidden></div>
     <div id="hover-label" class="hover-label" hidden role="presentation"></div>
     <div id="mobile-controls" class="mobile-controls" hidden>
@@ -110,7 +124,7 @@
     </div>
 
     <!-- MENU (Escape / MENU button) -->
-    <header id="site-header" class="menu" hidden role="dialog" aria-modal="false" aria-labelledby="menu-title">
+    <div id="site-header" class="menu" hidden role="dialog" aria-modal="false" aria-labelledby="menu-title">
       <div class="menu-bar">
         <div class="brand"><span class="brand-mark" aria-hidden="true">A</span><span id="menu-title" class="brand-name" data-i18n="menu.title">Menu de la boutique</span></div>
         <div class="menu-bar-r"><kbd class="menu-esc" aria-hidden="true">ESC</kbd><button type="button" id="menu-close" class="icon-btn" data-i18n-aria="menu.close" aria-label="Fermer le menu"><span class="ico ico-close" aria-hidden="true"></span></button></div>
@@ -124,6 +138,7 @@
             <button type="button" class="btn btn-small" data-go="cv" data-i18n="menu.cv">CV</button>
             <button type="button" class="btn btn-small" data-go="contact" data-i18n="menu.contact">CONTACT</button>
             <button type="button" class="btn btn-small" data-go="directory" data-i18n="menu.directory">COLLECTION 2D</button>
+            <a class="btn btn-small" href="texte.html" hreflang="fr" data-text-version data-i18n="menu.textVersion">VERSION TEXTE</a>
             <button type="button" class="btn btn-small btn-danger" id="opt-leave" data-i18n="menu.leave">QUITTER LA BOUTIQUE</button>
           </div>
         </section>
@@ -151,7 +166,7 @@
           </label>
         </section>
       </div>
-    </header>
+    </div>
 
     <!-- RECORD DOCK: actions while a record / app is in hand -->
     <aside id="record-dock" class="record-dock brk" hidden aria-live="polite">
@@ -197,7 +212,7 @@
       </div>
       <p class="assistant-status" id="assistant-status" role="status"></p>
       <div id="assistant-log" class="assistant-log" role="log" aria-live="polite" aria-relevant="additions"></div>
-      <div id="assistant-chips" class="assistant-chips" aria-label="Suggestions"></div>
+      <div id="assistant-chips" class="assistant-chips" role="group" aria-label="Suggestions"></div>
       <form id="assistant-form" class="assistant-form" autocomplete="off">
         <label class="visually-hidden" for="assistant-input" data-i18n="chat.placeholder">Écris ta question…</label>
         <input id="assistant-input" type="text" maxlength="600" data-i18n-placeholder="chat.placeholder" placeholder="Écris ta question…" required>
@@ -232,10 +247,18 @@
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </main>
 
+  <!-- Shown only when the app cannot start (html.boot-failed): no ES modules / import maps, a module that fails to load, a boot error -->
+  <div id="boot-fallback" class="boot-fallback" hidden>
+    <h1>Adam Soppelsa — Projects Store</h1>
+    <p lang="fr">Ce navigateur n’a pas pu ouvrir la boutique 3D ni la collection 2D. <a href="texte.html" hreflang="fr">Lire la version texte</a>, ou le résumé ci-dessous.</p>
+    <p lang="en">This browser could not open the 3D shop or the 2D collection. <a href="text.html" hreflang="en">Read the text version</a>, or the summary below.</p>
+  </div>
+
   <!-- Static, crawlable summary (regenerated from src/data by `npm run sync`) -->
   <!-- STATIC:BEGIN -->
   <section id="seo-content" class="visually-hidden" aria-label="Adam Soppelsa — summary">
     <h2>Adam Soppelsa — Projects Store</h2>
+    <p><a href="texte.html" hreflang="fr" lang="fr">Version texte (français)</a> · <a href="text.html" hreflang="en" lang="en">Text version (English)</a></p>
     <p lang="en">Master’s 2 · versatile profile: communication, strategy, visual creation, project management, web development, audiovisual, music and data. Available from September · open to working abroad.</p>
     <p lang="fr">Master 2 · profil polyvalent : communication, stratégie, création visuelle, gestion de projet, développement web, audiovisuel, musique et data. Disponible à partir de septembre · ouvert à une mission à l’étranger.</p>
     <h3>Communication &amp; strategy / Communication &amp; stratégie</h3>
@@ -281,13 +304,15 @@
   </section>
   <!-- STATIC:END -->
 
-  <noscript>
-    <div class="noscript">
-      <h1>Adam Soppelsa — Projects Store</h1>
-      <p>This portfolio needs JavaScript to open the 3D record store and the 2D collection. / Ce portfolio nécessite JavaScript pour ouvrir la boutique 3D et la collection 2D.</p>
-      <p><a href="https://sopp24.github.io/Portfolio/index.html">Previous portfolio / Ancien portfolio</a></p>
-    </div>
-  </noscript>
   <script type="module" src="./src/main.js"></script>
+  <script>
+    // Classic (non-module) safety net: src/main.js marks <html data-boot> as soon as it runs. If it never ran by the time the
+    // page has loaded (no ES modules or import maps, a module that failed to load or parse), show the fallback and the summary.
+    (function () {
+      var html = document.documentElement;
+      function check() { if (!html.getAttribute("data-boot") && !/\bboot-failed\b/.test(html.className)) html.className += " boot-failed"; }
+      if (window.addEventListener) window.addEventListener("load", function () { setTimeout(check, 1000); });
+    })();
+  </script>
 </body>
 </html>

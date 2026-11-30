@@ -1,6 +1,6 @@
 // Content panels: project sheet (liner notes), About, CV, Contact, poster info.
 // Rendering never uses innerHTML with data. Empty / null fields are never displayed.
-import { h, ico } from "./dom.js";
+import { h, ico, srOnly } from "./dom.js";
 import { t, L, getLanguage } from "../core/i18n.js";
 
 const hasText = (value) => !!L(value);
@@ -65,7 +65,7 @@ export function renderProjectSheet(project, categories, { index = null, kind = "
   if (project.externalUrl && isSafeUrl(project.externalUrl)) links.unshift({ label: t("liner.externalLink"), url: project.externalUrl });
   if (links.length) {
     root.append(section(t("liner.links"), h("ul", { class: "link-list" }, links.map((l) =>
-      h("li", null, h("a", { class: "btn btn-small", href: l.url, target: "_blank", rel: "noopener noreferrer" }, L(l.label) || l.url, ico("ext")))))));
+      h("li", null, h("a", { class: "btn btn-small", href: l.url, target: "_blank", rel: "noopener noreferrer" }, L(l.label) || l.url, srOnly(t("a11y.newTab")), ico("ext")))))));
   }
   const notes = [];
   if (project.visualStatus === "provisional") notes.push(t("liner.provisionalNote"));
@@ -127,7 +127,7 @@ export function renderCv(profile, { onAbout, onAsk } = {}) {
   root.append(h("h2", { id: "info-title", text: t("cv.title") }));
   if (profile.cv.url && isSafeUrl(profile.cv.url)) {
     root.append(h("p", { text: `${profile.name} — ${L(profile.headline)}` }));
-    root.append(h("div", { class: "chips" }, h("a", { class: "btn btn-primary", href: profile.cv.url, download: profile.cv.fileName || "", target: "_blank", rel: "noopener", text: t("cv.download") })));
+    root.append(h("div", { class: "chips" }, h("a", { class: "btn btn-primary", href: profile.cv.url, download: profile.cv.fileName || "", target: "_blank", rel: "noopener" }, t("cv.download"), srOnly(t("a11y.newTab")))));
   } else {
     root.append(h("p", { class: "pending", text: t("cv.missing") }));
     root.append(h("p", { text: t("cv.askShopkeeper") }));
@@ -149,8 +149,8 @@ export function renderContact(profile) {
   const links = profile.contact.links.filter((l) => l.url && isSafeUrl(l.url));
   const items = h("ul", { class: "link-list" });
   if (profile.contact.email) items.append(h("li", null, h("a", { class: "btn btn-primary", href: "mailto:" + profile.contact.email, text: profile.contact.email })));
-  for (const link of links) items.append(h("li", null, h("a", { class: "btn", href: link.url, target: "_blank", rel: "noopener noreferrer" }, link.label, ico("ext"))));
-  if (profile.portfolioV1) items.append(h("li", null, h("a", { class: "btn btn-small", href: profile.portfolioV1, target: "_blank", rel: "noopener noreferrer" }, t("contact.legacy"), ico("ext"))));
+  for (const link of links) items.append(h("li", null, h("a", { class: "btn", href: link.url, target: "_blank", rel: "noopener noreferrer" }, link.label, srOnly(t("a11y.newTab")), ico("ext"))));
+  if (profile.portfolioV1) items.append(h("li", null, h("a", { class: "btn btn-small", href: profile.portfolioV1, target: "_blank", rel: "noopener noreferrer" }, t("contact.legacy"), srOnly(t("a11y.newTab")), ico("ext"))));
   root.append(items);
   if (!profile.contact.email) root.append(h("p", { class: "pending", text: t("contact.emailMissing") }));
   if (profile.contact.links.some((l) => !l.url)) root.append(h("p", { class: "pending", text: t("contact.linksMissing") }));

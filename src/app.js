@@ -13,6 +13,7 @@ import { createRecordDock } from "./ui/record-dock.js";
 import { createAssistant } from "./ui/assistant.js";
 import { createRadio } from "./ui/radio.js";
 import { createDirectory } from "./ui/directory2d.js";
+import { createPerfNotice } from "./ui/perf-notice.js";
 import { renderProjectSheet, renderAbout, renderCv, renderContact, renderPoster } from "./ui/panels.js";
 import { createAudioEngine } from "./audio/engine.js";
 import { createShopkeeperClient, readEndpointFromDocument } from "./ai/client.js";
@@ -119,20 +120,43 @@ export async function boot() {
     body.append(node);
     return body;
   }
-  function showDirectory(message = "") {
+  // While the 2D collection covers the store, nothing underneath may take the keyboard focus (a held record's dock,
+  // the liner sheet, the radio...): every other layer of #experience is made inert, and released when it closes.
+  const KEEP_LIVE = new Set(["mode-2d", "info-dialog", "toast"]);
+  function setUnderlayInert(on) {
+    for (const el of experience.children) if (!KEEP_LIVE.has(el.id)) { if (on) el.setAttribute("inert", ""); else el.removeAttribute("inert"); }
+  }
+  // offerText: the notice explains a fallback (no WebGL, lost context, failed 3D) and also links to the text version
+  function showDirectory(message = "", { offerText = false } = {}) {
     if (world) { world.setActive(false); world.setPaused(true); }
     menu && menu.hide(); assistant && assistant.close();
+    perfNotice.dismiss();
     $("#intro").hidden = true; hud.setVisible(false);
-    directory.show({ message });
+    setUnderlayInert(true);
+    directory.show({ message, offerText });
     $("#skip-link").hidden = true;
   }
   $("#skip-link").addEventListener("click", (e) => { e.preventDefault(); showDirectory(); });
   function hideDirectory() {
+    const hadFocus = $("#mode-2d").contains(document.activeElement);
     directory.hide();
+    setUnderlayInert(false);
     $("#skip-link").hidden = false;
     if (!world) return;
     world.setPaused(false);
-    if (inStore) { hud.setVisible(true); world.setActive(true); } else intro.show({ returning: isReturningVisitor() });
+    if (inStore) {
+      hud.setVisible(true); world.setActive(true);
+      if (hadFocus) $("#menu-button").focus({ preventScroll: true }); // keyboard focus is not dropped on <body>
+    } else intro.show({ returning: isReturningVisitor() });
+  }
+
+  // ------------------------------------------------------------------ performance floor (contract with src/scene/world.js)
+  // world emits "perf-floor" ({ tier, ratio, frameMs }) at most once per session when even the lowest tier at its minimum
+  // resolution stays under ~30 fps. Offer the lighter versions, never switch by ourselves.
+  const perfNotice = createPerfNotice({ onTwoD: () => showDirectory() });
+  function onPerfFloor(info = {}) {
+    if (directory.isVisible()) return; // already on the lighter version
+    if (perfNotice.show()) console.info("3D performance floor reached", info);
   }
 
   // ------------------------------------------------------------------ language
@@ -154,7 +178,7 @@ export async function boot() {
   // ------------------------------------------------------------------ build the world
   if (params.get("mode") === "2d" || !supportsWebGL2()) {
     intro.hideLoading();
-    showDirectory(supportsWebGL2() ? t("dir.reduced") : t("dir.noWebgl"));
+    showDirectory(supportsWebGL2() ? t("dir.reduced") : t("dir.noWebgl"), { offerText: !supportsWebGL2() });
     wireLanguage();
     return;
   }
@@ -168,7 +192,7 @@ export async function boot() {
   } catch (error) {
     console.error("3D store failed to start", error);
     intro.hideLoading();
-    showDirectory(t("loading.error"));
+    showDirectory(t("loading.error"), { offerText: true });
     wireLanguage();
     return;
   }
@@ -204,7 +228,8 @@ export async function boot() {
   world.on("held", (h) => { dock.update(h); hud.suppressHint(!!h); });
   world.on("select", (sel) => handleSelect(sel));
   world.on("quality", (q) => { if (q.reason === "auto") toast(t("toast.quality", { tier: q.tier || "" })); });
-  world.on("context-lost", () => { contextLost = true; toast(t("toast.contextLost")); showDirectory(t("toast.contextLost")); });
+  world.on("context-lost", () => { contextLost = true; toast(t("toast.contextLost")); showDirectory(t("toast.contextLost"), { offerText: true }); });
+  world.on("perf-floor", (info) => onPerfFloor(info));
   world.on("cue", (name) => {
     if (name === "lights-on") sfx("lights-on");
     if (name === "neon-on") sfx("neon-on");
@@ -295,7 +320,7 @@ export async function boot() {
     onLanguage(() => {
       applyTranslations();
       document.title = t("site.title");
-      intro.refresh(); hud.refresh(); directory.refresh();
+      intro.refresh(); hud.refresh(); directory.refresh(); perfNotice.refresh();
       for (const el of $$("[data-lang]")) el.setAttribute("aria-pressed", String(el.dataset.lang === getLanguage()));
       if (world) {
         world.setLanguage(getLanguage());
@@ -313,6 +338,7 @@ export async function boot() {
 
   intro.hideLoading();
   intro.show({ returning: isReturningVisitor() });
-  if (params.get("debug")) { window.__store = { world, audio, client }; }
+  // debug only: perfFloor() simulates the world's "perf-floor" event (used by scripts/a11y.mjs to audit the notice)
+  if (params.get("debug")) { window.__store = { world, audio, client, perfFloor: (info) => onPerfFloor(info) }; }
   void L;
 }
