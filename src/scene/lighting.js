@@ -8,17 +8,21 @@ import * as ART from "./artwork.js";
 
 // Art direction v2 daylight rig (docs/ART_DIRECTION.md §5). One strong warm sun through the windows (hard-ish shadows),
 // a cool lavender sky fill and a cool street bounce for COLOURED shadows, a warm floor bounce, warm practicals, neon that
-// survives the sun. The sun sits lower than v1 so the window patterns travel deep into the shop.
+// survives the sun. The sun sits low so the window patterns travel deep into the shop (they reach the gondola and the aisle in
+// front of the counter, i.e. they are in the home frame) and a high-key ambient keeps vertical surfaces bright: BRIGHT daylight,
+// not a lit arcade at dusk (round-1 review: mean luminance .35-.44 -> target >= .50).
 export const DAY_SUN = {
   // direction light TRAVELS (from the windows into the shop): toward +x, downward, toward -z
-  direction: new THREE.Vector3(.50, -.38, -.78).normalize(),
-  color: 0xffdba6,
-  intensity: 7.6
+  direction: new THREE.Vector3(.50, -.34, -.80).normalize(),
+  color: 0xffbd6a,   // saturated golden: the patches read as warm light against the cool shade, not as pale smudges
+  intensity: 12
 };
 const SUN_DISTANCE = 30;
-export const HAZE = { color: 0xd6e8f2, near: 4, far: 46 };
-const ENV_BASE = .36;
-const BOUNCE = 4.2;   // warm floor-bounce points beside the windows (they stand 1 m from the sill: keep them gentle or the sill clips)
+export const HAZE = { color: 0xd6e8f2, near: 7, far: 64 };
+const ENV_BASE = .58;      // diffuse IBL for materials without their own envMap (walls, wood, paper, cloth): the main ambient of vertical surfaces
+const HEMI = .22;          // sky-vs-ground whisper, every tier
+const SKY_FILL = 1.8;      // cool shadow-free directional "sky" from the storefront side (coloured shadows)
+const BOUNCE = 2.2;   // warm floor-bounce points beside the windows (they stand 1 m from the sill: keep them gentle or the sill clips)
 const FONT_FALLBACK = '"Unbounded Black", "Unbounded", "Arial Black", Arial, sans-serif';
 
 const SHAFT_VERT = /* glsl */`
@@ -41,7 +45,7 @@ varying float vDist;
 void main() {
   float a = texture2D(map, vec2(vUv.x, vUv.y)).a;
   float drift = 0.82 + 0.18 * sin(uTime * 0.35 + uSeed * 6.2831 + vUv.y * 5.0);
-  float fade = smoothstep(0.6, 2.6, vDist);
+  float fade = smoothstep(1.8, 5.2, vDist);   // nothing within ~2 m of the visitor: a near ribbon is a lilac veil over the whole foreground, a distant one is a beam
   float alpha = a * fade * drift * uIntensity;
   gl_FragColor = vec4(uColor * alpha, alpha);
   #include <tonemapping_fragment>
@@ -80,11 +84,11 @@ void main() {
 function neonTexture() {
   const W = 2048, H = 512;
   let c = null;
-  try { c = ART.drawNeonBoard?.([["SIDE A", "#ff8a95", "#ff4a5e"], ["RECORDS", "#8ff6ff", "#19d5e8"]], { width: W, height: H, bg: "#0b0e22" }); } catch { c = null; }
+  try { c = ART.drawNeonBoard?.([["SIDE A", "#ff8a95", "#ff4a5e"], ["RECORDS", "#8ff6ff", "#19d5e8"]], { width: W, height: H, bg: "#141c44" }); } catch { c = null; }
   if (!c) {
     c = createCanvas(W, H);
     const g = c.getContext("2d");
-    g.fillStyle = "#0b0e22"; g.fillRect(0, 0, W, H);
+    g.fillStyle = "#141c44"; g.fillRect(0, 0, W, H);
     g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
     const tube = (text, y, size, color, glow) => {
       g.font = `900 ${size}px ${FONT_FALLBACK}`;
@@ -109,11 +113,11 @@ function neonTexture() {
 }
 function openNeonTexture() {
   let c = null;
-  try { c = ART.drawOpenNeon?.("OPEN", { width: 512, height: 256, color: "#9dffd9", glow: "#3ee6a8", bg: "#0b0e22" }); } catch { c = null; }
+  try { c = ART.drawOpenNeon?.("OPEN", { width: 512, height: 256, color: "#9dffd9", glow: "#3ee6a8", bg: "#141c44" }); } catch { c = null; }
   if (!c) {
     c = createCanvas(512, 256);
     const g = c.getContext("2d");
-    g.fillStyle = "#0b0e22"; g.fillRect(0, 0, 512, 256);
+    g.fillStyle = "#141c44"; g.fillRect(0, 0, 512, 256);
     g.textAlign = "center"; g.textBaseline = "middle"; g.font = `900 130px ${FONT_FALLBACK}`;
     g.shadowColor = "#3ee6a8"; g.shadowBlur = 30; g.lineWidth = 8; g.strokeStyle = "#9dffd9"; g.strokeText("OPEN", 256, 128);
     g.shadowBlur = 0; g.lineWidth = 3; g.strokeStyle = "#ffffff"; g.strokeText("OPEN", 256, 128);
@@ -130,7 +134,7 @@ function dappleTexture() {
   const rand = rng(31);
   g.clearRect(0, 0, S, S);
   g.fillStyle = "#fff";
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 112; i++) {   // ~30% of the sun is intercepted by leaves: patches stay big enough to read as patches
     const x = rand() * S, y = rand() * S, rx = 11 + rand() * 20, ry = 6 + rand() * 11, a = rand() * Math.PI;
     for (const ox of [0, -S, S]) for (const oy of [0, -S, S]) {   // wrap so the texture tiles
       if (ox && (x + ox < -40 || x + ox > S + 40)) continue;
@@ -206,7 +210,7 @@ export function buildLighting(ctx) {
 
   // ---------------------------------------------------------------- sky fill (cool, shadow-free): coloured shadows
   // Lights what the visitor sees (surfaces facing the windows) with a lavender-blue sky tint, so sun shadows are violet, not grey.
-  const skyFill = new THREE.DirectionalLight(0xa4b4ff, quality.skyFill ? 1.5 : 0);
+  const skyFill = new THREE.DirectionalLight(0xc4cfff, quality.skyFill ? SKY_FILL : 0);
   skyFill.position.set(-2.5, 7, 11);
   skyFill.target.position.set(0, .5, -1);
   skyFill.userData.base = skyFill.intensity;
@@ -265,7 +269,7 @@ export function buildLighting(ctx) {
 
   // Hero rim light: a cool, narrow spot from behind-right that outlines the shopkeeper's hair and shoulder against the warm key
   // (game-hub "kicker"). Only medium/high; it follows the shop-lights ramp like the track spots.
-  if (quality.skyFill) {
+  if (quality.rim) {
     const rim = new THREE.SpotLight(0x9fe6ff, 12, 6.5, .34, 1, 2);
     rim.position.set(3.45, 2.7, -5.3);
     rim.target.position.set(2.6, 1.5, -4.35);
@@ -284,7 +288,7 @@ export function buildLighting(ctx) {
   // ---------------------------------------------------------------- bounce
   // Warm floor bounce (sunlit boards re-emit) near the storefront so the window side never goes black; the cool street bounce
   // (high tier) tints undersides and floor edges blue. The hemisphere is a whisper of sky-vs-ground colour for every tier.
-  const fill = new THREE.HemisphereLight(0xc9d2ff, 0xffd0a0, .12);
+  const fill = new THREE.HemisphereLight(0xdfe6ff, 0xffddb0, HEMI);
   scene.add(fill);
   ctx.lights.fill = fill;
   const bounce = new THREE.PointLight(0xffe0ac, BOUNCE, 8, 2);
@@ -311,7 +315,7 @@ export function buildLighting(ctx) {
   const neon = new THREE.Mesh(new THREE.PlaneGeometry(2.6, .65), neonMat);
   neon.position.set(-.55, 2.5, ROOM.zBack + .045);
   scene.add(neon);
-  const boardMat = new THREE.MeshStandardMaterial({ color: 0x151a38, roughness: .62, metalness: 0, name: "neonBoard" });
+  const boardMat = new THREE.MeshStandardMaterial({ color: 0x1a2250, roughness: .62, metalness: 0, name: "neonBoard" });
   const board = new THREE.Mesh(new THREE.BoxGeometry(2.74, .78, .04), boardMat);
   board.position.set(-.55, 2.5, ROOM.zBack + .02);
   scene.add(board);
@@ -343,7 +347,7 @@ export function buildLighting(ctx) {
   const shaftMats = [];
   const openings = [FRONT.windowA, FRONT.windowB, { x0: FRONT.door.x0, x1: FRONT.door.x1 }];
   const rand = rng(5);
-  const SHAFT_BASE = .18;
+  const SHAFT_BASE = .46;
   if (quality.shafts) {
     for (const win of openings) {
       const count = Math.max(3, Math.round((win.x1 - win.x0) / .38));
@@ -439,9 +443,12 @@ export function buildLighting(ctx) {
   };
   // Tier step-down at runtime: drop the optional lights/softness (the rebuilt composer handles the passes).
   out.setQuality = (q) => {
-    skyFill.userData.base = q.skyFill ? 1.5 : 0; skyFill.intensity = skyFill.userData.base * (1 - .45 * state.hold);
-    if (ctx.lights.street && !q.streetBounce) { ctx.lights.street.userData.base = 0; ctx.lights.street.intensity = 0; }
+    skyFill.userData.base = q.skyFill ? SKY_FILL : 0; skyFill.intensity = skyFill.userData.base * (1 - .45 * state.hold);
+    // lights a lower tier does not carry leave the shader's light loop altogether (visible = false), not just dim to zero
+    if (ctx.lights.street && !q.streetBounce) { ctx.lights.street.userData.base = 0; ctx.lights.street.intensity = 0; ctx.lights.street.visible = false; }
+    if (ctx.lights.rim && !q.rim) { ctx.lights.rim.userData.base = 0; ctx.lights.rim.intensity = 0; ctx.lights.rim.visible = false; }
     sun.shadow.radius = q.sunSoft ?? 2;
+    for (const l of rails) if (l.castShadow && (q.spotShadows ?? 0) < 1) { l.castShadow = false; l.shadow.map?.dispose(); l.shadow.map = null; }
   };
   out.update = (dt, elapsed) => {
     state.level += (state.target - state.level) * (1 - Math.exp(-3 * dt));

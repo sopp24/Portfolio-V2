@@ -14,12 +14,12 @@ export function createEnvironment(renderer, { size = 256 } = {}) {
 
   const w = ROOM.width, d = ROOM.depth, h = ROOM.height;
   const shell = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [
-    wall(0xcfc4d6, .95),   // +x  right wall: cream with a lavender cast (in shadow it picks up the sky)
-    wall(0xd6cbd2, .95),   // -x  left wall
-    wall(0xbfc9f0, 1.15),  // +y  ceiling: pale cool sky glow
-    wall(0xe6c8a8, .5),    // -y  floor: warm sunlit-floor bounce (kept low: it also lights the ceiling)
-    wall(0xd8d2dc, .9),    // +z  storefront wall (windows added below)
-    wall(0xe6dccb, .95)    // -z  back wall: sunlit cream
+    wall(0xeadbc8, 1.25),  // +x  right wall: sunlit cream, the warm bounce that lights the LEFT wall and every face turned toward +x
+    wall(0xeadbc8, 1.25),  // -x  left wall: same, lights the right wall
+    wall(0xc9d6f5, 1.35),  // +y  ceiling: bright cool sky glow (the cool half of the warm/cool split)
+    wall(0xe8d6bc, .6),    // -y  floor: warm sunlit-floor bounce (kept lower than the walls: it also lights the ceiling; cream, not peach)
+    wall(0xe6e0e6, 1.05),  // +z  storefront wall (windows added below)
+    wall(0xf0e2cc, 1.2)    // -z  back wall: sunlit cream
   ]);
   shell.position.set(ROOM.cx, h / 2, ROOM.cz);
   scene.add(shell);

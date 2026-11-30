@@ -1,7 +1,7 @@
 // A baked, rigged character in the scene: skinned parts + procedurally built eyes (sclera, iris, cornea),
 // blinking eyelids, jaw, eye/head tracking and helpers to pose the skeleton.
 import * as THREE from "three";
-import { loadCharacterFiles, buildGeometry, buildSkeleton, MATERIAL_FACTORY, patchCharacterMaterial } from "./character-core.js";
+import { loadCharacterFiles, buildGeometry, buildSkeleton, createCharacterMaterial, resolveTier, skinMaterial } from "./character-core.js";
 
 const clamp = THREE.MathUtils.clamp;
 
@@ -81,9 +81,15 @@ export class Character {
     this.root.traverse((o) => { o.geometry?.dispose?.(); });
   }
 
-  // Build everything from a loaded manifest/buffer pair
-  build(manifest, buffer, { quality } = {}) {
+  /**
+   * Build everything from a loaded manifest/buffer pair.
+   *  - quality: "high" | "medium" | "low" (shading tier; defaults from the level of detail: hi = high, lo = medium)
+   *  - skinMatte: 0..1, overrides manifest.style.skinMatte (1 = matte skin, 0 = the original semi-satin look)
+   */
+  build(manifest, buffer, { quality = null, lod = null, skinMatte = null } = {}) {
     this.manifest = manifest;
+    this.tier = resolveTier({ quality, lod: lod ?? manifest.lod });
+    this.skinMatte = Math.min(1, Math.max(0, Number(skinMatte ?? manifest.style?.skinMatte ?? 0) || 0));
     const bones = buildSkeleton(manifest);
     for (const b of bones) this.bones[b.name] = b;
     this.root.add(bones[0]);
@@ -92,8 +98,9 @@ export class Character {
     this.materials = {};
     for (const part of manifest.parts) {
       const geometry = buildGeometry(manifest, part, buffer);
-      const key = part.material;
-      const mat = (MATERIAL_FACTORY[key] || MATERIAL_FACTORY.plain)();
+      // unknown material names fall back to cloth inside createCharacterMaterial (never undefined, never invisible)
+      const mat = createCharacterMaterial(part.material, { tier: this.tier, skinMatte: this.skinMatte });
+      this.materials[part.name] = mat;
       if (part.name === "head" && !this.materials.skin) this.materials.skin = mat;
       const mesh = new THREE.SkinnedMesh(geometry, mat);
       mesh.name = part.name;
@@ -118,7 +125,7 @@ export class Character {
     const headBone = this.bones.head;
     const R = 0.0135 * HS * (eyeDef.size || 1);
     const tex = eyeTexture(eyeDef.iris, eyeDef.irisR, eyeDef.pupil);
-    const skinMat = patchCharacterMaterial(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, sheen: 0.4, sheenColor: new THREE.Color(0xffd7c0), clearcoat: 0.1, envMapIntensity: 0.8 }), { detailScale: 95, detailBump: 0.25, sss: { wrap: 0.5, color: 0xff6a4a }, key: "lid" });
+    const skinMat = skinMaterial({ matte: this.skinMatte, tier: this.tier, lid: true }); // eyelids follow the skin finish
     const eyeMat = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.28, metalness: 0, envMapIntensity: 0.5, name: "eye" });
     const corneaMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.02, metalness: 0, transparent: true, opacity: 0.08, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.1, depthWrite: false, name: "cornea" });
     const sphereGeo = new THREE.SphereGeometry(R, 40, 28);
@@ -209,8 +216,9 @@ export class Character {
   }
 }
 
-export async function loadCharacter(id, { lod = "hi", base = "assets/characters/" } = {}) {
+// quality: pass the shop's quality id ("high" | "medium" | "low") so low gets the cheapest shaders (lod "lo" alone cannot tell medium from low).
+export async function loadCharacter(id, { lod = "hi", base = "assets/characters/", quality = null, skinMatte = null } = {}) {
   const { manifest, buffer } = await loadCharacterFiles(`${base}${id}.${lod}`);
   const c = new Character(id);
-  return c.build(manifest, buffer);
+  return c.build(manifest, buffer, { quality, lod, skinMatte });
 }

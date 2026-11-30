@@ -277,7 +277,7 @@ export function shaftTexture(width = 128, height = 512, seed = 5) {
     const longFade = Math.pow(1 - along, 1.15) * Math.min(1, along * 12);
     for (let x = 0; x < width; x++) {
       const across = Math.abs(x / (width - 1) - .5) * 2;
-      const edge = Math.pow(Math.max(0, 1 - across * across), 1.4);
+      const edge = Math.pow(Math.max(0, 1 - across * across), 2.1);   // slimmer core: distinct beams instead of a uniform veil
       const n = .55 + .45 * streak[Math.floor(y / height * (size - 1)) * size + Math.floor(x / width * (size - 1))];
       const a = edge * longFade * n;
       const i = (y * width + x) * 4;

@@ -45,6 +45,14 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
   let pointerLock = false;    // freeze pointer-steering (e.g. while a record is held)
   const keys = new Set();
 
+  // The visitor takes control (mouse, drag, arrow keys) while a programmatic framing is active. A tight hero zoom (the shopkeeper's face at
+  // fov ~10) would turn every pointer move into a violent swing, so such a framing eases back to the normal zoom range first.
+  function releaseGlide() {
+    if (!glide) return;
+    if (glide.fov < CAMERA.zoomMinFov * fovScale) targetFov = home.fov * fovScale;
+    glide = null;
+  }
+
   // Shaped response: calm in the centre, brisk toward the edges.
   const shape = (v) => Math.sign(v) * Math.pow(Math.abs(v), 1.55);
 
@@ -64,7 +72,7 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
       pointer.x = clamp(((event.clientX - rect.left) / rect.width - .5) * 2, -1, 1);
       pointer.y = clamp(((event.clientY - rect.top) / rect.height - .5) * 2, -1, 1);
       pointer.active = true;
-      if (glide && (Math.abs(event.movementX) + Math.abs(event.movementY)) > 6) glide = null;
+      if (glide && (Math.abs(event.movementX) + Math.abs(event.movementY)) > 6) releaseGlide();
       if (enabled) setPointerTarget();
       onPointer({ x: event.clientX, y: event.clientY, type: "mouse" });
     }
@@ -102,7 +110,7 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
       touch = { x: t.clientX, y: t.clientY };
       moved += Math.abs(dx) + Math.abs(dy);
       const k = (camera.fov / 55) * .0042;
-      glide = null;
+      releaseGlide();
       targetYaw = clamp(targetYaw + dx * k, -limits.yaw, limits.yaw);
       targetPitch = clamp(targetPitch + dy * k * .85, -limits.down, limits.up);
       if (moved > 10) tapCandidate = null;
@@ -130,7 +138,7 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || event.target?.isContentEditable) return;
     // never hijack the arrow keys (page scroll, list navigation) while a panel, dialog or the 2D directory is in use
     if (!enabled || event.target?.closest?.("dialog, #mode-2d, #liner-panel, #assistant, #site-header, .record-dock")) return;
-    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) { keys.add(event.key); glide = null; event.preventDefault(); }
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) { keys.add(event.key); releaseGlide(); event.preventDefault(); }
     if (event.key === "+" || event.key === "=") { targetFov = clamp(targetFov - 4, CAMERA.zoomMinFov * fovScale, CAMERA.zoomMaxFov * fovScale); }
     if (event.key === "-" || event.key === "_") { targetFov = clamp(targetFov + 4, CAMERA.zoomMinFov * fovScale, CAMERA.zoomMaxFov * fovScale); }
   }
@@ -186,12 +194,15 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
     targetFov = home.fov * fovScale;
   }
 
-  // Smoothly look toward a world-space point (used by the shopkeeper's recommendations).
+  // Smoothly look toward a world-space point (used by the shopkeeper's recommendations and the chat).
   // `lift` (0..0.4) pushes the subject up on screen by that fraction of the viewport height, so it stays visible above a bottom sheet.
-  function lookAtPoint(point, { fov = 44, hold = 3, lift = 0 } = {}) {
+  // `shift` (0..0.3) pushes it to the right by that fraction of the viewport width, so it stays visible beside a left-docked panel.
+  function lookAtPoint(point, { fov = 44, hold = 3, lift = 0, shift = 0 } = {}) {
     const d = point.clone().sub(camera.position);
-    const yawTo = Math.atan2(-d.x, -d.z);
-    const pitchTo = Math.atan2(d.y, Math.hypot(d.x, d.z)) - lift * THREE.MathUtils.degToRad(fov);
+    const fovRad = THREE.MathUtils.degToRad(fov);
+    const hFov = 2 * Math.atan(Math.tan(fovRad / 2) * Math.max(.3, camera.aspect));
+    const yawTo = Math.atan2(-d.x, -d.z) + shift * hFov;     // turning the camera left moves the subject right on screen
+    const pitchTo = Math.atan2(d.y, Math.hypot(d.x, d.z)) - lift * fovRad;
     glide = { yaw: clamp(yawTo, -limits.yaw, limits.yaw), pitch: clamp(pitchTo, -limits.down, limits.up), fov, hold };
     targetFov = fov;
   }

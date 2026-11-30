@@ -18,7 +18,8 @@ import {
 export const DAY = Object.freeze({
   ink: 0x12162b, paper: 0xfff6e3, sun: 0xffc83d, coral: 0xff5b4a, cyan: 0x19d5e8, violet: 0x6b4dff, mint: 0x3ee6a8, sky: 0x9ed8ff,
   // albedos
-  cream: 0xf0e4c9, teal: 0x14a6b3, inkSoft: 0x1b2145, coralAlb: 0xf0584a, sunAlb: 0xf5b92f, cyanAlb: 0x17c4d6, violetAlb: 0x6a50f0, mintAlb: 0x35d99d
+  // inkSoft lifted from #1b2145 to #2a3366: large ink surfaces (cabinets, bin fronts, frames, wainscot) no longer read as dead navy masses in daylight
+  cream: 0xf3e8cf, teal: 0x16adbb, inkSoft: 0x2a3366, coralAlb: 0xf4604f, sunAlb: 0xf7bd32, cyanAlb: 0x17c4d6, violetAlb: 0x6a50f0, mintAlb: 0x35d99d
 });
 
 function standard(options) { return new THREE.MeshStandardMaterial(options); }
@@ -49,7 +50,7 @@ export function createMaterials(quality, onStep = () => {}) {
   const oak = woodSet(T, { seed: 3, tones: ["#6b3f1d", "#c98f50"], boards: 4, knots: 3, name: "oak" }); tick("wood");
   const pine = woodSet(T, { seed: 9, tones: ["#cf9d62", "#efd09a"], boards: 5, knots: 4, name: "pine", grainContrast: .8 }); tick("wood");
   const plaster = plasterSet(T, { seed: 11 }); tick("plaster");
-  const floor = checkerFloorSet(T, { seed: 21, a: "#212a66", b: "#ecdcb9", tiles: 8, accents: ["#ff5b4a", "#ffc83d", "#19d5e8"] }); tick("floor");
+  const floor = checkerFloorSet(T, { seed: 21, a: "#2e3b92", b: "#efe3c6", tiles: 8, accents: ["#ff5b4a", "#ffc83d", "#19d5e8"] }); tick("floor");
   const tile = ceilingTileSet(Math.min(T, 512), { seed: 31 }); tick("ceiling");
   const metal = brushedMetalSet(Math.min(T, 512), { seed: 41 });
   const cardboard = cardboardSet(Math.min(T, 512), { seed: 51 });
@@ -65,7 +66,7 @@ export function createMaterials(quality, onStep = () => {}) {
   // ---- Wood: honey oak bins and furniture, light birch shelves, lacquered counter top
   m.oak = bind(gloss({ color: 0xffffff, roughness: 1, metalness: 0, name: "oak" }, { clearcoat: .22, clearcoatRoughness: .5 }), oak, .55);
   m.pine = bind(standard({ color: 0xffffff, roughness: 1, metalness: 0, name: "pine" }), pine, .5);
-  m.counterTop = bind(gloss({ color: 0xf0d3a8, roughness: 1, metalness: 0, name: "counterTop" }, { clearcoat: .8, clearcoatRoughness: .16 }), oak, .4);
+  m.counterTop = bind(gloss({ color: 0xe9c694, roughness: 1, metalness: 0, name: "counterTop" }, { clearcoat: .5, clearcoatRoughness: .2 }), oak, .4);
 
   // ---- Painted wood (satin) - colour fields from the day palette
   const painted = (name, color, normal = .22) => bind(standard({ color, roughness: 1, name }), plaster, normal);
@@ -106,7 +107,7 @@ export function createMaterials(quality, onStep = () => {}) {
 
   // ---- Floor: crisp graphic checker (ink / cream + a few palette accent tiles), sealed and glossy so the sun and windows glint in it
   floor.map.repeat.set(1, 1);
-  m.floor = bind(gloss({ color: 0xffffff, roughness: 1, metalness: 0, name: "floor" }, { clearcoat: .6, clearcoatRoughness: .14 }), floor, .25);
+  m.floor = bind(gloss({ color: 0xffffff, roughness: 1, metalness: 0, name: "floor" }, { clearcoat: .38, clearcoatRoughness: .16 }), floor, .25);
   m.pavement = bind(standard({ color: 0xffffff, roughness: 1, name: "pavement" }), pavement, .8);
 
   // ---- Metals and plastics
@@ -138,7 +139,7 @@ export function createMaterials(quality, onStep = () => {}) {
   m.denim = cloth("denim", 0x4a68ad);
 
   // ---- Glass: faint sky tint, restrained reflection (a strong one milks the street view and the interior seen through it)
-  m.glass = physical({ color: 0xe6f5ff, roughness: .03, metalness: 0, transmission: 0, transparent: true, opacity: .1, ior: 1.5, specularIntensity: .45, side: THREE.DoubleSide, depthWrite: false, name: "glass" });
+  m.glass = physical({ color: 0xe6f5ff, roughness: .03, metalness: 0, transmission: 0, transparent: true, opacity: .1, ior: 1.5, specularIntensity: .3, side: THREE.DoubleSide, depthWrite: false, name: "glass" });
   // Stylised diagonal sheen (the classic game-window glare): a wide soft band + a thin one, repeating every ~2.4 m along a world-space
   // diagonal, painted as a touch of opacity + white so it reads over the shop interior seen through the glass. Costs nothing.
   m.glass.onBeforeCompile = (shader) => {
@@ -153,8 +154,8 @@ export function createMaterials(quality, onStep = () => {}) {
           float wide = smoothstep(.085, .0, abs(sd - .32));
           float thin = smoothstep(.026, .0, abs(sd - .43));
           float sheen = wide * .8 + thin * .9;
-          diffuseColor.a = min(1., diffuseColor.a + sheen * .17);
-          outgoingLight = mix(outgoingLight, vec3(1.0, .97, .9) * 1.6, sheen * .5);
+          diffuseColor.a = min(1., diffuseColor.a + sheen * .12);
+          outgoingLight = mix(outgoingLight, vec3(1.0, .97, .9) * 1.05, sheen * .3);
         }
         #include <opaque_fragment>`);
   };
@@ -162,7 +163,7 @@ export function createMaterials(quality, onStep = () => {}) {
 
   // ---- Vinyl: ink-black, tight specular, deep clearcoat (+ a very light iridescent sheen on capable tiers)
   m.vinyl = gloss({ color: 0x0b0d18, roughness: .3, metalness: .2, name: "vinyl" }, { clearcoat: 1, clearcoatRoughness: .06 });
-  if (quality.id === "high" && m.vinyl.isMeshPhysicalMaterial) { m.vinyl.iridescence = .28; m.vinyl.iridescenceIOR = 1.4; m.vinyl.iridescenceThicknessRange = [180, 420]; }
+  if (quality.id === "high" && m.vinyl.isMeshPhysicalMaterial) { m.vinyl.iridescence = .28; m.vinyl.iridescenceIOR = 1.4; m.vinyl.iridescenceThicknessMinimum = 180; m.vinyl.iridescenceThicknessMaximum = 420; }
   m.vinylLabelPaper = standard({ color: 0xf6ecd4, roughness: .8, name: "labelPaper" });
 
   // ---- Light fixtures and emissive things (HDR values on purpose: they feed the bloom)
@@ -185,7 +186,7 @@ export function createMaterials(quality, onStep = () => {}) {
 
   // Glossy materials reflect the daylight stand-in environment a bit harder than matte ones (per-material intensity needs an explicit envMap).
   const envGloss = {
-    glass: .4, vinyl: 1.5, steel: 1.2, brass: 1.2, blackMetal: .8, floor: 1.15, counterTop: 1.1, oak: 1, plasticBlack: .8, plasticBeige: 1.1,
+    glass: .3, vinyl: 1.5, steel: 1.2, brass: 1.2, blackMetal: .8, floor: .38, counterTop: .7, oak: 1, plasticBlack: .8, plasticBeige: 1.1,
     plasticCoral: 1.2, plasticSun: 1.2, plasticCyan: 1.2, plasticViolet: 1.2, plasticMint: 1.2,
     lacquerInk: .8, lacquerPaper: 1.1, lacquerCoral: 1.2, lacquerSun: 1.2, lacquerCyan: 1.2, lacquerViolet: 1.2, lacquerMint: 1.2, lens: 1.4
   };

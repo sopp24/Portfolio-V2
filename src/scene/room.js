@@ -14,7 +14,7 @@ import { makeNeonMaterial } from "./materials.js";
 // shared set-dressing tokens (albedo-side colours of the day palette) and helpers, re-used by furniture / props / details
 // ---------------------------------------------------------------------------------------------
 export const PAL = Object.freeze({
-  ink: "#1b2145", ink0: "#12162b", paper: "#fff6e3", cream: "#f0e4c9", teal: "#14a6b3", coral: "#f0584a", sun: "#f5b92f",
+  ink: "#2a3366", ink0: "#12162b", paper: "#fff6e3", cream: "#f3e8cf", teal: "#16adbb", coral: "#f4604f", sun: "#f7bd32",
   cyan: "#17c4d6", violet: "#6a50f0", mint: "#35d99d", sky: "#9ed8ff"
 });
 // saturated UI-token hexes for emissives (neon keeps its glow in daylight)
@@ -415,7 +415,7 @@ export function buildRoom(ctx) {
 
   // ---------------------------------------------------------------- ceiling
   const ceilGeo = new THREE.PlaneGeometry(ROOM.width, ROOM.depth);
-  const ceilingMat = new THREE.MeshStandardMaterial({ color: 0xf4efe6, roughness: 1, metalness: 0, emissive: 0x9db8ff, emissiveIntensity: .3, name: "ceilingSky" }); // pale paint with a cool sky glow: counter-balance to the warm sun
+  const ceilingMat = new THREE.MeshStandardMaterial({ color: 0xf8f3e8, roughness: 1, metalness: 0, emissive: 0xdae4ff, emissiveIntensity: .26, name: "ceilingSky" }); // warm white paint with a faint cool sky glow (a lavender ceiling hid the sun patches)
   ctx.owned.push(ceilingMat);
   const ceiling = new THREE.Mesh(ceilGeo, ceilingMat);
   ceiling.rotation.x = Math.PI / 2;

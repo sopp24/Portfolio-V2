@@ -1,11 +1,17 @@
 // Planar floor reflection (high tier): the shop is rendered once more through a mirror at y = 0 into a
-// half-resolution HDR target, then blended into the glossy graphic floor's shader with a Fresnel term, a roughness-driven blur
-// and an edge fade. Sunlit crates, sleeves, windows and neon glint in the sealed floor like a polished game-hub floor.
+// reduced-resolution HDR target (mip-mapped), then blended into the glossy graphic floor's shader with a Fresnel term, a
+// roughness-driven prefilter (mip level) and an edge fade. Sunlit crates, sleeves, windows and neon glint in the sealed floor like a
+// polished game-hub floor. Round-2 changes: the old fixed 9-tap kernel on a half-res target drew stepped horizontal streaks from the
+// ceiling fixtures and signs, and the 0.13 base gain lifted the dark tiles to periwinkle. Now: a 5-tap disc rotated per pixel by
+// interleaved-gradient noise on top of a mip prefilter (smooth, no banding), a physical-ish Fresnel (low head-on, strong at grazing),
+// a distance fade, and the ceiling + characters are left out of the mirror pass (they only produced milky veils and cost).
 import * as THREE from "three";
 
 export function createFloorReflection({ renderer, scene, camera, material, hide = [], scale = .5 }) {
   const size = new THREE.Vector2();
-  const target = new THREE.WebGLRenderTarget(256, 256, { type: THREE.HalfFloatType, samples: 0 });
+  const target = new THREE.WebGLRenderTarget(256, 256, {
+    type: THREE.HalfFloatType, samples: 0, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter
+  });
   const virtualCamera = new THREE.PerspectiveCamera();
   const textureMatrix = new THREE.Matrix4();
   const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0), -.003);
@@ -28,26 +34,32 @@ export function createFloorReflection({ renderer, scene, camera, material, hide 
       .replace("#include <opaque_fragment>", `
         {
           vec2 ruv = vReflUv.xy / vReflUv.w;
-          // glossy-floor blur: a 9-tap kernel stretched vertically in mirror space (a vertical sign smears downward on a sealed floor,
-          // which reads as polish instead of the blocky cross of the half-resolution target)
-          float blur = 1.1 + roughnessFactor * 5.5;
-          vec2 px = uReflTexel * blur;
-          vec3 refl = texture2D(tReflect, ruv).rgb * 0.22;
-          refl += texture2D(tReflect, ruv + vec2( 1.3, 0.0) * px).rgb * 0.10;
-          refl += texture2D(tReflect, ruv + vec2(-1.3, 0.0) * px).rgb * 0.10;
-          refl += texture2D(tReflect, ruv + vec2( 0.0, 1.2) * px).rgb * 0.13;
-          refl += texture2D(tReflect, ruv + vec2( 0.0,-1.2) * px).rgb * 0.13;
-          refl += texture2D(tReflect, ruv + vec2( 0.0, 2.8) * px).rgb * 0.08;
-          refl += texture2D(tReflect, ruv + vec2( 0.0,-2.8) * px).rgb * 0.08;
-          refl += texture2D(tReflect, ruv + vec2( 2.2, 1.6) * px).rgb * 0.08;
-          refl += texture2D(tReflect, ruv + vec2(-2.2,-1.6) * px).rgb * 0.08;
+          // glossy-floor prefilter: the mip level follows the surface roughness and the distance from the camera (far tiles smear more), and
+          // a 5-tap disc, rotated per pixel by interleaved-gradient noise and stretched vertically in mirror space (a vertical sign smears
+          // downward on a sealed floor), averages what the mip chain cannot. The rotation turns banding into fine grain the grade hides.
+          float dist = length(vViewPosition);
+          float blur = 1.2 + roughnessFactor * 5.0 + dist * 0.09;
+          float lod = clamp(log2(blur) - 0.2, 0.0, 4.5);
+          float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          float ang = ign * 6.2831853;
+          vec2 rot = vec2(cos(ang), sin(ang));
+          vec2 px = uReflTexel * blur * vec2(0.8, 1.5);
+          vec2 o1 = vec2(rot.x, rot.y) * px, o2 = vec2(-rot.y, rot.x) * px;
+          vec3 refl = textureLod(tReflect, ruv, lod).rgb * 0.36;
+          refl += textureLod(tReflect, ruv + o1, lod).rgb * 0.16;
+          refl += textureLod(tReflect, ruv - o1, lod).rgb * 0.16;
+          refl += textureLod(tReflect, ruv + o2, lod).rgb * 0.16;
+          refl += textureLod(tReflect, ruv - o2, lod).rgb * 0.16;
           float ndv = clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0);
           float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
           float mask = smoothstep(0.75, 0.25, roughnessFactor);
           // fade the mirror image out toward the edge of the reflection target (no smeared border) and tame fireflies from HDR glints
           vec2 edge = smoothstep(0.0, 0.07, ruv) * (1.0 - smoothstep(0.93, 1.0, ruv));
-          refl = min(refl, vec3(3.6)) * edge.x * edge.y;
-          outgoingLight += refl * uReflStrength * (0.13 + 0.58 * fres) * (0.35 + 0.65 * mask);
+          // soft-knee: dull mid-tones stay out of the mirror (they only greyed the deep blue tiles), bright things (sleeves, sun patches, neon, windows) shine
+          refl = max(refl - vec3(0.16), 0.0) * 1.25;
+          refl = min(refl, vec3(2.4)) * edge.x * edge.y;
+          float far = 1.0 - smoothstep(5.0, 13.0, dist) * 0.6;
+          outgoingLight += refl * uReflStrength * (0.03 + 0.6 * fres) * (0.35 + 0.65 * mask) * far;
         }
         #include <opaque_fragment>`);
   };
@@ -58,6 +70,9 @@ export function createFloorReflection({ renderer, scene, camera, material, hide 
   const rotation = new THREE.Matrix4();
   const normal = new THREE.Vector3(0, 1, 0);
   const origin = new THREE.Vector3(0, 0, 0);
+  // What the mirror sees where the hidden ceiling would be: a soft warm-grey (not the bright sky haze the main pass clears to)
+  const prevClear = new THREE.Color();
+  const mirrorClear = new THREE.Color(0xb9b2c4);
 
   function resize() {
     renderer.getDrawingBufferSize(size);
@@ -95,6 +110,8 @@ export function createFloorReflection({ renderer, scene, camera, material, hide 
     const prevAuto = renderer.shadowMap.autoUpdate;
     const prevClip = renderer.clippingPlanes;
     const prevXr = renderer.xr.enabled;
+    renderer.getClearColor(prevClear); const prevClearAlpha = renderer.getClearAlpha();
+    renderer.setClearColor(mirrorClear, 1);
     const states = hide.map((o) => o.visible);
     hide.forEach((o) => { o.visible = false; });
     renderer.shadowMap.autoUpdate = false;
@@ -107,6 +124,7 @@ export function createFloorReflection({ renderer, scene, camera, material, hide 
     renderer.clippingPlanes = prevClip;
     renderer.shadowMap.autoUpdate = prevAuto;
     renderer.xr.enabled = prevXr;
+    renderer.setClearColor(prevClear, prevClearAlpha);
     hide.forEach((o, i) => { o.visible = states[i]; });
   }
 
