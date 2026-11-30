@@ -6,7 +6,7 @@ import {
   ellipsoid, ellipsoidAxes, ellipsoidRot, capsule, torus, roundBox, plane, strand, ribbon, union, subtract, intersect, displace, fromFn,
   smoothstep, mix, clamp, noise3, len3, smin, smax
 } from "./sdf.js";
-import { hairLine, hairShell, scalpPoint, withAO, boundsFrom, tint, bodyWeights, softFolds, BODY_BONES, LEG_BONES } from "./parts.js";
+import { hairLine, hairShell, scalpPoint, withAO, boundsFrom, tint, bodyWeights, softFolds, LEG_BONES } from "./parts.js";
 import { surfaceZ } from "./head.js";
 import { proximityWeights, JOINTS } from "./rig.js";
 import { norm3, sub3, add3, scale3 } from "./util.js";
@@ -142,7 +142,7 @@ export function featheredHair(ctx, { base, light, dark, seed = 11 }) {
   const rand = rng(seed);
   const lo = q.hair.h > 0.0026;
   const wscale = Math.max(1, q.hair.h / 0.0021); // thicker locks on the low LOD (the voxels are bigger)
-  const line = hairLine({ front: 0.081, sideRecede: 0.03, side: 0.038, back: -0.028 });
+  const line = hairLine({ front: 0.075, sideRecede: 0.026, side: 0.036, back: -0.028 });
   const g3 = (x, y, z, c, sx, sy, sz) => Math.exp(-(((x - c[0]) / sx) ** 2 + ((y - c[1]) / sy) ** 2 + ((z - c[2]) / sz) ** 2));
   // thickness of the hair mass over the skull (metres): ~8 mm on the sides and the back, the quiff volume over the forehead, a lift at the crown
   const extra = (x, y, z) =>
@@ -409,8 +409,32 @@ export function denimParts(q) {
     shape,
     parts: [{
       name: "jacket", material: "denim", shape, ...boundsFrom([[-0.36, 0.86, -0.2], [0.36, 1.66, 0.2]], 0.02), h: q.body.h * 0.62, tris: T(q, 6800, 2700),
-      color: AO, weights: bodyWeights(BODY_BONES), lockBorder: true
+      color: AO, weights: jacketWeights([D.slL.shape, D.slR.shape], D.torso), lockBorder: true
     }]
+  };
+}
+
+// Skin weights of the denim jacket. Plain proximity skinning let the arm bones pull the jacket's front panels and sides out from under the
+// vest when the arms come forward (the customer browsing a bin): a denim flap hanging outside the vest. So the weights depend on WHICH volume
+// a vertex belongs to (the same technique as the shopkeeper's jacket): the sleeve tube follows the arm bones, the body follows hips / spine /
+// chest / neck, and the two only blend inside a narrow band (about 2 cm) at the armpit and the shoulder seam.
+const TORSO_BONES = ["hips", "spine", "chest", "neck"];
+function jacketWeights(sleeves, torsoCore, { lo = -0.006, hi = 0.014 } = {}) {
+  const arms = [["upperArm.L", "foreArm.L"], ["upperArm.R", "foreArm.R"]];
+  return (p) => {
+    const i = p[0] >= 0 ? 0 : 1;
+    const dA = sleeves[i].d(p[0], p[1], p[2]);
+    const dT = torsoCore.d(p[0], p[1], p[2]);
+    const k = smoothstep(lo, hi, dT - dA); // 0 = torso, 1 = arm
+    const acc = new Map();
+    const addW = (w, f) => w.index.forEach((bi, j) => { if (w.weight[j] > 0) acc.set(bi, (acc.get(bi) || 0) + w.weight[j] * f); });
+    if (k < 0.999) addW(proximityWeights(p, TORSO_BONES, { power: 4, soft: 0.02 }), 1 - k);
+    if (k > 0.001) addW(proximityWeights(p, arms[i], { power: 4, soft: 0.02 }), k);
+    const top = [...acc.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const sum = top.reduce((t, e) => t + e[1], 0) || 1;
+    const index = [0, 0, 0, 0], weight = [0, 0, 0, 0];
+    top.forEach((e, j) => { index[j] = e[0]; weight[j] = e[1] / sum; });
+    return { index, weight };
   };
 }
 
@@ -498,7 +522,8 @@ export function shirtParts(q, denim) {
   const bloused = ellipsoid(0, 1.155, 0.004, 0.118, 0.05, 0.109); // a little shirt hanging over the waistband
   const cN = norm3([0, 0.95, 0.3]);
   const bandRing = torus([0, 1.497, -0.01], cN, 0.0528, 0.0118);
-  const vCut = fromFn((x, y, z) => smax(smax(Math.abs(x) - shirtV(y), SHIRT_V0 - y, 0.01), 0.045 - z, 0.01), [0, 1.47, 0.1], 0.3);
+  // the V is cut through the whole front of the shirt (down to z = 1.5 cm) so the collar opens and the tee's neck shows inside it
+  const vCut = fromFn((x, y, z) => smax(smax(Math.abs(x) - shirtV(y), SHIRT_V0 - y, 0.01), 0.015 - z, 0.01), [0, 1.47, 0.1], 0.3);
   let body = union(0.02, intersect(core, region, 0.012), bloused);
   body = subtract(body, vCut, 0.008);
   body = union(0.008, body, subtract(bandRing, vCut, 0.004));
@@ -514,17 +539,17 @@ export function shirtParts(q, denim) {
   });
   const shape = union(0.004, body, ...wings);
   const { white, blue } = SHIRT_C;
-  // gingham: blue stripes both ways over white (darker where they cross). High LOD: a 2 cm check; low LOD: a 3.6 cm check with soft-edged,
+  // gingham: blue stripes both ways over white (darker where they cross). High LOD: a 2.4 cm check; low LOD: a 3.6 cm check with soft-edged,
   // wider stripes so that the blue / white mix still reads with ~2k triangles
   const hiCheck = q.body.tris > 15000;
-  const per = hiCheck ? 0.02 : 0.036, soft = hiCheck ? 0.08 : 0.16;
+  const per = hiCheck ? 0.024 : 0.036, soft = hiCheck ? 0.12 : 0.16, amt = hiCheck ? 0.4 : 0.45;
   const avg = tint(white, blue, 0.6);
   const color = (p) => {
     const [x, y, z] = p;
     const sx = frac((x + 0.003) / per), sy = frac((y + 0.004) / per);
     const bx = smoothstep(0.0, soft, sx) * (1 - smoothstep(0.5, 0.5 + soft, sx));
     const by = smoothstep(0.0, soft, sy) * (1 - smoothstep(0.5, 0.5 + soft, sy));
-    let c = tint(white, blue, Math.min(0.9, 0.45 * bx + 0.45 * by));
+    let c = tint(white, blue, Math.min(0.9, amt * bx + amt * by));
     // placket (a darker flat strip down the middle) and little white buttons
     if (z > 0.04 && y < 1.43) {
       const pl = 1 - smoothstep(0.011, 0.014, Math.abs(x));
@@ -604,7 +629,7 @@ export function cuffParts(q, skin) {
 export const JEANS_C = { base: [0.38, 0.51, 0.72], fade: [0.62, 0.74, 0.9], deep: [0.24, 0.34, 0.54], thread: [0.88, 0.68, 0.38] };
 const WAIST = { a: 0.147, b: 0.108, top: 1.13, belt: 1.108 };
 // the hem sits on the high-top's shaft (above the ankle bone), so the sneaker's collar region and the top of the shaft show under it
-const JEANS_HEM = 0.128;
+const JEANS_HEM = 0.148;
 // an elliptic cylinder section (rounded) around the y axis: the waist
 const ellCyl = (yc, hh, a, b, r = 0.01) => fromFn((x, y, z) => {
   const rho = (Math.sqrt((x / a) ** 2 + (z / b) ** 2) - 1) * Math.min(a, b);
@@ -758,12 +783,12 @@ export function sneakerParts(q) {
       // toe cap perforations and the toe-cap seam
       if (p[2] > 0.088 && p[1] > 0.04 && p[1] < 0.075) { const g = Math.hypot(frac(lx / 0.0085) - 0.5, frac(p[1] / 0.0085) - 0.5); c = tint(c, GREY, (1 - smoothstep(0.1, 0.17, g)) * 0.55); }
       c = tint(c, GREY, line1(Math.abs(p[2] - (0.088 - 0.12 * Math.max(0, p[1] - 0.04))), 0.0011) * 0.6 * (p[1] > 0.036 ? 1 : 0));
-      // side stripe on both sides of the shoe: a swept band from the mid-foot up towards the heel collar (court-shoe style)
-      const sd = Math.abs(p[1] - (0.064 + 0.42 * (0.04 - p[2])));
-      if (Math.abs(lx) > 0.026) c = tint(c, STRIPE, (1 - smoothstep(0.0065, 0.009, sd)) * 0.92 * smoothstep(-0.045, -0.03, p[2]) * (1 - smoothstep(0.05, 0.065, p[2])));
-      // heel tab, ankle panel seam, padded collar shade
+      // a plain straight side band (blue-grey) along both sides, from the mid-foot to the heel
+      if (Math.abs(lx) > 0.026) c = tint(c, STRIPE, (1 - smoothstep(0.0055, 0.0075, Math.abs(p[1] - 0.058))) * 0.92 * smoothstep(-0.05, -0.035, p[2]) * (1 - smoothstep(0.045, 0.058, p[2])));
+      // the high-top's ankle panel: a slightly grey padded panel over the ankle bone, outlined by a stitched seam, and a blue-grey heel tab
+      const ank = Math.hypot((p[1] - 0.112) / 0.034, (p[2] + 0.012) / 0.05);
+      if (Math.abs(lx) > 0.02) { c = tint(c, [0.88, 0.89, 0.92], (1 - smoothstep(0.92, 1.0, ank)) * 0.7); c = tint(c, GREY, line1(Math.abs(ank - 1.04), 0.035, 0.02) * 0.75); }
       if (p[2] < -0.046 && p[1] > 0.06 && p[1] < 0.15 && Math.abs(lx) < 0.012) c = tint(c, STRIPE, 0.85);
-      c = tint(c, GREY, line1(Math.abs(p[1] - 0.112), 0.001) * 0.55 * (p[2] < 0.03 ? 1 : 0));
       if (p[1] > 0.148) c = tint(c, [0.86, 0.87, 0.9], 0.6);
       return mulc(c, 0.975 + 0.03 * fbm(p[0], p[1], p[2], 30));
     };
