@@ -32,7 +32,7 @@ What changed:
 
 - **Light budget.** Every lit pixel evaluates every visible light, so the light count is the main fragment cost. Each light carries
   `userData.minTier`; `applyDetailBudget()` (world.js) hides the ones a tier cannot afford (they leave the shader's light loop; a manual
-  step back up shows them again). Medium keeps the sun, the sky fill, the hemisphere, three track spots (the shopkeeper's key first), the
+  step back up shows them again). Medium keeps the sun, the sky fill, the hemisphere, three ceiling spots (invisible since the phase 3 layout, read as light from the fluorescent tubes; the shopkeeper's key first), the
   SOPP rack spot, the counter lamp and one (merged) window bounce. The faint neon spills, the practical lamps' lights, the second bounce and
   the shopkeeper's rim light are high-only. The mean luminance of the home view is unchanged (0.564 vs 0.567).
 - **Draw calls.** Light shafts are one mesh (32 → 1). A record standing in a bin draws only its sleeve: the disc and the gatefold faces

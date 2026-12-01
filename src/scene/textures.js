@@ -132,7 +132,7 @@ export function checkerFloorSet(size, { seed = 21, a = "#1d2350", b = "#f3e8d0",
 // join into rings across four tiles, a four-point star in the middle), crisp grout, a whisper of mottling. Day tone: kept light so the
 // shop stays bright, the pattern reads at shop distance without turning busy. `tiles` tiles per texture side.
 // ---------------------------------------------------------------------------------------------
-export function tileFloorSet(size, { seed = 23, base = "#dde1e6", motif = "#a9b3c1", star = "#c2cad5", grout = "#b7bec8", tiles = 8 } = {}) {
+export function tileFloorSet(size, { seed = 23, base = "#dde1e6", motif = "#b1bac7", star = "#c8cfd9", grout = "#bac1ca", tiles = 8 } = {}) {
   const rand = rng(seed);
   const cBase = rgb(base), cMotif = rgb(motif), cStar = rgb(star), cGrout = rgb(grout);
   const mottle = fbmField(size, { octaves: 3, period: 5, seed: seed + 1 });
@@ -177,7 +177,7 @@ export function tileFloorSet(size, { seed = 23, base = "#dde1e6", motif = "#a9b3
 // sky-blue ground. Tileable. `spongeCanvas` is the albedo (sRGB) for murals that tile it with a canvas pattern; `spongeSet` adds the
 // normal / roughness maps for the structural wall material.
 // ---------------------------------------------------------------------------------------------
-const SPONGE = { deep: "#7fb1df", ground: "#a5cff0", light: "#cde7fb", pale: "#e4f2fd" };
+const SPONGE = { deep: "#7cb0e0", ground: "#9fcaef", light: "#c3e1f9", pale: "#dcedfc" };
 function spongeFields(size, seed) {
   const big = fbmField(size, { octaves: 4, period: 4, seed, gain: .55 });
   const dab = fbmField(size, { octaves: 3, period: 14, seed: seed + 7, gain: .6 });
@@ -190,9 +190,10 @@ export function spongeCanvas(size = 512, seed = 17) {
   const s = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
   for (let i = 0; i < size * size; i++) {
     const v = big[i] * .62 + dab[i] * .38;
-    let c = mix3(deep, ground, s(.36, .45, v));
-    c = mix3(c, light, s(.53, .6, v) * .9);
-    c = mix3(c, pale, s(.64, .7, v) * .55);
+    // wide, soft transitions: dabbed paint that melts into the ground (the photos' walls), not a hard-edged camouflage
+    let c = mix3(deep, ground, s(.3, .48, v));
+    c = mix3(c, light, s(.5, .66, v) * .85);
+    c = mix3(c, pale, s(.63, .75, v) * .5);
     const grain = 1 + (dab[i] - .5) * .05;
     data[i * 4] = c[0] * grain; data[i * 4 + 1] = c[1] * grain; data[i * 4 + 2] = c[2] * grain; data[i * 4 + 3] = 255;
   }

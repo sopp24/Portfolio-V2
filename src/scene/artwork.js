@@ -1410,17 +1410,19 @@ export function drawMarker(ctx, text, x, y, { px = 48, color = INK, maxW = 0, al
   const base = pad + px * 1.08;
   let cx = pad + px * bleed / 2;
   const glyphs = [];
+  const drift = (rand() - .5) * .9;                       // the whole line climbs or sags a little, like a hand-written card
   [...str].forEach((ch, i) => {
-    const s = 1 + (rand() - .5) * .1;
-    const rot = (rand() - .5) * .1;
-    const dy = (rand() - .5) * px * .07 + Math.sin(i * .8 + seed) * px * .025;
-    glyphs.push({ ch, x: cx, w: w[i], s, rot, dy });
+    const s = 1 + (rand() - .5) * .14;
+    const rot = (rand() - .5) * .16;
+    const dy = (rand() - .5) * px * .09 + Math.sin(i * .8 + seed) * px * .03 + (i / Math.max(1, str.length - 1) - .5) * drift * px * .12;
+    const sx = 1 + (rand() - .5) * .12;                    // letters of uneven width
+    glyphs.push({ ch, x: cx + (rand() - .5) * px * .03, w: w[i], s, sx, rot, dy });
     cx += w[i] + track * px;
   });
   const draw = (ox, oy) => {
     for (const q of glyphs) {
       if (q.ch === " ") continue;
-      g.save(); g.translate(q.x + q.w / 2 + ox, base + q.dy + oy); g.rotate(q.rot); g.scale(q.s, q.s);
+      g.save(); g.translate(q.x + q.w / 2 + ox, base + q.dy + oy); g.rotate(q.rot); g.scale(q.s * q.sx, q.s);
       g.strokeText(q.ch, -q.w / 2, 0); g.fillText(q.ch, -q.w / 2, 0);
       g.restore();
     }

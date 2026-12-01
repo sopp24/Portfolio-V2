@@ -20,8 +20,8 @@ The visual brief (art direction v2, "a video-club game hub, but by day") lives i
 
 The data/UI/interaction layers do not care how the room is made. A designer can replace the shell without touching them:
 
-1. Keep `src/scene/layout.js` coordinates (camera at `CAMERA.position`, room bounds, gondola, counter) as the contract, or update that file.
-2. Export the static shop (walls, floor, ceiling, furniture, decor) as a Draco/Meshopt-compressed `.glb` with baked lighting (lightmaps) and KTX2 textures; load it in `world.js` in place of the `buildRoom` / `buildGondola` bins' furniture / `buildCounter` / `buildShelving` / static-batch calls.
+1. Keep `src/scene/layout.js` coordinates (camera at `CAMERA.position`, room bounds, island, wall runs, counter) as the contract, or update that file.
+2. Export the static shop (walls, floor, ceiling, furniture, decor) as a Draco/Meshopt-compressed `.glb` with baked lighting (lightmaps) and KTX2 textures; load it in `world.js` in place of the `buildRoom` / `buildShopFit` crates and racks / `buildCounter` / `buildShelving` / static-batch calls.
 3. Keep the **pick roots**: the records (`createRecord`), app cases, shopkeeper, CV folder, contact cards, lucky cat, turntable, posters and about plaque are separate objects registered in `ctx.pickRoots` with `userData.pick = { kind, id }`. Place them at the same coordinates (or expose empties named after the ids in the GLB and read their transforms).
 4. Add `GLTFLoader`/`DRACOLoader` to `scripts/addons-entry.js`, re-run `npm run vendor`, and report loading progress through `onProgress` in `createWorld`.
 
@@ -38,10 +38,11 @@ None of this is done: the shipped shell is 100 % procedural.
 | `src/core/i18n.js`, `src/core/storage.js` | UI strings (FR/EN) and language helper; safe `localStorage` wrapper (private-mode safe). |
 | `src/ui/*` | DOM only: `dom` (helpers: `$`, `h`, `ico`, focus trap, clock), `intro` (closed/open screen, entry with/without sound, returning-visitor shortcut), `header` (Esc / mobile menu drawer), `hud` (hover label, keycap hint chips, status chip, touch buttons), `record-dock` (flip / open / details / put back), `panels` (project liner notes, about, contact, CV, app panel), `assistant` (chat), `directory2d` (accessible 2D collection), `radio` (the visible YouTube player card), `toast`. |
 | `src/scene/world.js` | `createWorld()`: renderer, assembly, intro/outro camera choreography, render loop, quality governor, event emitter, public API. |
-| `src/scene/layout.js` | Single source of truth for geometry (room, camera, gondola, counter, sun direction, footprints). |
-| `src/scene/room.js` | Floor (baked AO), walls, wainscot, ceiling, storefront, animated doors, open/closed card, exterior facade/street/sky. |
-| `src/scene/furniture.js` | Central two-tier gondola (6 category bins, project records, hanging aisle signs), floor dig bins, wall-hung sleeves, poster collages, counter, shelving, window display. |
-| `src/scene/details.js` | Atmosphere and detail pass: architectural neon tubes (coral / cyan / sun, vivid in daylight), the neon vinyl, sticker accents, entrance mat, slowly turning hanging records, palette pennants. v2 is clean (no grime or scuffs). |
+| `src/scene/layout.js` | Single source of truth for geometry: room, camera, the owner's-plans floor plan (`CRATE`, `ISLAND` head rows + tail, `WALL_UNIT` / `WALL_RUNS`, `LEDGE`, `CD_RACK`, `BACK_WINDOW`, `NEON_SIGN`, `CEILING`), counter, shopkeeper, sun direction, floor-AO footprints. See §5.1. |
+| `src/scene/shopfit.js` | The owner's-plans shop fit: white crates on blue racks, the central island (two rows of category crates holding the project records at its front end, filler crates behind), the two wall runs with their LP ledges, gold records and vinyl clocks, hand-lettered category cards and divider tabs. All tabs, cards, gold records, clocks and stored-record strips are cells of ONE localized atlas (one material, one draw); coloured tape strips share one palette material. |
+| `src/scene/room.js` | Floor (grey patterned tiles, baked AO), sponge-painted walls (one mural per wall with the racks' and ledges' shade baked in), coffered ceiling (deep-blue recesses, sky-blue beams, fluorescent tubes), the blue gridded back window, storefront, animated doors, open/closed card, exterior facade/street/sky. |
+| `src/scene/furniture.js` | Posters and the two interactive framed prints, counter + staff-picks wall (hero backdrop behind the boss), the CD rack, the window display. |
+| `src/scene/details.js` | Game-hub accents: counter toe-kick neon, the neon vinyl, sticker accents, entrance mat, the big vinyl by the door, the belt runner. v2 is clean (no grime or scuffs). |
 | `src/scene/props.js` | Turntable, counter clutter, speakers, lucky cat, CV folder + business cards, SOPP Agents rack, about corner (corkboard, guitar, keyboard, own records), listening corner, plants. |
 | `src/scene/people.js` | Places the shop boss (the interactive AI host: head/eyes track the camera, breathing, blinking, jaw while talking, wave/gestures) and the two decorative 1980s customers; falls back to `people-legacy.js` (old procedural stand-ins) if the baked files cannot load. The cast and the likeness rule (original faces, clothing-only references) are in `ART_DIRECTION.md` §6; the sculpt and bake pipeline in `CHARACTERS.md`. |
 | `src/scene/character.js`, `character-core.js` | Loader for the baked characters (quantised binary + JSON manifest), skinned meshes + 18-bone skeleton, character materials (skin with optional matte finish, leather, denim, nylon, metal, hair, cloth; triplanar detail faded by footprint, tiered), procedural eyes with lids, face animation. See `docs/CHARACTERS.md`. |
@@ -49,7 +50,7 @@ None of this is done: the shipped shell is 100 % procedural.
 | `src/scene/artwork.js`, `assets.js` | Canvas artwork: one composition per project sleeve, liner notes, decorative covers/posters/stickers atlases (fictional bands), app cases, sign boards. |
 | `src/scene/textures.js`, `materials.js`, `environment.js`, `util.js`, `kit.js` | Procedural PBR texture sets (graphic floor, colour-blocked walls), material library, the daylight PMREM environment (cool lavender sky, warm sunlit floor bounce), noise/canvas/batching helpers, sign/bin/contact-shadow helpers. |
 | `src/scene/reflection.js` | Planar floor reflection (high tier only): the room is drawn once more through a mirror into a reduced-resolution mip-mapped HDR target and blended into the floor shader with a Fresnel term, a roughness-driven blur and an edge fade. The ceiling, characters, shafts and dust are left out of the mirror pass. |
-| `src/scene/lighting.js` | The day rig (`DAY_SUN`): a low, warm, shadow-casting sun through the windows, a cool shadow-free sky fill and street bounce for coloured shadows, a hemisphere whisper, track spots, practical lamps, neon, light shafts, dust motes, a shadow-only leaf canopy (dapple), a cool rim spot on the boss; lights-on/neon-on ramps. |
+| `src/scene/lighting.js` | The day rig (`DAY_SUN`): a low, warm, shadow-casting sun through the windows, a cool shadow-free sky fill and street bounce for coloured shadows, a hemisphere whisper, invisible ceiling spots (they read as the tubes' light), practical lamps, the SIDE A neon over the back window and the window neons, light shafts, dust motes, a shadow-only leaf canopy (dapple), a cool rim spot on the boss; lights-on/neon-on ramps. |
 | `src/scene/postfx.js` | Composer chain (GTAO → bloom → DOF → one **grade** pass, + SMAA on medium). The grade pass does exposure, contrast, split tone, vibrance, a colour-preserving tone map, sRGB encoding, tinted vignette, grain, optional unsharp mask and FXAA-lite (low tier) and the fade; no chromatic aberration. |
 | `src/scene/quality.js` | Tier table (`high` / `medium` / `low`): every effect and resolution is a field of the tier, so new effects are gated in one place; device detection (including software / integrated GPU classes), `?quality=` override, step-down. |
 | `src/scene/interaction.js` | Picking, hover reaction, present / flip / open / return, hints markers, recommendation pulses. |
@@ -67,7 +68,7 @@ Three families, self-hosted from `@fontsource` (SIL OFL 1.1), declared once in `
 
 | Role | Family | Weights | Where |
 | --- | --- | --- | --- |
-| Display, titles, signage | **Unbounded** | 400, 600, 800, 900 | intro title, dialog / panel headings, hanging aisle signs, neon and bin plates, sleeve lettering (`--f-display` in CSS, `FONT.display` in `src/scene/artwork.js`) |
+| Display, titles, signage | **Unbounded** | 400, 600, 800, 900 | intro title, dialog / panel headings, neon and sign boards, sleeve lettering (`--f-display` in CSS, `FONT.display` in `src/scene/artwork.js`) |
 | UI, body | **Space Grotesk** | 400, 500, 600, 700 | buttons, paragraphs, chat, liner notes (`--f-ui`) |
 | HUD, labels, numbers, keycaps | **JetBrains Mono** | 400, 500, 700 | status chip, kickers, chips, hint keycaps; in-world small print and tags (the retired `FONT.marker` / `FONT.type` keys of `artwork.js` alias to it) (`--f-mono`) |
 
@@ -100,7 +101,7 @@ The world never touches UI panels; the UI never touches meshes. The UI calls the
 
 - **Renderer**: WebGL2, no renderer tone mapping (the grade pass does it), sRGB output, PCF shadows, adaptive pixel ratio. Output goes through an `EffectComposer` with a half-float target (MSAA on the high tier).
 - **Image-based light**: `environment.js` renders a stand-in model of the shop (bright sky-blue windows, cool lavender ceiling, warm sunlit-floor bounce, a few warm practicals) into a PMREM cube once; it is the coloured ambient of every vertical surface and what vinyl, glass, varnish and metal reflect.
-- **Direct light**: one shadow-casting directional "sun" aimed through the storefront (window mullions cast real shadows), a shadow-free cool sky fill and street-bounce points (coloured shadows: violet-blue fill against the warm sun), a warm floor bounce, 1–4 warm track spot lights, a few practical point lights (counter, lamp, neon). Neon and shop lights ramp on during the opening sequence. There is exactly one shadow-casting light plus one optional spot shadow on the high tier; there is no global illumination.
+- **Direct light**: one shadow-casting directional "sun" aimed through the storefront (window mullions cast real shadows), a shadow-free cool sky fill and street-bounce points (coloured shadows: violet-blue fill against the warm sun), a warm floor bounce, 1–4 ceiling spot lights (no visible heads: they sit in the ceiling coffers and read as the fluorescent tubes' light), a few practical point lights (counter, lamp, neon). Neon and shop lights ramp on during the opening sequence. There is exactly one shadow-casting light plus one optional spot shadow on the high tier; there is no global illumination.
 - **Volumetric look**: additive light-shaft ribbons (custom shader with a camera-distance fade) and GPU-animated dust motes; no ray-marching.
 - **Baked ambient occlusion**: furniture footprints and wall edges are baked into the floor's `aoMap`; soft contact-shadow decals elsewhere.
 - **Draw-call budget**: `StaticBatcher` merges every static prop per material; filler record sleeves are one `InstancedMesh` with a per-instance atlas cell (patched shader); plants are instanced leaf cards; poster / decor / sticker quads share atlas materials.
@@ -115,6 +116,14 @@ The world never touches UI panels; the UI never touches meshes. The UI calls the
 - Desktop: the pointer steers the view; wheel zooms; arrow keys look, `+`/`-` zoom. Touch: drag to look, pinch to zoom, tap to pick. Gyro: opt-in, permission-aware (iOS), verified by waiting for real sensor data; relative to the pose when enabled. `recenter()` eases back to the home pose and zoom.
 - While a record is held, pointer steering is frozen (`setPointerLock`) and the FOV is reset so the presentation distance is consistent.
 
+### 5.1 Floor plan (owner's plans)
+
+The shop follows the owner's photos of a real record shop (`ART_DIRECTION.md` §8): one long central island of white crates on blue racks on the camera's axis, an aisle on each side, crates on racks along both side walls under LP ledges, the blue gridded window and the SIDE A neon at the end of the island, the counter and the boss back right. `layout.js` holds every coordinate and an ASCII plan; the builders read it and nothing else:
+
+- **Island head** (`ISLAND.head`): two rows of category crates; `shopfit.js` `planIsland` splits the categories in two (the longest labels go to row 1, whose cards hang on the crate fronts and may take two lines), gives every crate `max(2, projects)` record columns, aligns both rows on one column pattern (element-wise max, padded to `ISLAND.cols`) and centres each crate's projects. Row 2 sits 0.32 m higher so its covers clear row 1's record stacks; its labels are divider tabs standing above its covers. More projects or categories widen the island automatically (a warning above 6 projects per crate).
+- **Sight-lines** (fixed camera, home pitch -2°, fov 55): row 1's cards stay inside the frame's bottom edge at 1280×720; row 2's covers clear row 1's stacks; the boss, the turntable, the CV folder and the contact cards are not occluded by the island or the customers. Moving any of the head values means re-checking these from the home pose.
+- **Batching**: crates and rack parts are plain boxes (12 triangles, ~500 of them) in the static batch; every filler sleeve (~2300) is an instance of `ctx.filler` (capacity 2600, 6 draws per pass whatever the count); tabs, cards and wall art share one atlas material. The ceiling (beams, housings, tubes) is three batched draws plus the coffer plane.
+
 ## 6. Interaction model (`interaction.js`)
 
 - Interactive objects are registered as **pick roots** (`ctx.pickRoots`), each with `userData.pick = { kind, id }`: `project`, `music`, `app`, `shopkeeper`, `poster`, `cv`, `contact`, `about`, `secret` (cat), `turntable`.
@@ -123,7 +132,7 @@ The world never touches UI panels; the UI never touches meshes. The UI calls the
 
 ## 7. Localisation
 
-Two mechanisms: DOM strings come from `src/core/i18n.js`; everything *painted inside the 3D scene* (hanging aisle signs, bin plates, about plaque, CV folder, contact card, rack header, app cases, liner notes) is a **localized canvas texture** registered in `ctx.localized` with a `draw(lang)` function; `world.setLanguage(lang)` redraws them all and invalidates the record detail cache. Content strings live in the data files as `{ fr, en }` pairs and are validated by `scripts/check.mjs`.
+Two mechanisms: DOM strings come from `src/core/i18n.js`; everything *painted inside the 3D scene* (the shop-fit atlas of category cards and divider tabs, about plaque, CV folder, contact card, rack header, app cases, liner notes) is a **localized canvas texture** registered in `ctx.localized` with a `draw(lang)` function; `world.setLanguage(lang)` redraws them all and invalidates the record detail cache. Content strings live in the data files as `{ fr, en }` pairs and are validated by `scripts/check.mjs`.
 
 ## 8. Security model
 

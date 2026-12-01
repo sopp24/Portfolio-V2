@@ -30,8 +30,8 @@ Append an object to `PROJECTS` in `src/data/projects.js`. Fields actually used t
 
 Limits to know (checked in the code, not assumed):
 
-- **A bin shows at most 3 featured records** (3 columns per bin, `src/scene/furniture.js` `buildGondola`). A 4th project whose first category is the same will exist in data, the 2D directory and the shopkeeper's knowledge, but **will not appear as a 3D record**. Give it a different first category or ask for the bin layout to be extended.
-- The gondola has exactly **6 bins** (`categories.slice(0, 3)` front tier, `slice(3, 6)` rear tier). Categories beyond the sixth are not shown in 3D.
+- **A category crate holds at most 6 featured records** (the front end of the central island, `src/scene/shopfit.js`; a crate is 2 to 6 record columns wide and the island grows with it). A 7th project whose first category is the same will exist in data, the 2D directory and the shopkeeper's knowledge, but **will not appear as a 3D record** (a console warning says so). Give it a different first category.
+- The category crates stand in **two rows** at the front of the island: the half of the categories with the longest labels in the lower front row (label card on the crate front), the others in the raised second row (divider tab). Six categories fit the room as built; more would widen the island toward the wall runs (check the home view).
 - The data model has **no `images`, `videos`, `documents` or `externalUrl` fields** yet, although the brief lists them. They are not read by the scene or the UI.
 
 ### Real cover art (not wired yet)
@@ -50,7 +50,7 @@ The rack lays cases out in **4 columns × 2 rows = 8** (`buildAppsRack` in `src/
 
 ## 4. Categories
 
-Edit `CATEGORIES` in `src/data/projects.js` (`id`, `fr`, `en`). Keep exactly six for the 3D gondola. The short plate text printed on each bin comes from `TAB_LABELS` in `src/scene/furniture.js` (falls back to the category label if the id is not listed there); the large hanging sign uses the category label.
+Edit `CATEGORIES` in `src/data/projects.js` (`id`, `fr`, `en`). Keep six for the 3D island as built. The hand-lettered card or tab on each category crate comes from `TAB_LABELS` in `src/scene/shopfit.js` (falls back to the category label in capitals if the id is not listed there).
 
 ## 5. CV (PDF)
 
@@ -75,7 +75,7 @@ Note: the two personal records on the About shelf ("Davis Miles", "STORY.") are 
 Not a data-only change. Touch, at minimum:
 - `src/core/i18n.js`: add the UI strings for the new code and the language switch entry.
 - Every data text object (`{ fr, en }`) gains a third key; `scripts/check.mjs` currently requires `fr` and `en` only.
-- `src/scene/artwork.js` `LABELS` (liner-notes headings) and `src/scene/furniture.js` `TAB_LABELS`, plus the `draw(lang)` sign functions in `furniture.js`, `props.js`, `room.js` — several index `[lang]` with a French fallback, but `LABELS[lang]` has **no** fallback and would throw.
+- `src/scene/artwork.js` `LABELS` (liner-notes headings) and `src/scene/shopfit.js` `TAB_LABELS`, plus the `draw(lang)` sign functions in `shopfit.js`, `furniture.js`, `props.js`, `room.js` — several index `[lang]` with a French fallback, but `LABELS[lang]` has **no** fallback and would throw.
 - `src/data/knowledge.js`, `worker/prompt.js` and `src/ai/local-faq.js` (language detection and canned sentences).
 - `src/audio` is language-free.
 

@@ -7,7 +7,7 @@ import { ROOM, COUNTER, UNIT_TOP, BACK_WINDOW } from "./layout.js";
 import { rng, createCanvas, textureFrom, woodBox, roundRectPath } from "./util.js";
 import { SLEEVE, createRecord, getGrooveSet, boxMesh } from "./records.js";
 import { atlasPlane, drawAppCase } from "./assets.js";
-import { addSign, addContactShadow, addCardboardBox, localizedTexture } from "./kit.js";
+import { addSign, addContactShadow, localizedTexture } from "./kit.js";
 import { FONT, drawSignBoard } from "./artwork.js";
 import { PAL, NEON, fitPx, pickMat, neonShared, bakeStatic } from "./room.js";
 

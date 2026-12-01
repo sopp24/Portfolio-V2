@@ -444,8 +444,10 @@ function buildWallRuns(ctx, atlas) {
       const count = Math.floor(len / .335);
       const pitch = len / count;
       const tilt = .09;
+      let gap = false;
       for (let k = 0; k < count; k++) {
-        if (rand() < .05) continue;
+        if (!gap && k > 0 && rand() < .04) { gap = true; continue; }   // a record out for a listen now and then (never two side by side)
+        gap = false;
         const z = run.z0 + (k + .5) * pitch + (rand() - .5) * .01;
         const cell = cells[Math.floor(rand() * cells.length)];
         const bottom = wallX + nx * (LEDGE.depth - .02);

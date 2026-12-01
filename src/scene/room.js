@@ -156,34 +156,29 @@ let spongeTile = null;
 function paintMural(kind, ppm) {
   const P = makePainter(kind, ppm);
   const { g, rect, c0, c1, H, Y, X } = P;
-  // sponge paint: the tileable sponge canvas as a pattern, one tile = 1.3 m, offset per wall so the corners do not repeat
+  // sponge paint: the tileable sponge canvas as a pattern, one tile = 1.1 m, offset per wall so the corners do not repeat
   spongeTile = spongeTile || spongeCanvas(512, 17);
   const pat = g.createPattern(spongeTile, "repeat");
-  const k = 1.3 * ppm / spongeTile.width, off = { left: 0, right: 173, back: 311 }[kind];
+  const k = 1.1 * ppm / spongeTile.width, off = { left: 0, right: 173, back: 311 }[kind];
   if (pat.setTransform && typeof DOMMatrix !== "undefined") pat.setTransform(new DOMMatrix().translateSelf(off, off * .6).scaleSelf(k, k));
   g.fillStyle = pat; g.fillRect(0, 0, P.W, P.Hh);
   const sh = (a) => `rgba(28,42,110,${a})`;
-  const band = (a, b, y0, y1, a0, a1) => {      // vertical gradient band (alpha a1 at y0 -> a0 at y1)
-    const xa = X(a), xb = X(b), gr = g.createLinearGradient(0, Y(y0), 0, Y(y1));
-    gr.addColorStop(0, sh(a1)); gr.addColorStop(1, sh(a0));
-    g.fillStyle = gr; g.fillRect(Math.min(xa, xb), Y(y1), Math.abs(xb - xa), (y1 - y0) * ppm);
+  // a soft-edged shade (blurred on every side: the canvas shadow-offset trick, which works without ctx.filter)
+  const soft = (a, b, y0, y1, alpha, blur) => {
+    const xa = X(a), xb = X(b), off = P.W * 2;
+    g.save(); g.shadowColor = sh(alpha); g.shadowBlur = blur * ppm; g.shadowOffsetX = off; g.fillStyle = "#000";
+    g.fillRect(Math.min(xa, xb) - off, Y(y1), Math.abs(xb - xa), (y1 - y0) * ppm);
+    g.restore();
   };
   if (kind !== "back") {
     const run = kind === "left" ? WALL_RUNS.left : WALL_RUNS.right;
-    // crates on the rack: a soft shade on the wall behind them, strongest at the floor
-    band(run.z0 - .05, run.z1 + .05, 0, WALL_UNIT.rackTop + .45, 0, .16);
-    for (const y of run.ledges) {
-      band(run.z0, run.z1, y - .16, y - .01, 0, .2);                       // under the ledge
-      band(run.z0, run.z1, y + .02, y + SLEEVE_H, .02, .07);               // behind the records leaning on it
-    }
-    if (kind === "right") band(CD_RACK.z0, CD_RACK.z1, 0, 2.5, .06, .14);  // behind the CD rack
+    soft(run.z0 + .05, run.z1 - .05, -.2, WALL_UNIT.rackTop + .3, .2, .14);       // the crates on their rack shade the wall behind them
+    for (const y of run.ledges) soft(run.z0 + .03, run.z1 - .03, y - .1, y - .005, .3, .05);   // under each LP ledge
+    if (kind === "right") soft(CD_RACK.z0 + .05, CD_RACK.z1 - .05, -.2, 2.4, .16, .12);         // behind the CD rack
   } else {
-    // around the blue window: a soft reveal shadow
     const w = BACK_WINDOW;
-    for (const [a, b, y0, y1] of [[w.x0 - .12, w.x0, w.y0, w.y1], [w.x1, w.x1 + .12, w.y0, w.y1]]) rect(a, b, y0, y1, sh(.08));
-    band(w.x0 - .12, w.x1 + .12, w.y0 - .14, w.y0, 0, .12);
+    soft(w.x0 - .06, w.x1 + .06, w.y0 - .08, w.y1 + .04, .22, .1);                 // the window reveal
   }
-  void LEDGE;
   // baked soft occlusion: bulkhead line, floor line, corners (a blue-violet tinted shade, not grey)
   const vGrad = (y0, y1, a) => { const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, sh(a)); gr.addColorStop(1, sh(0)); return gr; };
   g.fillStyle = vGrad(0, .5 * ppm, .3); g.fillRect(0, 0, P.W, .5 * ppm);
@@ -191,10 +186,9 @@ function paintMural(kind, ppm) {
   const hGrad = (x0, x1, a) => { const gr = g.createLinearGradient(x0, 0, x1, 0); gr.addColorStop(0, sh(a)); gr.addColorStop(1, sh(0)); return gr; };
   g.fillStyle = hGrad(0, .45 * ppm, .26); g.fillRect(0, 0, .45 * ppm, P.Hh);
   g.fillStyle = hGrad(P.W, P.W - .45 * ppm, .26); g.fillRect(P.W - .45 * ppm, 0, .45 * ppm, P.Hh);
-  void c0; void c1; void H; void rect;
+  void c0; void c1; void H; void rect; void LEDGE;
   return P.canvas;
 }
-const SLEEVE_H = .33;
 
 // Back window (owner's plans, photos 21-22): blue-tinted glass in a black steel grid, daylight behind it. Self-lit, kept to a bright mid
 // blue so it glows without blooming and never turns the boss (far right of it on screen) into a silhouette.
