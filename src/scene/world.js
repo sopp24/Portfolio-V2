@@ -359,6 +359,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
         look.recenter();
         interaction.setActive(true);
         state.active = true;
+        probeAt = state.elapsed + .8;   // capture the lit shop for the floor's box-projected reflections, once the lights have settled
         emit("arrived", {});
       }
     } else {
@@ -406,6 +407,32 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // --------------------------------------------------------------------------------- loop + governor
   const clock = { last: performance.now(), getDelta() { const now = performance.now(); const d = (now - this.last) / 1000; this.last = now; return d; }, start() { this.last = performance.now(); } };
   let governor = null;   // created below, once setQuality / applySize exist (see governor.js)
+  // Room probe (tiers with quality.probe): ONE cube capture of the lit shop from the middle of the island, prefiltered like the daylight
+  // environment (same size, so it shares its shader constants), then sampled by the floor along box-projected reflection rays.
+  // About seven renders once, after arrival; nothing per frame.
+  let probeAt = Infinity, probeTexture = null;
+  const PROBE_POS = new THREE.Vector3(ISLAND.cx, 1.3, .2);
+  function captureRoomProbe() {
+    probeAt = Infinity;
+    if (!quality.probe || quality.reflections) { reflection.setProbe(null); return; }
+    if (!probeTexture) {
+      const size = quality.envSize || 128;
+      const cube = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
+      const cubeCamera = new THREE.CubeCamera(.05, 40, cube);
+      cubeCamera.position.copy(PROBE_POS);
+      const veils = [lighting.shafts, lighting.dust].filter(Boolean);
+      const was = veils.map((o) => o.visible);
+      veils.forEach((o) => { o.visible = false; });
+      try {
+        cubeCamera.update(renderer, scene);
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        probeTexture = pmrem.fromCubemap(cube.texture).texture;
+        pmrem.dispose();
+      } catch (error) { console.warn("Room probe unavailable.", error); }
+      finally { veils.forEach((o, i) => { o.visible = was[i]; }); cube.dispose(); }
+    }
+    if (probeTexture) reflection.setProbe(probeTexture, { min: new THREE.Vector3(ROOM.x0, 0, ROOM.zBack), max: new THREE.Vector3(ROOM.x1, ROOM.height, ROOM.zFront), position: PROBE_POS, strength: 2.2 });
+  }
   let raf = 0;
   let paused = false;
   const camPos = new THREE.Vector3();
@@ -435,6 +462,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     // (no extra ramp in ?capture=1 frames, so a screenshot taken right after the open is never under-exposed, nor with reduced motion: inside() is already smooth)
     insideNow = captureMode || reducedMotion ? inside() : insideNow + (inside() - insideNow) * (1 - Math.exp(-6 * dt));
     postfx.setStrength({ exposure: EXPOSURE_OUT + (EXPOSURE_IN - EXPOSURE_OUT) * insideNow });
+    if (state.elapsed >= probeAt) captureRoomProbe();
     reflection.update();
     renderer.shadowMap.needsUpdate = (shadowFrame++ % (quality.shadowEvery || 1)) === 0;
     renderer.info.reset();
@@ -472,6 +500,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     quality = next;
     ctx.quality = next;
     reflection.setEnabled(!!next.reflections);
+    if (state.active) captureRoomProbe(); else reflection.setProbe(null);
     lighting.setQuality?.(next);
     ratio = Math.min(deviceRatio, quality.dprCap);
     postfx.dispose();

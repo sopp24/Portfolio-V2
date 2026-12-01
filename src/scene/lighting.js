@@ -15,7 +15,7 @@ import * as ART from "./artwork.js";
 // not a lit arcade at dusk (round-1 review: mean luminance .35-.44 -> target >= .50).
 export const DAY_SUN = {
   // direction light TRAVELS (from the windows into the shop): toward +x, downward, toward -z
-  direction: new THREE.Vector3(.50, -.34, -.80).normalize(),
+  direction: new THREE.Vector3(.50, -.46, -.73).normalize(),   // high enough that the window patches land on the floor in front of the island, never on the project covers
   color: 0xffbd6a,   // saturated golden: the patches read as warm light against the cool shade, not as pale smudges
   intensity: 12
 };

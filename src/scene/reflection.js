@@ -19,7 +19,14 @@ export function createFloorReflection({ renderer, scene, camera, material, hide 
     tReflect: { value: target.texture },
     uReflMatrix: { value: textureMatrix },
     uReflStrength: { value: 1 },
-    uReflTexel: { value: new THREE.Vector2(1 / 256, 1 / 256) }
+    uReflTexel: { value: new THREE.Vector2(1 / 256, 1 / 256) },
+    // box-projected room probe (tiers without the planar mirror): a cube capture of the lit shop, sampled along the reflection ray
+    // corrected to the room's box, so the island, the blue window and the tubes appear where they really are in the tiles
+    tProbe: { value: null },
+    uProbeStrength: { value: 0 },
+    uBoxMin: { value: new THREE.Vector3() },
+    uBoxMax: { value: new THREE.Vector3() },
+    uProbePos: { value: new THREE.Vector3() }
   };
   let enabled = true;
   let frame = 0;
@@ -27,12 +34,12 @@ export function createFloorReflection({ renderer, scene, camera, material, hide 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nuniform mat4 uReflMatrix;\nvarying vec4 vReflUv;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvReflUv = uReflMatrix * modelMatrix * vec4(transformed, 1.0);");
+      .replace("#include <common>", "#include <common>\nuniform mat4 uReflMatrix;\nvarying vec4 vReflUv;\nvarying vec3 vReflWorld;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvReflUv = uReflMatrix * modelMatrix * vec4(transformed, 1.0);\nvReflWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D tReflect;\nuniform float uReflStrength;\nuniform vec2 uReflTexel;\nvarying vec4 vReflUv;")
+      .replace("#include <common>", "#include <common>\nuniform sampler2D tReflect;\nuniform float uReflStrength;\nuniform vec2 uReflTexel;\nvarying vec4 vReflUv;\nvarying vec3 vReflWorld;\nuniform samplerCube tProbe;\nuniform float uProbeStrength;\nuniform vec3 uBoxMin, uBoxMax, uProbePos;")
       .replace("#include <opaque_fragment>", `
-        {
+        if (uReflStrength > 0.0) {
           vec2 ruv = vReflUv.xy / vReflUv.w;
           // glossy-floor prefilter: the mip level follows the surface roughness and the distance from the camera (far tiles smear more), and
           // a 5-tap disc, rotated per pixel by interleaved-gradient noise and stretched vertically in mirror space (a vertical sign smears
@@ -61,6 +68,29 @@ export function createFloorReflection({ renderer, scene, camera, material, hide 
           float far = 1.0 - smoothstep(5.0, 13.0, dist) * 0.6;
           outgoingLight += refl * uReflStrength * (0.03 + 0.6 * fres) * (0.35 + 0.65 * mask) * far;
         }
+        #ifdef ENVMAP_TYPE_PMREM
+        else if (uProbeStrength > 0.0) {
+          vec3 vdir = normalize(vReflWorld - cameraPosition);
+          vec3 wn = transformDirectionByInverseViewMatrix(normal, viewMatrix);
+          vec3 r = reflect(vdir, wn);
+          vec3 tMax = (uBoxMax - vReflWorld) / r, tMin = (uBoxMin - vReflWorld) / r;
+          vec3 tFar = max(tMax, tMin);
+          vec3 hit = vReflWorld + r * min(min(tFar.x, tFar.y), tFar.z);
+          vec3 dir = normalize(hit - uProbePos);
+          // the reflective layer of the sealed tiles is the clearcoat (the base is matte cement)
+          float rr = roughnessFactor;
+          #ifdef USE_CLEARCOAT
+            rr = min(rr, material.clearcoatRoughness + 0.08);
+          #endif
+          vec3 refl = textureLod(tProbe, dir, roughnessToMip(clamp(rr * 0.8 + 0.04, 0.0, 1.0))).rgb;
+          float ndv = clamp(dot(-vdir, wn), 0.0, 1.0);
+          float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
+          float mask = smoothstep(0.75, 0.25, rr);
+          refl = min(max(refl - vec3(0.16), 0.0) * 1.25, vec3(2.4));
+          float far = 1.0 - smoothstep(5.0, 13.0, length(vViewPosition)) * 0.6;
+          outgoingLight += refl * uProbeStrength * (0.03 + 0.6 * fres) * (0.35 + 0.65 * mask) * far;
+        }
+        #endif
         #include <opaque_fragment>`);
   };
   material.customProgramCacheKey = () => "floorReflection";
@@ -131,6 +161,16 @@ export function createFloorReflection({ renderer, scene, camera, material, hide 
   return {
     update,
     setEnabled(v) { enabled = !!v; uniforms.uReflStrength.value = enabled ? 1 : 0; },
-    dispose() { target.dispose(); }
+    // the room probe takes over whenever the planar mirror is off (see captureRoomProbe in world.js)
+    setProbe(texture, { min, max, position, strength = 1 } = {}) {
+      uniforms.tProbe.value = texture || null;
+      uniforms.uProbeStrength.value = texture ? strength : 0;
+      if (min) uniforms.uBoxMin.value.copy(min);
+      if (max) uniforms.uBoxMax.value.copy(max);
+      if (position) uniforms.uProbePos.value.copy(position);
+    },
+    probeState: () => ({ texture: !!uniforms.tProbe.value, strength: uniforms.uProbeStrength.value }),
+    boost: (k) => { if (uniforms.tProbe.value) uniforms.uProbeStrength.value = k; },   // dev / tuning only
+    dispose() { target.dispose(); uniforms.tProbe.value?.dispose?.(); }
   };
 }
