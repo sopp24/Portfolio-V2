@@ -86,7 +86,8 @@ The 60 fps budget, the per-tier counts (before/after phase 2), the governor and 
 | Sleeve cover size | 1024 | 768 | 512 |
 | Sun shadow map (updated every Nth frame) | 2048² (2) | 1024² (2) | 1024² (3) |
 | Pixel-ratio cap (dynamic resolution floor 0.6) | 2 | 1.5 | 1.25 |
-| Anti-aliasing | 4× MSAA | FXAA-lite in the grade pass | FXAA-lite in the grade pass |
+| Anti-aliasing | 4× MSAA | temporal AA while the camera is still, FXAA-lite while it moves | FXAA-lite in the grade pass |
+| Floor reflections | planar mirror | box-projected room probe (one capture after arrival) | none |
 | GTAO ambient occlusion, planar floor reflection | yes | no | no |
 | Bloom | full resolution | half resolution | no |
 | Depth of field while holding a record | yes | no | no |

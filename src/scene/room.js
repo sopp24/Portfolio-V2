@@ -221,6 +221,34 @@ function backWindowCanvas(ppm) {
   return c;
 }
 
+// Mask over the whole ceiling plane (u: x0 -> x1, v: zBack -> zFront): 1 in the open middle of each coffer, darker toward the beams
+// and the perimeter, a little darker still in the corners.
+function cofferMask(width) {
+  const C = CEILING, W = width, H = Math.round(width * ROOM.depth / ROOM.width);
+  const c = createCanvas(W, H), g = c.getContext("2d");
+  const X = (x) => (x - ROOM.x0) / ROOM.width * W, Z = (z) => (ROOM.zFront - z) / ROOM.depth * H;   // canvas row 0 = front (texture v = 1)
+  g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+  const p = C.perimeter, soft = .34;
+  const xEdges = [ROOM.x0 + p, ...C.xBeams.flatMap((x) => [x - C.beam / 2, x + C.beam / 2]), ROOM.x1 - p].sort((a, b) => a - b);
+  const zEdges = [ROOM.zFront - p, ...C.zBeams.flatMap((z) => [z + C.beam / 2, z - C.beam / 2]), ROOM.zBack + .1].sort((a, b) => b - a);
+  g.globalCompositeOperation = "multiply";
+  const band = (x0, y0, x1, y1, fromX, fromY, toX, toY) => {
+    const gr = g.createLinearGradient(fromX, fromY, toX, toY);
+    gr.addColorStop(0, "rgb(120,120,128)"); gr.addColorStop(.45, "rgb(205,205,210)"); gr.addColorStop(1, "#fff");
+    g.fillStyle = gr; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+  };
+  for (let i = 0; i < xEdges.length; i += 2) for (let j = 0; j < zEdges.length; j += 2) {
+    const ax = X(xEdges[i]), bx = X(xEdges[i + 1]), az = Z(zEdges[j]), bz = Z(zEdges[j + 1]);
+    const sx = soft / ROOM.width * W, sz = soft / ROOM.depth * H;
+    band(ax, az, ax + sx, bz, ax, 0, ax + sx, 0); band(bx - sx, az, bx, bz, bx, 0, bx - sx, 0);
+    band(ax, az, bx, az + sz, 0, az, 0, az + sz); band(ax, bz - sz, bx, bz, 0, bz, 0, bz - sz);
+  }
+  g.globalCompositeOperation = "source-over";
+  const tex = textureFrom(c, { srgb: false, repeat: false });
+  tex.colorSpace = THREE.NoColorSpace;
+  return tex;
+}
+
 export function buildRoom(ctx) {
   const { scene, batcher: B, materials: m, quality } = ctx;
   const out = { updaters: [], texturesToDispose: [] };
@@ -390,6 +418,13 @@ export function buildRoom(ctx) {
   // enters through the windows only); beams, housings and tubes are static-batched (3 draws). The spot lights of lighting.js sit inside the
   // coffers and read as the tubes' light.
   const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.width, ROOM.depth), pickMat(m, "ceilingDeep", "ceilingPlain"));   // material name "ceilingSky": left out of the floor mirror
+  // baked coffer shading: each coffer darkens softly into its corners and along the beams (painted once into a mask that multiplies the
+  // colour AND the glow), so the ceiling reads as recessed panels instead of one flat blue sheet. No per-frame cost.
+  if (ceiling.material.name === "ceilingSky") {
+    const mask = cofferMask(quality.id === "low" ? 256 : 512);
+    ceiling.material.map = mask; ceiling.material.emissiveMap = mask; ceiling.material.needsUpdate = true;
+    ctx.owned.push(mask);
+  }
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.set(ROOM.cx, H, ROOM.cz);
   ceiling.receiveShadow = false;

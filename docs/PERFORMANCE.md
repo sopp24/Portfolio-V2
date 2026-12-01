@@ -42,6 +42,19 @@ What changed:
   is off, and the bloom mip chain runs at half resolution.
 - **Characters.** Only the shopkeeper uses the hi mesh, and only on high; customers always use lo.
 
+## Image quality at no per-frame cost (phase 4)
+
+- **Temporal anti-aliasing at rest** (medium, `quality.taa`, `postfx.js`). The camera stands still most of the time (it only turns and
+  zooms). While image motion stays under ~1/12 px per frame, each frame is rendered with a Halton sub-pixel jitter and blended into a
+  history buffer clamped to the current 3×3 neighbourhood (animated characters do not ghost). Cost while active: one 9-tap resolve and
+  one copy at full resolution; while the camera moves the pass is skipped and the grade's FXAA-lite takes over.
+- **Room probe** (medium, `quality.probe`, `world.js` + `reflection.js`). One cube capture of the lit shop (about seven renders, once,
+  after arrival), prefiltered at the daylight environment's size, sampled by the floor's clearcoat along box-projected rays: the island,
+  the window and the tubes glint in the tiles where they really are. High keeps the planar mirror; when the mirror is off its taps are
+  skipped.
+- **Baked coffer shading**: the ceiling panels darken into their corners and along the beams through a mask painted once at load.
+- **Sun angle**: high enough that the dappled window patches land on the floor, never on the project covers.
+
 ## The 60 fps governor (`src/scene/governor.js`)
 
 Pure logic, unit-tested with simulated devices (`tests/governor.test.mjs`). Every frame's delta is fed in; decisions are taken on 1 s

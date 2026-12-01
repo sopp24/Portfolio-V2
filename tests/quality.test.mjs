@@ -31,6 +31,8 @@ test("medium (the laptop tier) carries no full-screen extras: no AO, no reflecti
   assert.equal(m.sharpen, 0);
   assert.equal(m.msaa, 0);
   assert.ok(m.bloomScale <= .5);
+  assert.equal(m.taa, true);     // smooth edges at rest for ~2 cheap passes, nothing while moving
+  assert.equal(m.probe, true);   // floor reflections from one capture, nothing per frame
   assert.ok(m.dprCap <= 1.5);
 });
 
