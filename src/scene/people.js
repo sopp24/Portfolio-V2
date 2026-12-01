@@ -2,7 +2,7 @@
 // Characters are baked offline (scripts/characters) and loaded here; if the files cannot be loaded the
 // procedural fallback in people-legacy.js is used so the shop is never empty.
 import * as THREE from "three";
-import { SHOPKEEPER_POS } from "./layout.js";
+import { SHOPKEEPER_POS, ROOM, WALL_UNIT, WALL_RUNS, CD_RACK } from "./layout.js";
 import { loadCharacter } from "./character.js";
 import * as legacy from "./people-legacy.js";
 
@@ -101,10 +101,13 @@ export function updateShopkeeper(rig, dt, elapsed, opts) {
 export async function buildCustomers(ctx) {
   const [a, b] = await Promise.all([load("visitor-a", ctx.quality), load("visitor-b", ctx.quality)]);
   if (!a || !b) { const list = legacy.buildCustomers(ctx); list.legacy = true; return list; }
-  a.root.position.set(-2.72, 0, -1.22);
+  // A browses the left wall run (crates at hip height, like the v2 floor bins his pose was made for), side-on to the visitor;
+  // B reaches up to the CD rack on the right wall, in front of the counter but clear of the line from the visitor to the boss.
+  const leftFace = ROOM.x0 + WALL_UNIT.depth + .012;
+  a.root.position.set(leftFace + .33, 0, Math.min(WALL_RUNS.left.z1 - .5, -1.25));
   a.root.rotation.y = -Math.PI / 2 + 0.1;
   a.root.scale.setScalar(0.99);
-  b.root.position.set(3.0, 0, -1.7);
+  b.root.position.set(ROOM.x1 - CD_RACK.depth - .4, 0, (CD_RACK.z0 + CD_RACK.z1) / 2 + .02);
   b.root.rotation.y = Math.PI / 2 - 0.1;
   b.root.scale.setScalar(0.95);
   // the record the first customer is flipping through

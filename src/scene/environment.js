@@ -1,11 +1,12 @@
 // Image-based lighting, art direction v2 (DAY). A tiny stand-in "model" of the shop is rendered into a PMREM cube once:
 //   * bright sky-blue / warm-horizon panes where the storefront windows are (the big soft key every glossy surface reflects),
-//   * a cool lavender ceiling and violet-tinted side walls  -> shadow areas facing up/sideways get a COOL, coloured ambient,
+//   * a cool ceiling (tubes in blue coffers) and sky-blue sponge-painted walls (owner's plans) -> shadow areas facing up/sideways get a
+//     COOL, coloured ambient,
 //   * a warm sunlit-floor bounce below                       -> surfaces facing down get a WARM bounce,
 //   * a few warm practicals and a hint of the neon.
 // Result: ambient light is directional and coloured (violet/blue fill vs warm sun) instead of a flat grey/brown lift.
 import * as THREE from "three";
-import { ROOM, FRONT } from "./layout.js";
+import { ROOM, FRONT, BACK_WINDOW } from "./layout.js";
 
 export function createEnvironment(renderer, { size = 256 } = {}) {
   const scene = new THREE.Scene();
@@ -14,12 +15,12 @@ export function createEnvironment(renderer, { size = 256 } = {}) {
 
   const w = ROOM.width, d = ROOM.depth, h = ROOM.height;
   const shell = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [
-    wall(0xeadbc8, 1.25),  // +x  right wall: sunlit cream, the warm bounce that lights the LEFT wall and every face turned toward +x
-    wall(0xeadbc8, 1.25),  // -x  left wall: same, lights the right wall
-    wall(0xc9d6f5, 1.35),  // +y  ceiling: bright cool sky glow (the cool half of the warm/cool split)
-    wall(0xe8d6bc, .6),    // -y  floor: warm sunlit-floor bounce (kept lower than the walls: it also lights the ceiling; cream, not peach)
+    wall(0xd9e6f2, 1.25),  // +x  right wall: sky-blue paint lifted by the sun bounce (lights the LEFT wall and every face turned toward +x)
+    wall(0xd9e6f2, 1.25),  // -x  left wall: same, lights the right wall
+    wall(0xc9d6f5, 1.35),  // +y  ceiling: bright cool tube glow over the blue coffers (the cool half of the warm/cool split)
+    wall(0xe6dccb, .6),    // -y  floor: warm sunlit bounce off the pale grey tiles (kept lower than the walls: it also lights the ceiling)
     wall(0xe6e0e6, 1.05),  // +z  storefront wall (windows added below)
-    wall(0xf0e2cc, 1.2)    // -z  back wall: sunlit cream
+    wall(0xdde6f0, 1.2)    // -z  back wall: sky-blue paint (the blue window is added below)
   ]);
   shell.position.set(ROOM.cx, h / 2, ROOM.cz);
   scene.add(shell);
@@ -50,11 +51,17 @@ export function createEnvironment(renderer, { size = 256 } = {}) {
     tube.position.set(0, h - .02, z);
     scene.add(tube);
   }
+  // the blue gridded back window: a cool daylight panel at the end of the room
+  {
+    const w = BACK_WINDOW, pane = new THREE.Mesh(new THREE.PlaneGeometry(w.x1 - w.x0, w.y1 - w.y0), glow(0x8fb8ff, 2.2));
+    pane.position.set((w.x0 + w.x1) / 2, (w.y0 + w.y1) / 2, ROOM.zBack + .1);
+    scene.add(pane);
+  }
   // Neon (cyan + coral accents on the back wall) - a small, coloured hot spot in every reflection
   const neonCyan = new THREE.Mesh(new THREE.PlaneGeometry(1.5, .22), glow(0x19d5e8, 3.2));
-  neonCyan.position.set(-.1, 2.25, ROOM.zBack + .1);
+  neonCyan.position.set(-.1, 2.65, ROOM.zBack + .1);
   const neonCoral = new THREE.Mesh(new THREE.PlaneGeometry(1.7, .3), glow(0xff5b4a, 3));
-  neonCoral.position.set(-.6, 2.62, ROOM.zBack + .1);
+  neonCoral.position.set(-.1, 2.95, ROOM.zBack + .1);
   scene.add(neonCyan, neonCoral);
 
   const pmrem = new THREE.PMREMGenerator(renderer);

@@ -1387,6 +1387,64 @@ export function drawOpenNeon(text = "OPEN", { width = 512, height = 256, color =
   return drawNeonBoard([[text, color, glow]], { width, height, bg });
 }
 
+// ---------------------------------------------------------------------------------------------
+// HAND-LETTERED MARKER CAPS (divider tabs and shop cards, owner's plans photo 20). No marker font file: the bold UI face in caps, drawn
+// glyph by glyph with a per-letter jitter (size, rotation, baseline drift), a round felt-tip stroke that softens the corners, a second
+// offset pass where the marker went over the stroke twice, then dry-ink specks and streaks punched into the ink layer only.
+// Returns the pixel size used (fits `maxW`).
+// ---------------------------------------------------------------------------------------------
+export function drawMarker(ctx, text, x, y, { px = 48, color = INK, maxW = 0, align = "center", seed = 1, weight = 700, family = "ui", slope = 0, bleed = .085, track = .05 } = {}) {
+  const str = String(text).toUpperCase();
+  if (!str.trim()) return px;
+  const rand = rng(seed * 7 + str.length * 13);
+  const widths = (size) => { ctx.save(); ctx.font = fontStr(family, weight, size); const w = [...str].map((ch) => ctx.measureText(ch).width); ctx.restore(); return w; };
+  let w = widths(px);
+  let total = w.reduce((a, b) => a + b, 0) + track * px * (str.length - 1) + px * bleed;
+  if (maxW && total > maxW) { px = Math.max(8, px * maxW / total); w = widths(px); total = w.reduce((a, b) => a + b, 0) + track * px * (str.length - 1) + px * bleed; }
+  // ink layer (offscreen) so the dry-ink pass never punches holes in the card underneath
+  const pad = Math.ceil(px * .5);
+  const layer = createCanvas(Math.ceil(total) + pad * 2, Math.ceil(px * 1.6) + pad * 2);
+  const g = layer.getContext("2d");
+  g.font = fontStr(family, weight, px); g.textBaseline = "alphabetic"; g.textAlign = "left";
+  g.lineJoin = "round"; g.lineCap = "round"; g.strokeStyle = color; g.fillStyle = color; g.lineWidth = px * bleed;
+  const base = pad + px * 1.08;
+  let cx = pad + px * bleed / 2;
+  const glyphs = [];
+  [...str].forEach((ch, i) => {
+    const s = 1 + (rand() - .5) * .1;
+    const rot = (rand() - .5) * .1;
+    const dy = (rand() - .5) * px * .07 + Math.sin(i * .8 + seed) * px * .025;
+    glyphs.push({ ch, x: cx, w: w[i], s, rot, dy });
+    cx += w[i] + track * px;
+  });
+  const draw = (ox, oy) => {
+    for (const q of glyphs) {
+      if (q.ch === " ") continue;
+      g.save(); g.translate(q.x + q.w / 2 + ox, base + q.dy + oy); g.rotate(q.rot); g.scale(q.s, q.s);
+      g.strokeText(q.ch, -q.w / 2, 0); g.fillText(q.ch, -q.w / 2, 0);
+      g.restore();
+    }
+  };
+  draw(0, 0);
+  g.globalAlpha = .32; draw(px * .018, px * .012); g.globalAlpha = 1;
+  // dry ink: specks and short streaks along the stroke direction, removed from the ink only
+  g.globalCompositeOperation = "destination-out";
+  const specks = Math.round(total * px / 260);
+  for (let i = 0; i < specks; i++) {
+    g.globalAlpha = .25 + rand() * .45;
+    const sx = pad + rand() * total, sy = base - rand() * px * .95;
+    g.beginPath(); g.ellipse(sx, sy, px * (.008 + rand() * .018), px * (.004 + rand() * .008), rand() * Math.PI, 0, TAU); g.fill();
+  }
+  g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
+  const left = align === "center" ? x - total / 2 - pad : align === "right" ? x - total - pad : x - pad;
+  ctx.save();
+  ctx.translate(left + pad + total / 2, y);
+  ctx.rotate(slope);
+  ctx.drawImage(layer, -total / 2 - pad, -base);
+  ctx.restore();
+  return px;
+}
+
 export function tex(canvas, options = {}) {
   return textureFrom(canvas, { srgb: true, repeat: false, anisotropy: 8, ...options });
 }

@@ -1,7 +1,9 @@
-// Lighting: shadow-casting sun through the storefront, warm track spots, neon sign, volumetric-looking
-// light shafts and drifting dust motes. Shop lights and neon turn on when the store "opens".
+// Lighting: shadow-casting sun through the storefront, invisible ceiling spots that read as the fluorescent tubes' light, the SIDE A
+// neon over the back window, the window neons, volumetric-looking light shafts and drifting dust motes. Shop lights and neon turn on
+// when the store "opens".
 import * as THREE from "three";
-import { ROOM, FRONT } from "./layout.js";
+import { ROOM, FRONT, NEON_SIGN, ISLAND, WALL_RUNS } from "./layout.js";
+import { mergeGeometries } from "three-addons";
 import { createCanvas, textureFrom, rng } from "./util.js";
 import { shaftTexture, softDotTexture } from "./textures.js";
 import * as ART from "./artwork.js";
@@ -220,23 +222,25 @@ export function buildLighting(ctx) {
   scene.add(skyFill, skyFill.target);
   ctx.lights.skyFill = skyFill;
 
-  // ---------------------------------------------------------------- warm track spots (practicals)
+  // ---------------------------------------------------------------- ceiling spots (invisible): the light of the fluorescent tubes
   // Light budget (60 fps on integrated GPUs): every light is evaluated for EVERY lit pixel, so the tiers carry different counts. All the
-  // fixtures are built on every tier; each light carries userData.minTier and world.js (applyDetailBudget) hides the ones a tier cannot afford
+  // lights are built on every tier; each carries userData.minTier and world.js (applyDetailBudget) hides the ones a tier cannot afford
   // (hidden lights leave the shader's light loop; a manual step back up shows them again). Order = priority: the counter key (the shopkeeper)
-  // first, then the gondola and the left bins.
+  // first, then the island head and the left wall run. The owner's plans light the shop with ceiling tubes, so there are no visible spot
+  // heads or track rails any more: the spots keep their positions inside the ceiling coffers (room.js) and read as the tubes' light.
+  const head = ISLAND.head[0], left = WALL_RUNS.left;
   const spotDefs = [
     { pos: [2.5, 3.16, -2.4], at: [2.56, 1.38, -3.95], intensity: 8.5, angle: .52, tier: "low" },   // counter key: aimed at the shopkeeper's chest/face (and the counter top), not just the counter
-    { pos: [-.2, 3.16, .9], at: [-.3, .95, .1], intensity: 5.5, angle: .6, tier: "medium" },
-    { pos: [-2.0, 3.16, .9], at: [-1.9, .95, .1], intensity: 5.5, angle: .6, tier: "medium" },
+    { pos: [-.2, 3.16, .9], at: [ISLAND.cx, .75, head.frontZ - .45], intensity: 5.5, angle: .62, tier: "medium" },   // the island head (category crates)
+    { pos: [-2.0, 3.16, .9], at: [ROOM.x0 + .35, 1.2, (left.z0 + left.z1) / 2 + .6], intensity: 5.5, angle: .62, tier: "medium" },   // left wall run + ledges
     { pos: [-2.4, 3.16, 3.9], at: [-3.0, 1.0, 4.2], intensity: 8, angle: .7, tier: "high" },
-    { pos: [-.8, 3.16, -.7], at: [-.8, 1.25, -1.05], intensity: 5.5, angle: .55, tier: "high" },
+    { pos: [-.8, 3.16, -.7], at: [ISLAND.cx - .2, .9, ISLAND.tail.frontZ - .9], intensity: 5.5, angle: .55, tier: "high" },   // island tail
     { pos: [-2.6, 3.16, -2.2], at: [-3.5, 1.6, -1.2], intensity: 8.5, angle: .55, tier: "high" },
     { pos: [.4, 3.16, 3.9], at: [1.0, 1.0, 4.4], intensity: 7.5, angle: .8, tier: "high" }
   ];
   const rails = [];
   spotDefs.forEach((def, i) => {
-    const light = new THREE.SpotLight(0xffd6a0, def.intensity, 11, def.angle, .8, 2);
+    const light = new THREE.SpotLight(0xfff1dc, def.intensity, 11, def.angle, .8, 2);   // cool-white tube light with a whisper of warmth
     light.position.set(...def.pos);
     light.target.position.set(...def.at);
     light.userData.minTier = def.tier;
@@ -245,28 +249,7 @@ export function buildLighting(ctx) {
     scene.add(light, light.target);
     light.userData.base = def.intensity;
     rails.push(light);
-    // visible track head
-    const head = new THREE.Group();
-    head.position.set(...def.pos);
-    head.position.y += .03;
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(.045, .06, .14, 14), m.blackMetal);
-    body.castShadow = false;
-    const lens = new THREE.Mesh(new THREE.CircleGeometry(.05, 16), m.bulb);
-    lens.position.y = -.071; lens.rotation.x = Math.PI / 2;
-    head.add(body, lens);
-    const dir = new THREE.Vector3(...def.at).sub(new THREE.Vector3(...def.pos)).normalize();
-    head.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
-    scene.add(head);
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, .1, 6), m.blackMetal);
-    rod.position.set(def.pos[0], ROOM.height - .05, def.pos[2]);
-    scene.add(rod);
   });
-  // rails
-  for (const z of [.9, -.7, -2.6, -2.2]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(5.4, .03, .04), m.blackMetal);
-    rail.position.set(0, ROOM.height - .02, z);
-    scene.add(rail);
-  }
   ctx.lights.spots = rails;
   const rackSpot = new THREE.SpotLight(0xd4f4ff, 11, 9, .8, .85, 2);
   rackSpot.userData.minTier = "medium";
@@ -329,21 +312,23 @@ export function buildLighting(ctx) {
   // ---------------------------------------------------------------- neon signs
   // Neon must survive the sun: bright HDR emissive on an ink panel + coloured point lights (they bloom and tint the wall).
   // Unlit (MeshBasic): the ink panel stays deep ink in any light (a lit/specular material veils it with sky reflections), only the tubes glow.
+  // the SIDE A neon hangs over the blue back window, at the end of the island (layout.js NEON_SIGN)
   const neonMat = new THREE.MeshBasicMaterial({ map: neonTexture(), color: 0x000000, fog: false });
-  const neon = new THREE.Mesh(new THREE.PlaneGeometry(2.6, .65), neonMat);
-  neon.position.set(-.55, 2.5, ROOM.zBack + .045);
+  const NS = NEON_SIGN;
+  const neon = new THREE.Mesh(new THREE.PlaneGeometry(NS.width, NS.height), neonMat);
+  neon.position.set(NS.x, NS.y, ROOM.zBack + .045);
   scene.add(neon);
   const boardMat = new THREE.MeshStandardMaterial({ color: 0x1a2250, roughness: .62, metalness: 0, name: "neonBoard" });
-  const board = new THREE.Mesh(new THREE.BoxGeometry(2.74, .78, .04), boardMat);
-  board.position.set(-.55, 2.5, ROOM.zBack + .02);
+  const board = new THREE.Mesh(new THREE.BoxGeometry(NS.width * 1.054, NS.height * 1.2, .04), boardMat);
+  board.position.set(NS.x, NS.y, ROOM.zBack + .02);
   scene.add(board);
   const neonLight = new THREE.PointLight(0xff5b6e, 0, 5, 2);
   neonLight.userData.minTier = "high";
-  neonLight.position.set(-.55, 2.4, ROOM.zBack + .5);
+  neonLight.position.set(NS.x - .4, NS.y - .1, ROOM.zBack + .5);
   scene.add(neonLight);
   const neonLight2 = new THREE.PointLight(0x19d5e8, 0, 4, 2);
   neonLight2.userData.minTier = "high";
-  neonLight2.position.set(.5, 2.2, ROOM.zBack + .6);
+  neonLight2.position.set(NS.x + .6, NS.y - .3, ROOM.zBack + .6);
   scene.add(neonLight2);
   ctx.lights.neon = [neonLight, neonLight2];
 
@@ -359,6 +344,35 @@ export function buildLighting(ctx) {
     const chain = new THREE.Mesh(new THREE.CylinderGeometry(.002, .002, .45, 4), m.steel);
     chain.position.set(2.55 + x * 2, 2.15 + .38, ROOM.zFront - .05);
     scene.add(chain);
+  }
+  // "LP" and "33 1/3" tube signs hanging in the left window (owner's plans, photos 23-24): tubes only, no board (additive: the black of
+  // the canvas adds nothing, so the glass and the street stay visible around the lettering). One canvas, one merged mesh, one draw.
+  const lpCanvas = (() => {
+    const c = createCanvas(1024, 384), g = c.getContext("2d");
+    g.fillStyle = "#000"; g.fillRect(0, 0, 1024, 384);
+    let a = null, b = null;
+    try {
+      a = ART.drawNeonBoard?.([["LP", "#ff8a95", "#ff4a5e"]], { width: 512, height: 384, bg: "#000000" });
+      b = ART.drawNeonBoard?.([["33⅓", "#8ff6ff", "#19d5e8"], ["RPM", "#ffe08a", "#ffc83d"]], { width: 512, height: 384, bg: "#000000" });
+    } catch { a = b = null; }
+    if (a) g.drawImage(a, 0, 0); if (b) g.drawImage(b, 512, 0);
+    return c;
+  })();
+  const lpTex = textureFrom(lpCanvas, { srgb: true, repeat: false, anisotropy: 4 });
+  const lpMat = new THREE.MeshBasicMaterial({ map: lpTex, color: 0x000000, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  {
+    const quad = (u0, u1, w, h, x, y) => {
+      const q = new THREE.PlaneGeometry(w, h); const uv = q.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setX(i, u0 + uv.getX(i) * (u1 - u0));
+      q.translate(x, y, 0); return q;
+    };
+    const z = ROOM.zFront - .02;
+    const geo = mergeGeometries([quad(0, .5, .74, .55, -2.8, 2.0), quad(.5, 1, .62, .46, -1.0, 2.08)]);
+    const lp = new THREE.Mesh(geo, lpMat);
+    lp.position.z = z; lp.renderOrder = 4;
+    scene.add(lp);
+    const chains = new THREE.Mesh(mergeGeometries([-3.05, -2.55, -1.25, -.75].map((x) => new THREE.CylinderGeometry(.002, .002, .62, 4).translate(x, 2.6, z))), m.steel);
+    scene.add(chains);
   }
 
   // ---------------------------------------------------------------- light shafts + dust
@@ -454,6 +468,7 @@ export function buildLighting(ctx) {
     neonMat.color.setScalar(.05 + 3.6 * neonOn);   // faint tube outlines while off, white-hot tubes on
     neonLight.intensity = 3.6 * neonOn; neonLight2.intensity = 2.2 * neonOn;
     openMat.color.setScalar(.05 + 3 * neonOn); openLight.intensity = 2.2 * neonOn;
+    lpMat.color.setScalar(.04 + 2.4 * neonOn);
     for (const mat of ctx.neonMaterials || []) mat.emissiveIntensity = (mat.userData.neonBase ?? 1) * neonOn;
     for (const l of ctx.neonLights || []) l.intensity = l.userData.base * neonOn;
   };
