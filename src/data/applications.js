@@ -1,14 +1,14 @@
 export const APPLICATIONS = [
   {
-    id: "actusup",
-    name: "ActuSUP",
+    id: "veillehebdo",
+    name: "Veille hebdomadaire",
     category: { fr: "Veille & actualités", en: "News monitoring" },
     description: {
-      fr: "Veille des communicants : articles de médias francophones, filtres, recherche et baromètre des sujets.",
-      en: "News monitoring for communication professionals: French-language media, filters, search and topic tracking."
+      fr: "Fiches de révision d’actualité, suivi des révisions et tests hebdomadaires avec score et classement. Réalisée en collaboration avec Jathursan Mehavarnan.",
+      en: "Current-affairs revision sheets, revision tracking and weekly tests with score and ranking. Made in collaboration with Jathursan Mehavarnan."
     },
-    url: "https://sopp24.github.io/ActuSUP/",
-    repository: "https://github.com/sopp24/ActuSUP"
+    url: "https://jathursann.github.io/Veille-Actualite/",
+    repository: "https://github.com/JathurSann/Veille-Actualite"
   },
   {
     id: "cocon",

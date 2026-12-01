@@ -39,7 +39,7 @@ test("knowledge: ids match the data and action targets are valid", () => {
   assert.equal(kb.projects.length, 10);
   assert.equal(kb.applications.length, APPLICATIONS.length);
   assert.ok(isKnownActionTarget("project", "swim-sync"));
-  assert.ok(isKnownActionTarget("app", "actusup"));
+  assert.ok(isKnownActionTarget("app", "veillehebdo"));
   assert.ok(isKnownActionTarget("cv") && isKnownActionTarget("contact") && isKnownActionTarget("about"));
   assert.ok(!isKnownActionTarget("project", "ghost"));
   assert.ok(!isKnownActionTarget("cv", "x"));
@@ -78,7 +78,7 @@ test("knowledge: prompt rendering carries flags, pointers and no unconfirmed e-m
     assert.match(text, /NOT PROVIDED/);
     assert.match(text, /historical-unconfirmed/);
     assert.match(text, /\[project:expodata\]/);
-    assert.match(text, /\[\[app:actusup\]\]/);
+    assert.match(text, /\[\[app:veillehebdo\]\]/);
     assert.ok(!text.includes("adam.s@outlook.fr"));
     assert.ok(!/\bnull\b|\bundefined\b/.test(text), "null/undefined leaked in " + lang);
   }
@@ -230,7 +230,7 @@ test("worker: method, content-type, body shape and size", async () => {
 
 test("worker: anthropic happy path, markers parsed, validated and stripped", async () => {
   const env = baseEnv();
-  mockUpstream(anthropicOk("Va voir le vinyle SWIM SYNC, c'est un bel objet.\n[[project:swim-sync]] [[project:ghost]] [[cv]] [[app:actusup]]"));
+  mockUpstream(anthropicOk("Va voir le vinyle SWIM SYNC, c'est un bel objet.\n[[project:swim-sync]] [[project:ghost]] [[cv]] [[app:veillehebdo]]"));
   const response = await worker.fetch(chat({ messages: [{ role: "assistant", content: "Bienvenue" }, { role: "user", content: "Que représente SWIM SYNC ?" }], language: "fr" }), env);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Cache-Control"), "no-store");
