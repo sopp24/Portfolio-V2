@@ -1,6 +1,6 @@
 # Adam Soppelsa — Projects Store
 
-**Résumé (FR).** Portfolio web immersif : un disquaire indépendant des années 90 en 3D (Three.js), en plein jour, dans une direction artistique de « game hub » stylisé (couleurs franches, néons qui restent allumés au soleil, typographie large, HUD en verre dépoli). Il est vu à la première personne depuis une position fixe — on tourne la tête et on zoome, on ne se déplace pas. Chaque projet est un vinyle que l'on sort du bac, retourne, ouvre et replace ; les applications ont leur propre rayon « SOPP AGENTS » ; le patron de la boutique est un agent IA (réel seulement une fois le Worker déployé avec une clé ; sinon mode catalogue, annoncé comme tel), entouré de deux clients en tenues années 80. Site statique pour GitHub Pages, bilingue FR/EN, avec une alternative 2D et une version texte accessible sans JavaScript ni 3D (`texte.html` / `text.html`). Les pochettes sont des visuels provisoires ; le CV, l'e-mail, les réseaux, l'intitulé du Master 2 et la date de disponibilité restent à fournir (voir `docs/CONTENT.md`). Aucune mesure de performance sur appareil réel n'a encore été faite (objectif : 60 images/s sur un laptop moyen, non vérifié) : voir `docs/ACCESSIBILITY_PERFORMANCE.md`.
+**Résumé (FR).** Portfolio web immersif : un disquaire indépendant des années 90 en 3D (Three.js), en plein jour, dans une direction artistique de « game hub » stylisé (couleurs franches, néons qui restent allumés au soleil, typographie large, HUD en verre dépoli). Il est vu à la première personne depuis une position fixe — on tourne la tête et on zoome, on ne se déplace pas. Chaque projet est un vinyle que l'on sort du bac, retourne, ouvre et replace ; les applications ont leur propre rayon « SOPP AGENTS » ; le patron de la boutique est un agent IA (réel seulement une fois le Worker déployé avec une clé ; sinon mode catalogue, annoncé comme tel), entouré de deux clients en tenues années 80. Site statique pour GitHub Pages, bilingue FR/EN, avec une alternative 2D et une version texte accessible sans JavaScript ni 3D (`texte.html` / `text.html`). Les pochettes sont des visuels provisoires ; le CV, l'e-mail, les réseaux, l'intitulé du Master 2 et la date de disponibilité restent à fournir (voir `docs/CONTENT.md`). Aucune mesure de performance sur appareil réel n'a encore été faite (objectif : 60 images/s sur un laptop moyen, non vérifié) : le budget par niveau de qualité et la régulation adaptative sont décrits dans `docs/PERFORMANCE.md`, et `HEADED=1 npm run perf` mesure les images/s sur sa propre machine.
 
 ---
 
@@ -17,6 +17,7 @@ npm run check      # syntax, data, paths, secrets, sizes
 npm test           # shopkeeper knowledge / FAQ / Worker tests + UI guards (fonts, FR/EN strings) + text version
 npm run sync       # regenerate the index.html summary and the text version from src/data (after editing content)
 npm run a11y       # axe-core + Playwright audit (needs `npm run dev` running and Playwright installed; not in CI)
+HEADED=1 npm run perf   # frame rate per quality tier on THIS machine's GPU (needs `npm run dev` and Playwright; see docs/PERFORMANCE.md)
 ```
 
 Requires Node 22+ (development only: the site has no build step; Three.js is vendored). Deployment and the optional AI backend: [docs/DEPLOY.md](docs/DEPLOY.md), [docs/BACKEND.md](docs/BACKEND.md).
@@ -83,6 +84,7 @@ docs/                 documentation
 - [docs/BACKEND.md](docs/BACKEND.md): AI Worker, configuration, costs, privacy, threat model
 - [docs/CHARACTERS.md](docs/CHARACTERS.md): how the rigged 3D characters are sculpted, baked, loaded and animated; how to change them (`npm run bake:characters`)
 - [docs/ACCESSIBILITY_PERFORMANCE.md](docs/ACCESSIBILITY_PERFORMANCE.md): a11y (text version, fallbacks, `npm run a11y`), quality tiers, test protocol
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md): the 60 fps budget per tier, the adaptive governor, `npm run perf` on real hardware
 - [src/audio/README.md](src/audio/README.md): audio engine and YouTube limits
 
 ## Status
@@ -104,7 +106,7 @@ Legend: **V** = built and verified in headless Chromium (software renderer) only
 | UI shell (intro, Esc menu, record dock, liner sheet, shopkeeper chat in catalogue mode, About/CV/Contact, 2D collection, desktop + 390 px mobile layout) | V (headless) | Driven end to end with Playwright; no console errors. Real-device pass still needed: **D**. |
 | 2D alternative collection (text-accessible fallback) | V (headless) / D | Verified with `?mode=2d` and with WebGL removed; keyboard pass (focus order, dialogs, Esc, focus restore, nothing focusable under it) driven with Playwright. Screen-reader pass: **D**. |
 | Static text version (`texte.html` / `text.html`, no JavaScript, no WebGL) and its entry points (skip link, intro, menu, 2D, noscript, boot fallback, performance-floor notice) | V (headless) / D | Generated from `src/data`, checked by `npm run check` and `tests/text.test.mjs`; `npm run a11y` (axe-core, WCAG 2.2 A/AA + best practices): 0 violations on the 13 audited views; contrast measured on rendered pixels; 320 px, dark mode and print checked. No real screen reader was available: **D**. |
-| Quality tiers + adaptive governor (target: 60 fps on a mid-range laptop) | D | Logic present; the 60 fps target has **not** been measured: only headless Chromium on a software renderer was available. The tiers gate every new effect (see `src/scene/quality.js`). |
+| Quality tiers + 60 fps governor (target: 60 fps on an average laptop) | V (budgets, simulation) / D (fps) | Per-tier budgets counted with the probe (medium: 9 lights per pixel, ~550 draws per frame, 3 passes); the governor (`src/scene/governor.js`) is unit-tested on simulated devices. The 60 fps target has **not** been measured on real hardware (software renderer only): run `HEADED=1 npm run perf` on the device. See `docs/PERFORMANCE.md`. |
 | Synthesized SFX + ambience (Web Audio) | V (levels, no errors) / D | Not judged by ear. |
 | YouTube soundtrack (`RSXMwOvUui4`) | X / D | Unreachable from the build sandbox. **Random start in a live stream is only possible if it exposes a DVR window** — reported honestly in the UI; guaranteed random start: **N**. |
 | Shopkeeper AI | X | Real only after deploying the Worker with `AI_API_KEY`. Until then catalogue mode (labelled). Answer quality untested against a live model. |

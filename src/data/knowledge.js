@@ -150,10 +150,11 @@ export function buildKnowledge({ projects = PROJECTS, categories = CATEGORIES, a
     })),
     music: compact({
       practices: { fr: profile.music?.practices?.fr, en: profile.music?.practices?.en },
-      historical: profile.music?.historical ? {
+      // the figures carry the owner's note "À confirmer avant republication": they are only given to the assistant once confirmed
+      historical: profile.music?.historical ? (profile.music.historical.confirmed === true ? {
         status: statusOf(profile.music.historical), yearsOfPractice: profile.music.historical.yearsOfPractice,
         streamsOrUses: bilingual(profile.music.historical.streamsOrUses)
-      } : undefined,
+      } : { status: statusOf(profile.music.historical), figures: "withheld until Adam confirms them (do not quote or estimate any figure)" }) : undefined,
       projects: (profile.music?.projects || []).map(item => ({
         id: item.id, name: item.name, status: statusOf(item), note: bilingual(item.note)
       }))
@@ -254,7 +255,9 @@ export function renderKnowledgeForPrompt(kb, { lang = "both" } = {}) {
 
   line("\n## Music");
   if (kb.music?.practices) line(`- Practices: ${pick(kb.music.practices, L)}`);
-  if (kb.music?.historical) line(`- [${kb.music.historical.status}] Years of practice: ${kb.music.historical.yearsOfPractice ?? "n/a"}; streams/uses: ${kb.music.historical.streamsOrUses ? (kb.music.historical.streamsOrUses.en || kb.music.historical.streamsOrUses.fr) : "n/a"}`);
+  if (kb.music?.historical) line(kb.music.historical.figures
+    ? `- [${kb.music.historical.status}] Practice years and streams/uses: ${kb.music.historical.figures}`
+    : `- [${kb.music.historical.status}] Years of practice: ${kb.music.historical.yearsOfPractice ?? "n/a"}; streams/uses: ${kb.music.historical.streamsOrUses ? (kb.music.historical.streamsOrUses.en || kb.music.historical.streamsOrUses.fr) : "n/a"}`);
   for (const item of kb.music?.projects || []) line(`- [${item.status}] Music project: ${item.name}${item.note ? ` — ${pick(item.note, L)}` : ""}`);
 
   line("\n## CV and contact");

@@ -95,7 +95,8 @@ export function renderAbout(profile, { onCv, onContact, onAsk } = {}) {
   const music = h("div", { class: "two" });
   music.append(h("div", null, h("p", { text: t("about.musicIntro") }), h("h3", { class: "mt", text: t("about.practices") }), h("div", { class: "chips" }, list(profile.music.practices).map((p) => h("span", { class: "chip", text: p })))));
   const releases = h("div", null, h("h3", { text: t("about.releases") }), h("ul", null, profile.music.projects.map((p) => h("li", null, p.name, " ", p.confirmed ? "" : h("span", { class: "chip chip-warn", text: t("about.toConfirm") })))));
-  if (profile.music.historical && profile.music.historical.yearsOfPractice) {
+  // historical figures are shown only once confirmed (owner's note: "À confirmer avant republication")
+  if (profile.music.historical && profile.music.historical.confirmed === true && profile.music.historical.yearsOfPractice) {
     releases.append(h("p", { class: "pending mt", text: t("about.historicalMusic", { years: profile.music.historical.yearsOfPractice, streams: L(profile.music.historical.streamsOrUses) }) }));
   }
   music.append(releases);

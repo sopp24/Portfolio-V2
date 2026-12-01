@@ -334,7 +334,7 @@ function textPage(lang, data, base) {
     w("        </ul>");
   }
   const hist = music.historical;
-  if (hist && hist.yearsOfPractice) w(`        <p class="pending">${esc(tr("about.historicalMusic", { years: hist.yearsOfPractice, streams: L(hist.streamsOrUses) }))}</p>`);
+  if (hist && hist.confirmed === true && hist.yearsOfPractice) w(`        <p class="pending">${esc(tr("about.historicalMusic", { years: hist.yearsOfPractice, streams: L(hist.streamsOrUses) }))}</p>`);
   w(`        ${back}`);
   w("      </section>");
 

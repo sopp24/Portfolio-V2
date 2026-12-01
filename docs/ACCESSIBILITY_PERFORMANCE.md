@@ -73,37 +73,43 @@ Still to verify by a person: NVDA + Firefox/Chrome, JAWS, VoiceOver on macOS and
 
 ## 2. Performance
 
+The 60 fps budget, the per-tier counts (before/after phase 2), the governor and how to measure on real hardware are in
+**[`docs/PERFORMANCE.md`](PERFORMANCE.md)**. Summary:
+
 ### Tiers (`src/scene/quality.js`)
 
 | | `high` | `medium` | `low` |
 | --- | --- | --- | --- |
-| Selected when | desktop (fine-pointer) where neither `hardwareConcurrency` ≤ 4 nor `deviceMemory` ≤ 4 GB is reported | desktop with ≤ 4 cores / ≤ 4 GB; coarse-pointer devices with ≥ 6 GB and ≥ 8 cores | other coarse-pointer / small-screen devices |
+| Selected when | discrete GPU (also Apple Pro/Max/Ultra) on a desktop/laptop with a fine pointer | integrated / entry-level GPU: Intel (not Arc), AMD APU, Apple M-series base chip or unnamed "Apple GPU", NVIDIA MX; or ≤ 4 cores / ≤ 4 GB | software rendering; phones and small screens (medium on high-end non-integrated) |
+| Lights per lit pixel | 23 | 9 | 6 |
 | Procedural texture size | 1024 | 1024 | 512 |
 | Sleeve cover size | 1024 | 768 | 512 |
-| Sun shadow map | 2048² | 1024² | 1024² |
-| Pixel-ratio cap | 2 | 1.5 | 1.25 |
-| MSAA (composer target) | 4× | off | off |
-| GTAO ambient occlusion | yes | no | no |
-| Bloom | yes | yes | no |
+| Sun shadow map (updated every Nth frame) | 2048² (2) | 1024² (2) | 1024² (3) |
+| Pixel-ratio cap (dynamic resolution floor 0.6) | 2 | 1.5 | 1.25 |
+| Anti-aliasing | 4× MSAA | FXAA-lite in the grade pass | FXAA-lite in the grade pass |
+| GTAO ambient occlusion, planar floor reflection | yes | no | no |
+| Bloom | full resolution | half resolution | no |
 | Depth of field while holding a record | yes | no | no |
-| Grade (vignette/grain/split-tone) | yes | yes | yes |
-| Light shafts | yes | yes | yes |
-| Dust motes | 420 | 220 | 90 |
-| Track spots (+ shadow-casting spots) | 5 (1) | 4 (0) | 3 (0) |
+| Shopkeeper mesh | hi | lo | lo |
+| Light shafts, dust motes | yes, 420 | yes, 220 | yes, 60 |
 | Anisotropy | 8 | 4 | 2 |
 
-Override: `?quality=high|medium|low`. The adaptive governor (`world.js`) lowers pixel ratio, then steps the tier down when frame time stays above ~26 ms over two ~1.2 s samples (and never steps up). A step-down is stored in localStorage (`store.quality`), so a device that was once slow stays on the lower tier until that key is cleared.
+Override: `?quality=high|medium|low`, or the menu ("Qualité 3D", stored in localStorage). The adaptive governor (`src/scene/governor.js`)
+aims at 60 fps: dynamic resolution first, then the tier (never up); on the lowest tier at the floor it emits `perf-floor` once and the app
+offers the 2D and text versions (section 1.4). Automatic step-downs are not stored.
 
-Structural budget: static props merged per material, filler records instanced, shared atlases for decor/posters/stickers, lazy liner-note textures (generated on idle, per language), render loop paused when the tab is hidden, picking throttled to pointer movement / 8 Hz.
+Structural budget: static props merged per material, filler records instanced, light shafts in one mesh, record interiors drawn only while
+held, character parts merged per material, shared atlases for decor/posters/stickers, lazy liner-note textures (generated on idle, per
+language), render loop paused when the tab is hidden, picking throttled to pointer movement / 8 Hz.
 
 ### Targets (goals, not results)
 
 | Device class | Target |
 | --- | --- |
-| Recent desktop with a discrete or recent integrated GPU, `high` | 60 fps at 1080p |
-| 2–3-year-old laptop, `medium` | ≥ 45 fps |
+| Average laptop (integrated GPU), `medium` | **60 fps** at native resolution, the governor lowering the resolution if needed |
+| Recent desktop or laptop with a discrete GPU, `high` | 60 fps at 1080p |
 | Mid-range phone, `low` | ≥ 30 fps, first interactive frame < 8 s on 4G |
-| Payload | `vendor/` ≈ 1.07 MB, fonts ≈ 0.23 MB, source ≈ 0.5 MB, **no image/model downloads** |
+| Payload | `vendor/` ≈ 1.1 MB, fonts ≈ 0.23 MB, source ≈ 0.85 MB, characters ≈ 0.65 MB each (lo), **no image downloads** |
 
 ### Honest measurement status
 
@@ -115,7 +121,8 @@ Structural budget: static props merged per material, filler records instanced, s
 1. Devices: a recent desktop (Chrome + Firefox + Safari), one older laptop with integrated graphics, one mid-range Android phone, one iPhone (iOS Safari: gyro permission and audio unlock).
 2. For each: load the deployed URL cold (DevTools Network "Fast 3G" once, then normal), note time to the "open" button and to the first interactive frame.
 3. Force each tier with `?quality=high`, `?quality=medium`, `?quality=low`; look around for 60 s, open and flip 3 records, open the shopkeeper chat. Record fps from DevTools Performance (or the browser's FPS meter) and watch for hitching when a record is opened (detail textures) and when the language is switched.
-4. Read renderer statistics: the test harness `tests/visual/harness.html` exposes `window.__world`, so `__world.stats()` returns `{ calls, triangles, textures, geometries, ratio, tier }` (note `calls` counts the composer's passes in the last pass only; use the Spector.js extension for a full capture). The main application exposes the same object only if a debug flag was implemented in `src/app.js` — at the time of writing, check `grep -n debug src/app.js`; if absent, use the harness page for statistics.
+4. Or run the probe on the device: `npm run dev`, then `HEADED=1 npm run perf` (frame rate per tier and view, see `docs/PERFORMANCE.md`).
+   Read renderer statistics: the test harness `tests/visual/harness.html` exposes `window.__world`, so `__world.stats()` returns `{ calls, triangles, textures, geometries, ratio, tier }` (note `calls` counts the composer's passes in the last pass only; use the Spector.js extension for a full capture). The main application exposes the same object only if a debug flag was implemented in `src/app.js` — at the time of writing, check `grep -n debug src/app.js`; if absent, use the harness page for statistics.
 5. Check the governor: throttle the CPU (DevTools 6× slowdown) and confirm the tier steps down and the visual remains acceptable.
 6. Reduced motion: enable the OS setting and confirm no camera drift and short transitions.
 7. Context loss: in Chrome run `__world._debug.renderer.getContext().getExtension('WEBGL_lose_context').loseContext()` in the harness and confirm the `context-lost` event (the app must show the 2D collection).

@@ -415,7 +415,7 @@ input[type="range"]:focus-visible::-moz-range-thumb { outline: 2px solid var(--i
 
 /* ------------------------------------------------------------------ performance-floor notice (polite, non-blocking, never switches by itself)
    The role="status" box stays in the DOM (empty = no box) so screen readers announce it when it fills. Below the menu (24), above the intro (20). */
-.perf-notice { position: absolute; z-index: 22; top: calc(4.4rem + var(--safe-top)); left: 0; right: 0; margin: 0 auto; width: min(540px, calc(100vw - 1.6rem)); display: grid; gap: .5rem; padding: .95rem 1.1rem 1.05rem 1.2rem; border: var(--hair); border-left: 8px solid var(--sun); border-radius: 20px; background: var(--glass-strong); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3); color: var(--ink); box-shadow: var(--shadow-card); animation: dropIn .45s var(--spring); }
+.perf-notice { position: absolute; z-index: 12; top: calc(4.4rem + var(--safe-top)); left: 0; right: 0; margin: 0 auto; width: min(540px, calc(100vw - 1.6rem)); display: grid; gap: .5rem; padding: .95rem 1.1rem 1.05rem 1.2rem; border: var(--hair); border-left: 8px solid var(--sun); border-radius: 20px; background: var(--glass-strong); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3); color: var(--ink); box-shadow: var(--shadow-card); animation: dropIn .45s var(--spring); }
 .perf-notice:empty { padding: 0; border: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; animation: none; }
 .perf-notice-title { margin: 0; font: 800 .98rem/1.25 var(--f-display); letter-spacing: -.005em; }
 .perf-notice-text { margin: 0; font: 500 .9rem/1.5 var(--f-ui); }
