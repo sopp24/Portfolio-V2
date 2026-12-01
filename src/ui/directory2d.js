@@ -1,10 +1,10 @@
 // 2D collection: a complete alternative to the 3D store (no WebGL needed). It keeps the shop's
 // principles — bins per category, sleeves with a disc peeking out, a separate SOPP Agents rack —
 // and doubles as the crawlable, keyboard-friendly, low-power version.
-import { $, h, ico } from "./dom.js";
+import { $, h, ico, srOnly } from "./dom.js";
 
 const TONES = ["cyan", "sun", "coral", "violet", "mint", "sky"];
-import { t, L, getLanguage } from "../core/i18n.js";
+import { t, L, getLanguage, textVersionHref } from "../core/i18n.js";
 
 const coverCache = new Map();
 async function coverUrl(project, index) {
@@ -22,6 +22,8 @@ export function createDirectory({ data, onOpenProject, onOpenApp, onAbout, onCv,
   const root = $("#mode-2d");
   let filter = "";
   let note = "";
+  let offerText = false; // the fallback notices (no WebGL, lost context, failed 3D) also point to the text version
+  let announce = false;  // the note is a live status only on the render that opens the collection, not on later re-renders
   let visible = false;
 
   function sleeve(project, index) {
@@ -35,6 +37,9 @@ export function createDirectory({ data, onOpenProject, onOpenApp, onAbout, onCv,
     return button;
   }
 
+  // the static text version (texte.html / text.html): no JavaScript, no WebGL
+  const textLink = (props, label) => h("a", { href: textVersionHref(), hreflang: getLanguage(), "data-text-version": "", ...props }, label);
+
   function render() {
     // a full re-render must not drop keyboard focus (language buttons, category filter, primary action)
     const keepFocus = root.contains(document.activeElement) ? document.activeElement.id : "";
@@ -46,6 +51,7 @@ export function createDirectory({ data, onOpenProject, onOpenApp, onAbout, onCv,
       h("div", { class: "actions" },
         h("div", { class: "lang-switch", role: "group", "aria-label": "Language / Langue" },
           ...["fr", "en"].map((code) => h("button", { type: "button", id: `dir-lang-${code}`, "aria-pressed": String(lang === code), text: code.toUpperCase(), onclick: () => onLanguage(code) }))),
+        textLink({ id: "dir-text", class: "btn btn-small" }, t("menu.textVersion")),
         canEnter3d() ? h("button", { type: "button", id: "dir-primary", class: "btn btn-primary", onclick: onBack }, ico("back"), t("dir.back"))
           : (canRetry3d() ? h("button", { type: "button", id: "dir-primary", class: "btn btn-primary", onclick: onEnter3d }, t("dir.enter3d"), ico("send")) : null)
       )
@@ -58,7 +64,8 @@ export function createDirectory({ data, onOpenProject, onOpenApp, onAbout, onCv,
       h("p", { text: L(data.profile.headline) }),
       h("div", { class: "chips" }, h("span", { class: "chip chip-solid", text: L(data.profile.availabilityLine) }))
     );
-    if (note) hero.append(h("p", { class: "d2-note", role: "status", text: note }));
+    if (note) hero.append(h("p", { class: "d2-note", role: announce ? "status" : null }, note, offerText ? [" ", textLink({ id: "dir-note-text" }, t("text.read"))] : null));
+    announce = false;
     page.append(hero);
 
     // projects ------------------------------------------------------------------
@@ -90,8 +97,8 @@ export function createDirectory({ data, onOpenProject, onOpenApp, onAbout, onCv,
         h("h3", { text: app.name }),
         h("p", { text: L(app.description) }),
         h("div", { class: "row" },
-          h("a", { class: "btn btn-small btn-primary", href: app.url, target: "_blank", rel: "noopener noreferrer" }, t("dir.openApp"), ico("ext")),
-          h("a", { class: "btn btn-small", href: app.repository, target: "_blank", rel: "noopener noreferrer" }, t("dock.repo"), ico("ext"))
+          h("a", { class: "btn btn-small btn-primary", href: app.url, target: "_blank", rel: "noopener noreferrer" }, t("dir.openApp"), srOnly(`${app.name} ${t("a11y.newTab")}`), ico("ext")),
+          h("a", { class: "btn btn-small", href: app.repository, target: "_blank", rel: "noopener noreferrer" }, t("dock.repo"), srOnly(`${app.name} ${t("a11y.newTab")}`), ico("ext"))
         )
       ))));
     page.append(apps);
@@ -118,21 +125,23 @@ export function createDirectory({ data, onOpenProject, onOpenApp, onAbout, onCv,
       h("h3", { text: t("dir.contact") }),
       profile.cv.url ? h("a", { class: "btn btn-small btn-primary", href: profile.cv.url, download: profile.cv.fileName || "", text: t("cv.download") }) : h("p", { class: "d2-note", text: t("cv.missing") }),
       profile.contact.email ? h("a", { class: "btn btn-small", href: "mailto:" + profile.contact.email, text: profile.contact.email }) : h("p", { text: t("contact.emailMissing") }),
-      h("div", { class: "row" }, links.map((l) => h("a", { class: "btn btn-small", href: l.url, target: "_blank", rel: "noopener noreferrer" }, l.label, ico("ext")))),
+      h("div", { class: "row" }, links.map((l) => h("a", { class: "btn btn-small", href: l.url, target: "_blank", rel: "noopener noreferrer" }, l.label, srOnly(t("a11y.newTab")), ico("ext")))),
       h("button", { type: "button", class: "btn btn-small", text: t("contact.title"), onclick: onContact }),
       h("button", { type: "button", class: "btn btn-small", text: t("cv.title"), onclick: onCv })
     ));
     about.append(cols);
     page.append(about);
 
-    page.append(h("footer", { class: "d2-foot" }, h("span", { text: "ADAM SOPPELSA — PROJECTS STORE" }), h("span", { text: "FR / EN" })));
+    page.append(h("footer", { class: "d2-foot" },
+      h("p", { class: "d2-foot-text" }, t("dir.textFoot"), " ", textLink({ id: "dir-foot-text" }, t("text.read"))),
+      h("span", { text: "ADAM SOPPELSA — PROJECTS STORE" }), h("span", { text: "FR / EN" })));
     root.append(page);
     if (keepFocus) document.getElementById(keepFocus)?.focus({ preventScroll: true });
   }
 
   return {
-    show({ message = "" } = {}) {
-      note = message; visible = true; root.hidden = false; render();
+    show({ message = "", offerText: withText = false } = {}) {
+      note = message; offerText = !!(message && withText); announce = true; visible = true; root.hidden = false; render();
       root.scrollTop = 0;
       $("#dir-title")?.setAttribute("tabindex", "-1");
       $("#dir-title")?.focus({ preventScroll: true });

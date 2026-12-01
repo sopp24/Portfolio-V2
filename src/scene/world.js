@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { ROOM, CAMERA } from "./layout.js";
 import { detectTier, stepDown, TIERS, prefersReducedMotion } from "./quality.js";
+import { createGovernor } from "./governor.js";
 import { createMaterials } from "./materials.js";
 import { buildAssets, atlasPlane } from "./assets.js";
 import { createEnvironment } from "./environment.js";
@@ -36,8 +37,21 @@ export { MUSIC_PROJECTS };
 //  * meshes flagged `userData.lowHide` (decoration other files may mark: wires, far micro props) are hidden on the lowest tier.
 // They still RECEIVE shadows and stay pickable; skinned meshes (characters) keep casting.
 const _sphere = new THREE.Sphere();
+const TIER_RANK = { low: 0, medium: 1, high: 2 };
 function applyDetailBudget(scene, quality) {
-  if (!quality.casterMin && !quality.lowDetail) return { uncast: 0, hidden: 0 };
+  // light budget: lights tagged userData.minTier above this tier leave the light loop (a manual step back up brings them back)
+  const rank = TIER_RANK[quality.id] ?? 2;
+  let lights = 0;
+  scene.traverse((o) => {
+    if (!o.isLight) return;
+    if (o.userData.minTier) {
+      const allowed = rank >= (TIER_RANK[o.userData.minTier] ?? 0);
+      if (!allowed && o.visible) { o.visible = false; o.userData.budgetHidden = true; }
+      else if (allowed && o.userData.budgetHidden) { o.visible = true; o.userData.budgetHidden = false; }
+    }
+    if (o.visible && !o.isAmbientLight) lights++;
+  });
+  if (!quality.casterMin && !quality.lowDetail) return { uncast: 0, hidden: 0, lights };
   let uncast = 0, hidden = 0;
   scene.updateMatrixWorld(true);
   scene.traverse((o) => {
@@ -54,7 +68,7 @@ function applyDetailBudget(scene, quality) {
     _sphere.copy(geometry.boundingSphere).applyMatrix4(o.matrixWorld);
     if (_sphere.radius < quality.casterMin) { o.castShadow = false; uncast++; }
   });
-  return { uncast, hidden };
+  return { uncast, hidden, lights };
 }
 
 export async function createWorld({ canvas, projects, categories, applications, profile, language = "fr", onProgress = () => {}, tier = null }) {
@@ -388,7 +402,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
 
   // --------------------------------------------------------------------------------- loop + governor
   const clock = { last: performance.now(), getDelta() { const now = performance.now(); const d = (now - this.last) / 1000; this.last = now; return d; }, start() { this.last = performance.now(); } };
-  const governor = { acc: 0, frames: 0, slow: 0, fast: 0, cooldown: 2.5, window: 1.2 };
+  let governor = null;   // created below, once setQuality / applySize exist (see governor.js)
   let raf = 0;
   let paused = false;
   const camPos = new THREE.Vector3();
@@ -425,28 +439,20 @@ export async function createWorld({ canvas, projects, categories, applications, 
     adapt(dt);
   }
 
-  // Adaptive quality: samples the average frame time over ~1.2 s windows. Two slow windows (> 26 ms) in a row lower the pixel ratio first, then the
-  // tier. A SEVERE window (> 48 ms, i.e. under ~20 fps: an integrated or software GPU that detectTier could not recognise) counts double, so such
-  // a device steps down after one window instead of stuttering through two. The first windows after a (re)build only warm up (shader compile).
+  // Adaptive quality, aiming at 60 fps: dynamic resolution first, then the tier (logic and thresholds in governor.js).
+  const ratioCap = () => Math.min(deviceRatio, quality.dprCap);
+  governor = createGovernor({
+    getRatio: () => ratio,
+    getCap: ratioCap,
+    setRatio: (next) => { ratio = next; applySize(); emit("quality", { reason: "dpr", ratio, tier: quality.id }); },
+    canStepDown: () => !!stepDown(quality),
+    stepDown: () => setQuality(stepDown(quality), true),
+    onFloor: ({ ratio: r, frameMs }) => emit("perf-floor", { tier: quality.id, ratio: r, frameMs })
+  });
   function adapt(dt) {
     if (captureMode) return;
     if (state.transition && state.transition.t < 0) return;   // waiting on the doors: nothing is being rendered at full cost yet
-    governor.acc += dt; governor.frames++;
-    governor.cooldown -= dt;
-    if (governor.acc < governor.window) return;
-    const avg = governor.acc / governor.frames * 1000;
-    governor.acc = 0; governor.frames = 0;
-    if (governor.cooldown > 0) return;
-    const severe = avg > 48;
-    if (avg > 26) { governor.slow += severe ? 2 : 1; governor.fast = 0; } else if (avg < 11) { governor.fast++; governor.slow = 0; } else { governor.slow = 0; governor.fast = 0; }
-    if (governor.slow >= 2) {
-      governor.slow = 0; governor.cooldown = 2.5;
-      const next = stepDown(quality);
-      // a severely slow device needs a cheaper tier, not 15 % fewer pixels at a time
-      if (severe && next) setQuality(next, true);
-      else if (ratio > Math.max(.8, quality.dprCap * .55)) { ratio = Math.max(.75, ratio * .85); applySize(); emit("quality", { reason: "dpr", ratio }); }
-      else if (next) setQuality(next, true);
-    }
+    governor.sample(dt);
   }
 
   function applySize() {
@@ -471,7 +477,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     lighting.sun.shadow.map?.dispose(); lighting.sun.shadow.map = null;
     applyDetailBudget(scene, quality);
     applyShadowCadence();
-    governor.cooldown = 2.5; governor.slow = 0; governor.fast = 0;
+    governor?.reset();
     applySize();
     if (!auto) { try { localStorage.setItem("store.quality", next.id); } catch { /* ignore */ } }
     emit("quality", { reason: auto ? "auto" : "manual", tier: next.id, ratio });

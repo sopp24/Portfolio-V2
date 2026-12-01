@@ -54,7 +54,11 @@ export function createIntro({ onEnter, onDirect, onTwoD, onLanguage }) {
       tick();
       $("#intro-direct").hidden = !returning;
       $("#enter-sound").disabled = $("#enter-silent").disabled = limited;
-      requestAnimationFrame(() => $("#enter-sound").focus({ preventScroll: true }));
+      // land on the main action, unless the visitor already chose a focus (e.g. the "text version" skip link during loading)
+      requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (!active || active === document.body || loading.contains(active) || active.closest("[hidden]")) $("#enter-sound").focus({ preventScroll: true });
+      });
     },
     // the shop "opens": chip flips to OPEN while the overlay fades
     opening() {

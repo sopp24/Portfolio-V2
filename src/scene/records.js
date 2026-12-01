@@ -148,7 +148,17 @@ export function createRecord({ project, index, quality, materials, edgeMaterial,
   group.userData.record = state;
   group.userData.kind = kind;
   group.userData.projectId = project.id;
+  setRecordInterior(state, false);
   return state;
+}
+
+// Draw-call diet: a closed sleeve standing in a bin only shows its front, back and edges. The disc (5 draws) and the two inner faces
+// (the gatefold spread) are only drawn while the record is in the visitor's hands: 11 draws -> 4 per record in the bins, and 9 -> 4 in the
+// sun's shadow pass. (Hidden materials skip their draw group in both passes.)
+export function setRecordInterior(record, on) {
+  record.disc.visible = on;
+  record.innerRight.visible = on;
+  record.innerLeftMat.visible = on;
 }
 
 // Builds (or reuses) the readable liner notes + inner spread for a record in a language.

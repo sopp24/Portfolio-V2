@@ -15,9 +15,10 @@ const ease = (t) => t * t * (3 - 2 * t);
 
 async function load(id, quality, { hero = false } = {}) {
   const lod = lodFor(quality, hero);
-  try { return await loadCharacter(id, { lod, base: BASE, quality: quality.id }); }
+  const options = { base: BASE, quality: quality.id, eyeDetail: hero };   // customers: no cornea shell / catch-light (never seen up close)
+  try { return await loadCharacter(id, { lod, ...options }); }
   catch (error) {
-    if (lod === "hi") { try { return await loadCharacter(id, { lod: "lo", base: BASE, quality: quality.id }); } catch { /* fall through */ } }
+    if (lod === "hi") { try { return await loadCharacter(id, { lod: "lo", ...options }); } catch { /* fall through */ } }
     console.warn(`Character "${id}" could not be loaded; using the procedural fallback.`, error);
     return null;
   }

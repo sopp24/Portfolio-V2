@@ -260,11 +260,11 @@ export function answerLocally(question, { language = "fr", kb = getDefaultKnowle
     }
     case "music": {
       const practices = pick(kb.music?.practices, lang) || [];
-      const hist = kb.music?.historical;
+      const hist = kb.music?.historical?.yearsOfPractice ? kb.music.historical : null;   // figures withheld until confirmed (see knowledge.js)
       const names = (kb.music?.projects || []).filter(item => item.status !== "confirmed").map(item => item.name);
       reply = fr
-        ? `La musique fait partie de son identité : ${list(practices, lang)}. Il y a aussi son album personnel « Winehouse », qui a son propre post promotionnel.${hist ? ` D'après l'ancien portfolio (à confirmer) : environ ${hist.yearsOfPractice} ans de pratique et ${pick(hist.streamsOrUses, lang)} de streams ou d'utilisations${names.length ? `, avec ${list(names, lang)}` : ""}${names.length && /\.$/.test(names[names.length - 1]) ? "" : "."}` : ""}`
-        : `Music is part of his identity: ${list(practices, lang)}. There is also his personal album "Winehouse", which has its own promotional post.${hist ? ` According to his previous portfolio (still to be confirmed): about ${hist.yearsOfPractice} years of practice and ${pick(hist.streamsOrUses, lang)} streams or uses${names.length ? `, including ${list(names, lang)}` : ""}${names.length && /\.$/.test(names[names.length - 1]) ? "" : "."}` : ""}`;
+        ? `La musique fait partie de son identité : ${list(practices, lang)}. Il y a aussi son album personnel « Winehouse », qui a son propre post promotionnel.${hist ? ` D'après l'ancien portfolio (à confirmer) : environ ${hist.yearsOfPractice} ans de pratique et ${pick(hist.streamsOrUses, lang)} de streams ou d'utilisations${names.length ? `, avec ${list(names, lang)}` : ""}${names.length && /\.$/.test(names[names.length - 1]) ? "" : "."}` : names.length ? ` D'autres projets restent à confirmer : ${list(names, lang)}${/\.$/.test(names[names.length - 1]) ? "" : "."}` : ""}`
+        : `Music is part of his identity: ${list(practices, lang)}. There is also his personal album "Winehouse", which has its own promotional post.${hist ? ` According to his previous portfolio (still to be confirmed): about ${hist.yearsOfPractice} years of practice and ${pick(hist.streamsOrUses, lang)} streams or uses${names.length ? `, including ${list(names, lang)}` : ""}${names.length && /\.$/.test(names[names.length - 1]) ? "" : "."}` : names.length ? ` Other projects are still to be confirmed: ${list(names, lang)}${/\.$/.test(names[names.length - 1]) ? "" : "."}` : ""}`;
       actions = [{ type: "project", id: "winehouse-promo" }, { type: "about" }];
       break;
     }

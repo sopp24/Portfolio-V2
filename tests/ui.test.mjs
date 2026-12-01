@@ -47,7 +47,7 @@ test("fonts: scripts/vendor.mjs and package.json agree with the files on disk", 
 
 test("fonts: no retired family is named in the shipped markup, styles or UI / scene code", async () => {
   const retired = /\b(Poppins|Anton|Caveat|Permanent Marker|Special Elite|Playfair Display|Dirtyline)\b/;
-  const files = ["index.html", "styles/app.css", ...(await walk("src")).filter((f) => f.endsWith(".js") && !f.startsWith("src/data/"))];
+  const files = ["index.html", "texte.html", "text.html", "styles/app.css", "styles/text.css", ...(await walk("src")).filter((f) => f.endsWith(".js") && !f.startsWith("src/data/"))];
   for (const file of files) {
     const hit = (await read(file)).match(retired);
     assert.equal(hit, null, `${file} still names the retired family "${hit && hit[0]}"`);

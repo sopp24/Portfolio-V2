@@ -1,5 +1,5 @@
 // Bottom dock shown while a record or an application case is in hand.
-import { $, h, ico } from "./dom.js";
+import { $, h, ico, srOnly } from "./dom.js";
 import { t, L } from "../core/i18n.js";
 
 export function createRecordDock({ world, findEntity, categories, onShowSheet, onHideSheet, sfx }) {
@@ -36,8 +36,8 @@ export function createRecordDock({ world, findEntity, categories, onShowSheet, o
       els.title.textContent = entity ? entity.name : "";
       els.hint.textContent = entity ? L(entity.description) : "";
       if (entity) {
-        els.appOpen.href = entity.url; els.appOpen.replaceChildren(h("span", { text: t("dock.openApp") }), ico("ext"));
-        els.appRepo.href = entity.repository; els.appRepo.replaceChildren(h("span", { text: t("dock.repo") }), ico("ext"));
+        els.appOpen.href = entity.url; els.appOpen.replaceChildren(h("span", { text: t("dock.openApp") }), srOnly(t("a11y.newTab")), ico("ext"));
+        els.appRepo.href = entity.repository; els.appRepo.replaceChildren(h("span", { text: t("dock.repo") }), srOnly(t("a11y.newTab")), ico("ext"));
       }
       setBtn(els.appRet, t("dock.returnApp"), "R");
     } else {

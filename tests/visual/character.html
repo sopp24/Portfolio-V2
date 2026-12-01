@@ -94,7 +94,9 @@ if (swatchSpec) {
 } else {
   // ---- character ----------------------------------------------------------------------------------------
   const { loadCharacter } = await import("../../src/scene/character.js");
-  ch = await loadCharacter(q.get("id") || "visitor-a", { lod: q.get("lod") || "lo", base: q.get("base") || "../../assets/characters/", quality: tier, skinMatte: matte });
+  // merge stays off when single parts are inspected or re-skinned (parts=, mat=), or with merge=0
+  const merge = !(q.get("parts") || q.getAll("mat").length || q.get("merge") === "0");
+  ch = await loadCharacter(q.get("id") || "visitor-a", { lod: q.get("lod") || "lo", base: q.get("base") || "../../assets/characters/", quality: tier, skinMatte: matte, merge });
   scene.add(ch.root);
   if (q.get("yaw")) ch.root.rotation.y = THREE.MathUtils.degToRad(+q.get("yaw"));
   const only = q.get("parts") ? q.get("parts").split(",") : null;

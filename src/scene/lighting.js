@@ -26,10 +26,13 @@ const BOUNCE = 2.2;   // warm floor-bounce points beside the windows (they stand
 const FONT_FALLBACK = '"Unbounded Black", "Unbounded", "Arial Black", Arial, sans-serif';
 
 const SHAFT_VERT = /* glsl */`
+attribute float aSeed;
 varying vec2 vUv;
 varying float vDist;
+varying float vSeed;
 void main() {
   vUv = uv;
+  vSeed = aSeed;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   vDist = length(mv.xyz);
   gl_Position = projectionMatrix * mv;
@@ -39,12 +42,12 @@ uniform sampler2D map;
 uniform vec3 uColor;
 uniform float uIntensity;
 uniform float uTime;
-uniform float uSeed;
 varying vec2 vUv;
 varying float vDist;
+varying float vSeed;
 void main() {
   float a = texture2D(map, vec2(vUv.x, vUv.y)).a;
-  float drift = 0.82 + 0.18 * sin(uTime * 0.35 + uSeed * 6.2831 + vUv.y * 5.0);
+  float drift = 0.82 + 0.18 * sin(uTime * 0.35 + vSeed * 6.2831 + vUv.y * 5.0);
   float fade = smoothstep(1.8, 5.2, vDist);   // nothing within ~2 m of the visitor: a near ribbon is a lilac veil over the whole foreground, a distant one is a beam
   float alpha = a * fade * drift * uIntensity;
   gl_FragColor = vec4(uColor * alpha, alpha);
@@ -218,20 +221,25 @@ export function buildLighting(ctx) {
   ctx.lights.skyFill = skyFill;
 
   // ---------------------------------------------------------------- warm track spots (practicals)
+  // Light budget (60 fps on integrated GPUs): every light is evaluated for EVERY lit pixel, so the tiers carry different counts. All the
+  // fixtures are built on every tier; each light carries userData.minTier and world.js (applyDetailBudget) hides the ones a tier cannot afford
+  // (hidden lights leave the shader's light loop; a manual step back up shows them again). Order = priority: the counter key (the shopkeeper)
+  // first, then the gondola and the left bins.
   const spotDefs = [
-    { pos: [-2.0, 3.16, .9], at: [-1.9, .95, .1], intensity: 5.5, angle: .6 },
-    { pos: [2.5, 3.16, -2.4], at: [2.56, 1.38, -3.95], intensity: 8.5, angle: .52 },   // counter key: aimed at the shopkeeper's chest/face (and the counter top), not just the counter
-    { pos: [-2.4, 3.16, 3.9], at: [-3.0, 1.0, 4.2], intensity: 8, angle: .7 },
-    { pos: [-.2, 3.16, .9], at: [-.3, .95, .1], intensity: 5.5, angle: .6 },
-    { pos: [-.8, 3.16, -.7], at: [-.8, 1.25, -1.05], intensity: 5.5, angle: .55 },
-    { pos: [-2.6, 3.16, -2.2], at: [-3.5, 1.6, -1.2], intensity: 8.5, angle: .55 },
-    { pos: [.4, 3.16, 3.9], at: [1.0, 1.0, 4.4], intensity: 7.5, angle: .8 }
-  ].slice(0, quality.spots + (quality.id === "high" ? 3 : quality.id === "medium" ? 2 : 1));
+    { pos: [2.5, 3.16, -2.4], at: [2.56, 1.38, -3.95], intensity: 8.5, angle: .52, tier: "low" },   // counter key: aimed at the shopkeeper's chest/face (and the counter top), not just the counter
+    { pos: [-.2, 3.16, .9], at: [-.3, .95, .1], intensity: 5.5, angle: .6, tier: "medium" },
+    { pos: [-2.0, 3.16, .9], at: [-1.9, .95, .1], intensity: 5.5, angle: .6, tier: "medium" },
+    { pos: [-2.4, 3.16, 3.9], at: [-3.0, 1.0, 4.2], intensity: 8, angle: .7, tier: "high" },
+    { pos: [-.8, 3.16, -.7], at: [-.8, 1.25, -1.05], intensity: 5.5, angle: .55, tier: "high" },
+    { pos: [-2.6, 3.16, -2.2], at: [-3.5, 1.6, -1.2], intensity: 8.5, angle: .55, tier: "high" },
+    { pos: [.4, 3.16, 3.9], at: [1.0, 1.0, 4.4], intensity: 7.5, angle: .8, tier: "high" }
+  ];
   const rails = [];
   spotDefs.forEach((def, i) => {
     const light = new THREE.SpotLight(0xffd6a0, def.intensity, 11, def.angle, .8, 2);
     light.position.set(...def.pos);
     light.target.position.set(...def.at);
+    light.userData.minTier = def.tier;
     light.castShadow = i < quality.spotShadows;
     if (light.castShadow) { light.shadow.mapSize.set(1024, 1024); light.shadow.bias = -.0005; light.shadow.normalBias = .03; light.shadow.camera.near = .5; light.shadow.camera.far = 10; }
     scene.add(light, light.target);
@@ -261,6 +269,7 @@ export function buildLighting(ctx) {
   }
   ctx.lights.spots = rails;
   const rackSpot = new THREE.SpotLight(0xd4f4ff, 11, 9, .8, .85, 2);
+  rackSpot.userData.minTier = "medium";
   rackSpot.position.set(1.4, 3.15, 1.95);
   rackSpot.target.position.set(3.5, 1.5, 1.95);
   scene.add(rackSpot, rackSpot.target);
@@ -271,6 +280,7 @@ export function buildLighting(ctx) {
   // (game-hub "kicker"). Only medium/high; it follows the shop-lights ramp like the track spots.
   if (quality.rim) {
     const rim = new THREE.SpotLight(0x9fe6ff, 12, 6.5, .34, 1, 2);
+    rim.userData.minTier = "high";
     rim.position.set(3.45, 2.7, -5.3);
     rim.target.position.set(2.6, 1.5, -4.35);
     rim.userData.base = 12;
@@ -298,8 +308,16 @@ export function buildLighting(ctx) {
   const bounce2 = new THREE.PointLight(0xffe0ac, BOUNCE, 8, 2);
   bounce2.position.set(2.2, 1.4, 3.6);
   bounce2.userData.base = BOUNCE;
+  bounce2.userData.minTier = "high";
   scene.add(bounce2);
   ctx.lights.bounce = [bounce, bounce2];
+  // medium / low carry ONE bounce: placed between the two windows and brighter, so the storefront side keeps its warm fill
+  const placeBounce = (q) => {
+    const solo = q.id !== "high";
+    bounce.position.set(solo ? .5 : -1.2, 1.4, solo ? 3.75 : 3.9);
+    bounce.userData.base = solo ? BOUNCE * 1.75 : BOUNCE;
+    bounce.intensity = bounce.userData.base * (1 - .88 * state.hold);
+  };
   if (quality.streetBounce) {
     const street = new THREE.PointLight(0x8fb4ff, 6, 8, 2);
     street.position.set(.2, .35, ROOM.zFront + 1.6);
@@ -320,9 +338,11 @@ export function buildLighting(ctx) {
   board.position.set(-.55, 2.5, ROOM.zBack + .02);
   scene.add(board);
   const neonLight = new THREE.PointLight(0xff5b6e, 0, 5, 2);
+  neonLight.userData.minTier = "high";
   neonLight.position.set(-.55, 2.4, ROOM.zBack + .5);
   scene.add(neonLight);
   const neonLight2 = new THREE.PointLight(0x19d5e8, 0, 4, 2);
+  neonLight2.userData.minTier = "high";
   neonLight2.position.set(.5, 2.2, ROOM.zBack + .6);
   scene.add(neonLight2);
   ctx.lights.neon = [neonLight, neonLight2];
@@ -332,6 +352,7 @@ export function buildLighting(ctx) {
   openSign.position.set(2.55, 2.15, ROOM.zFront - .05);
   scene.add(openSign);
   const openLight = new THREE.PointLight(0x3ee6a8, 0, 3, 2);
+  openLight.userData.minTier = "high";
   openLight.position.set(2.55, 2.1, ROOM.zFront - .5);
   scene.add(openLight);
   for (const x of [-.12, .12]) {
@@ -345,6 +366,7 @@ export function buildLighting(ctx) {
   const shaftTex = shaftTexture(96, 512, 7);
   const shaftGroup = new THREE.Group();
   const shaftMats = [];
+  const shaftPos = [], shaftUv = [], shaftSeed = [], shaftIndex = [];
   const openings = [FRONT.windowA, FRONT.windowB, { x0: FRONT.door.x0, x1: FRONT.door.x1 }];
   const rand = rng(5);
   const SHAFT_BASE = .46;
@@ -359,30 +381,34 @@ export function buildLighting(ctx) {
         const A = top, B = bottom;
         const C = bottom.clone().addScaledVector(dir, tBottom * .995);
         const D = top.clone().addScaledVector(dir, tTop * .995);
-        const sheet = (p0, p1, p2, p3) => {
-          const g = new THREE.BufferGeometry();
-          g.setAttribute("position", new THREE.Float32BufferAttribute([...p0.toArray(), ...p1.toArray(), ...p2.toArray(), ...p3.toArray()], 3));
-          g.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
-          g.setIndex([0, 1, 2, 0, 2, 3]);
-          return g;
+        // every ribbon goes into ONE mesh (one draw call; the per-ribbon drift phase is a vertex attribute)
+        const sheet = (p0, p1, p2, p3, seed) => {
+          const base = shaftPos.length / 3;
+          shaftPos.push(...p0.toArray(), ...p1.toArray(), ...p2.toArray(), ...p3.toArray());
+          shaftUv.push(0, 0, 1, 0, 1, 1, 0, 1);
+          shaftSeed.push(seed, seed, seed, seed);
+          shaftIndex.push(base, base + 1, base + 2, base, base + 2, base + 3);
         };
-        const ribbons = [sheet(A, B, C, D)];
+        sheet(A, B, C, D, rand());
         // crossing horizontal ribbon along the beam axis so the shaft has volume from every angle
         const mid0 = A.clone().lerp(B, .5), mid1 = D.clone().lerp(C, .5);
         const side = new THREE.Vector3(1, 0, 0).multiplyScalar(.2 + rand() * .1);
-        ribbons.push(sheet(mid0.clone().sub(side), mid0.clone().add(side), mid1.clone().add(side), mid1.clone().sub(side)));
-        for (const g of ribbons) {
-          const mat = new THREE.ShaderMaterial({
-            vertexShader: SHAFT_VERT, fragmentShader: SHAFT_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-            uniforms: { map: { value: shaftTex }, uColor: { value: new THREE.Color(1, .86, .6) }, uIntensity: { value: SHAFT_BASE }, uTime: { value: 0 }, uSeed: { value: rand() } }
-          });
-          const mesh = new THREE.Mesh(g, mat);
-          mesh.frustumCulled = false; mesh.renderOrder = 4;
-          shaftGroup.add(mesh);
-          shaftMats.push(mat);
-        }
+        sheet(mid0.clone().sub(side), mid0.clone().add(side), mid1.clone().add(side), mid1.clone().sub(side), rand());
       }
     }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(shaftPos, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(shaftUv, 2));
+    g.setAttribute("aSeed", new THREE.Float32BufferAttribute(shaftSeed, 1));
+    g.setIndex(shaftIndex);
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: SHAFT_VERT, fragmentShader: SHAFT_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      uniforms: { map: { value: shaftTex }, uColor: { value: new THREE.Color(1, .86, .6) }, uIntensity: { value: SHAFT_BASE }, uTime: { value: 0 } }
+    });
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.frustumCulled = false; mesh.renderOrder = 4;
+    shaftGroup.add(mesh);
+    shaftMats.push(mat);
     scene.add(shaftGroup);
   }
 
@@ -415,6 +441,7 @@ export function buildLighting(ctx) {
 
   // ---------------------------------------------------------------- state
   const state = { level: 0, target: 0, neon: 0, neonTarget: 0, flicker: 0, hold: 0 };
+  placeBounce(quality);
   const apply = () => {
     const level = state.level;
     for (const s of rails) s.intensity = s.userData.base * level;
@@ -443,6 +470,7 @@ export function buildLighting(ctx) {
   };
   // Tier step-down at runtime: drop the optional lights/softness (the rebuilt composer handles the passes).
   out.setQuality = (q) => {
+    placeBounce(q);
     skyFill.userData.base = q.skyFill ? SKY_FILL : 0; skyFill.intensity = skyFill.userData.base * (1 - .45 * state.hold);
     // lights a lower tier does not carry leave the shader's light loop altogether (visible = false), not just dim to zero
     if (ctx.lights.street && !q.streetBounce) { ctx.lights.street.userData.base = 0; ctx.lights.street.intensity = 0; ctx.lights.street.visible = false; }

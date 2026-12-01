@@ -85,8 +85,12 @@ export class Character {
    * Build everything from a loaded manifest/buffer pair.
    *  - quality: "high" | "medium" | "low" (shading tier; defaults from the level of detail: hi = high, lo = medium)
    *  - skinMatte: 0..1, overrides manifest.style.skinMatte (1 = matte skin, 0 = the original semi-satin look)
+   *  - merge: one skinned mesh per MATERIAL instead of one per part (a character is ~7 draw calls instead of ~23, in the main and the shadow
+   *    pass). `meshes[partName]` then points at the merged mesh. The character harness turns it off to inspect or re-skin single parts.
+   *  - eyeDetail: false drops the cornea shell and the painted catch-light (4 draws), for characters never seen up close
    */
-  build(manifest, buffer, { quality = null, lod = null, skinMatte = null } = {}) {
+  build(manifest, buffer, { quality = null, lod = null, skinMatte = null, merge = true, eyeDetail = true } = {}) {
+    this.eyeDetail = eyeDetail;
     this.manifest = manifest;
     this.tier = resolveTier({ quality, lod: lod ?? manifest.lod });
     this.skinMatte = Math.min(1, Math.max(0, Number(skinMatte ?? manifest.style?.skinMatte ?? 0) || 0));
@@ -100,20 +104,29 @@ export class Character {
     this.root.updateMatrixWorld(true);
     this.skeleton = new THREE.Skeleton(bones);
     this.materials = {};
+    const groups = new Map();
     for (const part of manifest.parts) {
-      const geometry = buildGeometry(manifest, part, buffer);
+      const key = merge ? part.material : part.name;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(part);
+    }
+    for (const parts of groups.values()) {
+      const geometries = parts.map((part) => buildGeometry(manifest, part, buffer));
+      const geometry = geometries.length === 1 ? geometries[0] : mergeGeometries(geometries);
       // unknown material names fall back to cloth inside createCharacterMaterial (never undefined, never invisible)
-      const mat = createCharacterMaterial(part.material, { tier: this.tier, skinMatte: this.skinMatte, skinDepth: this.skinDepth });
-      this.materials[part.name] = mat;
-      if (part.name === "head" && !this.materials.skin) this.materials.skin = mat;
+      const mat = createCharacterMaterial(parts[0].material, { tier: this.tier, skinMatte: this.skinMatte, skinDepth: this.skinDepth });
       const mesh = new THREE.SkinnedMesh(geometry, mat);
-      mesh.name = part.name;
+      mesh.name = parts.map((part) => part.name).join("+");
       mesh.bind(this.skeleton);
       mesh.frustumCulled = false;
       mesh.castShadow = true; mesh.receiveShadow = true;
       mesh.raycast = () => {}; // picking uses dedicated proxies
       this.root.add(mesh);
-      this.meshes[part.name] = mesh;
+      for (const part of parts) {
+        this.materials[part.name] = mat;
+        this.meshes[part.name] = mesh;
+        if (part.name === "head" && !this.materials.skin) this.materials.skin = mat;
+      }
     }
     const headPart = manifest.parts.find((p) => p.name === "head");
     if (headPart && headPart.extra && headPart.extra.eyeCenters) this.buildEyes(headPart.extra.eyeCenters, headPart.extra.headScale || 1);
@@ -148,21 +161,21 @@ export class Character {
       const world = new THREE.Vector3(...c);
       holder.position.copy(headBone.worldToLocal(world.clone()));
       const ball = new THREE.Mesh(sphereGeo, eyeMat);
-      const cornea = new THREE.Mesh(corneaGeo, corneaMat);
-      ball.add(cornea);
+      const cornea = this.eyeDetail ? new THREE.Mesh(corneaGeo, corneaMat) : null;
+      if (cornea) ball.add(cornea);
       // sphere front is +z at u = 0.25: rotate so the iris faces +z
       ball.rotation.y = 0;
       const upper = new THREE.Mesh(upperGeo, skinMat);
       const lower = new THREE.Mesh(lowerGeo, skinMat);
       holder.add(ball, upper, lower);
-      if (eyeDef.catch !== 0) {
+      if (eyeDef.catch !== 0 && this.eyeDetail) {
         const spark = new THREE.Mesh(catchGeo, catchMat);
         spark.position.set(-R * 0.3, R * 0.3, R * 1.022 * Math.sqrt(1 - 0.18));
         spark.castShadow = false; spark.raycast = () => {};
         holder.add(spark);
       }
       for (const m of [ball, upper, lower]) { m.castShadow = false; m.receiveShadow = true; m.raycast = () => {}; }
-      cornea.castShadow = false; cornea.raycast = () => {};
+      if (cornea) { cornea.castShadow = false; cornea.raycast = () => {}; }
       headBone.add(holder);
       this.eyes.push({ holder, ball, upper, lower, side: c[0] >= 0 ? 1 : -1, open: -(eyeDef.lid ?? 0.35), lowerOpen: eyeDef.lowerLid ?? 0.04 });
     }
@@ -223,8 +236,35 @@ export class Character {
 }
 
 // quality: pass the shop's quality id ("high" | "medium" | "low") so low gets the cheapest shaders (lod "lo" alone cannot tell medium from low).
-export async function loadCharacter(id, { lod = "hi", base = "assets/characters/", quality = null, skinMatte = null } = {}) {
+export async function loadCharacter(id, { lod = "hi", base = "assets/characters/", quality = null, skinMatte = null, merge = true, eyeDetail = true } = {}) {
   const { manifest, buffer } = await loadCharacterFiles(`${base}${id}.${lod}`);
   const c = new Character(id);
-  return c.build(manifest, buffer, { quality, lod, skinMatte });
+  return c.build(manifest, buffer, { quality, lod, skinMatte, merge, eyeDetail });
+}
+
+// Concatenates skinned part geometries that share a material (same attribute layout: position, normal, color, skinIndex, skinWeight).
+function mergeGeometries(geometries) {
+  const names = ["position", "normal", "color", "skinIndex", "skinWeight"];
+  let vertices = 0, indices = 0;
+  for (const g of geometries) { vertices += g.attributes.position.count; indices += g.index.count; }
+  const out = new THREE.BufferGeometry();
+  for (const name of names) {
+    const first = geometries[0].attributes[name];
+    const array = new first.array.constructor(vertices * first.itemSize);
+    let offset = 0;
+    for (const g of geometries) { array.set(g.attributes[name].array, offset); offset += g.attributes[name].array.length; }
+    out.setAttribute(name, new THREE.BufferAttribute(array, first.itemSize));
+  }
+  const index = vertices > 65535 ? new Uint32Array(indices) : new Uint16Array(indices);
+  let at = 0, base = 0;
+  for (const g of geometries) {
+    const src = g.index.array;
+    for (let i = 0; i < src.length; i++) index[at + i] = src[i] + base;
+    at += src.length; base += g.attributes.position.count;
+    g.dispose();
+  }
+  out.setIndex(new THREE.BufferAttribute(index, 1));
+  out.computeBoundingSphere();
+  out.computeBoundingBox();
+  return out;
 }

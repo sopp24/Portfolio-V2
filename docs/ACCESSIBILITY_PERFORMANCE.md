@@ -2,55 +2,114 @@
 
 ## 1. Accessibility
 
-Implemented by design (UI files are `index.html`, `styles/app.css`, `src/ui/*`; items marked † depend on the final UI code and are listed in the README status block when verified):
+### 1.1 Three ways in
+
+| Version | Needs | How a visitor reaches it |
+| --- | --- | --- |
+| **3D shop** (`index.html`) | JavaScript (ES modules + import maps) and WebGL2 | Default. |
+| **2D collection** (`index.html?mode=2d`, `src/ui/directory2d.js`) | JavaScript | Intro link, menu "COLLECTION 2D", the "Aller au contenu / Skip to content" skip link, the performance-floor notice, and automatically when WebGL2 is missing, when the WebGL context is lost, or when the 3D fails to start. |
+| **Text version** (`texte.html` FR, `text.html` EN) | Nothing: no JavaScript, no WebGL | The first Tab stop of `index.html` ("Version texte / Text version" skip link, visible on focus), the intro link next to the 2D one, the menu ("VERSION TEXTE"), the 2D collection header and footer, the 2D notice shown without WebGL / after a context loss / after a 3D failure, the performance-floor notice, the `<noscript>` block, the boot fallback (below) and the crawlable summary block. Links follow the interface language (`a[data-text-version]`, updated by `applyTranslations()`). |
+
+### 1.2 The text version
+
+- **Generated, never hand-edited.** `scripts/sync-static.mjs` writes `texte.html` and `text.html` from `src/data` (with the shared labels of `src/core/i18n.js` through its pure `translate()`; wording used only by these pages lives in the script's `TEXT` table). `npm run sync` regenerates them; `npm run check` fails when they are out of date; `tests/text.test.mjs` checks content, structure and links. Edit the data, then run `npm run sync`.
+- **Content.** Profile and availability (with the pending degree title / institution and the exact availability date flagged), skills, background (flagged "to be confirmed", as in the About sheet); every project grouped by its main bin with all the fields the data holds (year or "to be confirmed", all categories, context, challenge, role, work, skills, tools / collaborators / outcome / links when present, the "details pending" note); the 8 SOPP Agents applications with links to the app and its repository; music (practices, releases with their confirmation state, the historical figures flagged as being verified); résumé and contact (only confirmed links; the CV and e-mail lines say they are pending while the data has none). Nothing is completed or invented.
+- **Structure.** `lang` on `<html>` and on the other-language link, one `h1`, logical `h2`→`h4`, landmarks (`header`, `nav` with an in-page table of contents, `main`, `footer`), lists and definition lists, a visible skip link, "back to contents" links, descriptive link texts ("Open ActuSUP", "ActuSUP GitHub repository"), and a visible ↗ plus a spoken "(another site)" on links to other sites. Nothing opens a new window. `canonical` + `hreflang` pair, listed in `sitemap.xml`, published by `.github/workflows/pages.yml`.
+- **Styling** (`styles/text.css`, self-contained): v2 palette and fonts with system fallbacks (readable when the fonts fail), every text pair ≥ 4.5:1 (most ≥ 7:1; measured on rendered pixels, light and dark), a two-colour focus ring, ≤ 44 rem measure, no horizontal scroll at 320 px, single column that reflows at 200–400 % zoom, `prefers-color-scheme: dark`, smooth scrolling only without `prefers-reduced-motion`, `forced-colors` borders, and a print stylesheet (no navigation, URLs printed after external links, no shadows).
+
+### 1.3 When the app cannot start
+
+- **JavaScript off:** the `<noscript>` block at the top of `<body>` links to both text pages, the static summary is shown, and the "Version texte" skip link stays usable.
+- **Module script cannot run** (no ES modules or import maps, a module that fails to load or parse): `src/main.js` sets `<html data-boot>` as soon as it runs; a small classic inline script (no inline event-handler attributes) checks it after `load` and otherwise adds `boot-failed`, which reveals `#boot-fallback` (a heading and links to both text pages) and the static summary instead of an endless loading screen. If a Content-Security-Policy is added later, this inline script needs its hash (or a nonce) in `script-src`.
+- **`boot()` throws:** `main.js` adds `boot-failed` and puts the summary links back in the Tab order.
+
+### 1.4 Performance-floor notice (contract with `src/scene/world.js`)
+
+The world emits `perf-floor` (`{ tier, ratio, frameMs }`) at most once per session when even the lowest tier at its minimum resolution stays under ~30 fps. `src/app.js` listens and `src/ui/perf-notice.js` shows a polite notice: `role="status"` region that exists empty in the DOM (so it is announced when it fills), no focus move, reachable right after the MENU button in the Tab order, buttons "COLLECTION 2D", "VERSION TEXTE", "RESTER EN 3D" (Esc also dismisses it; focus then returns to the MENU button). It never switches mode by itself, shows once per session, and is not shown when the 2D collection is already open. With `?debug=1`, `window.__store.perfFloor()` simulates the event (used by `npm run a11y`).
+
+### 1.5 In the app
 
 | Topic | What exists |
 | --- | --- |
-| **2D alternative** | `src/ui/directory2d.js`: the full collection (6 categories, 10 projects, 8 applications, about, contact, CV) as normal HTML with filters. Offered from the intro, from the header, and automatically when WebGL fails or the context is lost. It is not a bare list: it keeps categories, sleeves and detail sheets. |
-| **Keyboard** | `src/controls/look.js`: arrow keys look around, `+` / `-` zoom (ignored while typing in inputs and with Ctrl/Alt/Meta). Esc toggles the header on desktop†. Held record: flip / open / put back are real buttons in the record dock†. |
-| **Reduced motion** | `prefers-reduced-motion` is read by `quality.js` and `world.js`: camera sway and exterior drift off, intro/outro and record flights shortened to ~0.35–0.6 s. CSS transitions† should honour it too. |
+| **2D alternative** | `src/ui/directory2d.js`: the full collection (6 categories, 10 projects, 8 applications, about, contact, CV) as normal HTML with filters. It is not a bare list: it keeps categories, sleeves and detail sheets. Its status note is a live region only when the collection opens (not on every filter or language re-render). |
+| **Keyboard** | `src/controls/look.js`: arrow keys look around, `+` / `-` zoom (ignored while typing in inputs and with Ctrl/Alt/Meta). Esc opens the menu in the store. Menu and chat keep the focus inside while open, Esc closes them and focus returns to what opened them; the 2D project / About / CV / Contact sheets are native modal dialogs (Esc, focus restored to the sleeve or button). The liner sheet is a non-modal panel: closing it returns focus to the dock button. Held record: flip / open / details / put back are real buttons in the record dock. |
+| **Focus** | `:focus-visible` ring (ink + sun) everywhere; the 2D scroll container has `scroll-padding` so a focused element never sits under its sticky bar (WCAG 2.4.11); while the 2D collection covers the store, every other layer is `inert` (no hidden focus stop under it); the intro only takes the focus for its main button if the visitor has not already focused something (e.g. the skip link during loading). |
+| **Reduced motion** | `prefers-reduced-motion` is read by `quality.js` and `world.js`: camera sway and exterior drift off, intro/outro and record flights shortened to ~0.35–0.6 s; CSS animations and transitions are cut to ~0 and the intro ticker stops. |
 | **No forced sound** | Nothing plays before an explicit choice ("enter with / without sound"); the audio engine is silent until `start()`; SFX, ambience and music have separate switches; the music can be disabled completely (`music.disable()` destroys the player). |
 | **Touch** | Drag, pinch, tap; gyro is opt-in with permission and a real-sensor check; the 3D can be left for the 2D version at any time. |
-| **Controls always discoverable** | Recenter, language switch, "show interactive objects" (hints markers) and close/return controls live in the header/dock†; hints are off by default to preserve realism. |
-| **Contrast / text** | In-scene text is generated at readable sizes (liner notes auto-fit between ~15–27 px in a 1024 px texture) and the full details are also provided as HTML panels†, which is where WCAG contrast applies. Provisional/unconfirmed information is labelled. |
-| **Skip links / landmarks / alt** | †`index.html` provides a skip link to the 2D collection, landmarks, an accessible name on the canvas, and text alternatives for sleeves in the directory. |
-| **Language** | `lang` attribute follows the selected language†; FR/EN complete (brief §14). |
+| **Controls always discoverable** | Recenter, language switch, "show interactive objects" (hints markers) and close/return controls live in the menu / dock; hints are off by default to preserve realism. |
+| **Contrast / text** | In-scene text is generated at readable sizes (liner notes auto-fit between ~15–27 px in a 1024 px texture) and the full details are also provided as HTML panels, where WCAG contrast applies. Text over the 3D scene (intro links, performance notice) was measured on rendered pixels (≥ 5.2:1). Provisional / unconfirmed information is labelled. |
+| **Links to other sites** | In the app they open a new tab: the ↗ icon is the visual cue and a visually hidden "(nouvel onglet / new tab)" (plus the application name on the 2D cards) is spoken. |
+| **Skip links / landmarks / alt** | `index.html` starts with a `nav` of two skip links ("Version texte", then "Aller au contenu" → the 2D collection), landmarks, an accessible name on the canvas, and text alternatives for sleeves in the directory. |
+| **Language** | `lang` follows the selected language; FR/EN complete (brief §14). |
 
-Not done / not verified: screen-reader behaviour of the 3D scene itself (a canvas is opaque to assistive tech — the 2D collection is the accessible path); no automated axe/Lighthouse run exists; focus order of overlays was not audited with a screen reader.
+### 1.6 Automated audit: `npm run a11y`
+
+`scripts/a11y.mjs` drives Chromium with Playwright and runs `axe-core` (pinned devDependency) with the WCAG 2.0 / 2.1 / 2.2 A + AA and best-practice rules. It serves nothing: start `npm run dev` first. Playwright is not a dependency of the project (install it globally if needed: `npm i -g playwright && npx playwright install chromium`). It is **not** part of `npm test` nor of CI (no browser there).
+
+```bash
+npm run dev                               # terminal 1
+npm run a11y                              # terminal 2: everything (about 2–3 min on a software renderer)
+npm run a11y -- --skip-3d                 # only what needs no WebGL (about 10 s)
+npm run a11y -- --only=text-fr,2d-en --verbose --json=a11y.json
+```
+
+Scenarios: `text-fr`, `text-en`, `2d-fr` (desktop), `2d-en` (390 px phone), `2d-sheet-fr` (project sheet dialog), `2d-about-en` (About dialog), `nowebgl-fr` (WebGL removed: automatic 2D + notice), then one 3D page at `?quality=low&debug=1` with reduced motion: `intro-fr`, `intro-en`, `menu-fr` (menu open), `chat-fr` (shopkeeper chat), `sheet-3d-fr` (record in hand + liner sheet), `perf-notice-fr` (simulated event). It prints violations by impact (with the failing selectors) and the rules axe could not decide ("needs review"), and exits 1 on any serious or critical violation or a page that fails to load. A 3D step that cannot be reached in time is reported as "not reached" (fails only with `--strict`; raise `--timeout-3d=<s>` on slow machines).
+
+Results in this environment (headless Chromium, SwiftShader):
+
+| | critical | serious | moderate | minor |
+| --- | --- | --- | --- | --- |
+| Before this pass (11 scenarios audited, text pages absent) | 0 | 0 | 0 | 1 (`aria-allowed-role`: the menu was a `<header role="dialog">`) |
+| After (13 scenarios) | 0 | 0 | 0 | 0 |
+
+Also fixed from the "needs review" list: `aria-label` on the chat suggestions `div` without a role (now `role="group"`). What stays "needs review" is `color-contrast` where text sits on gradients, translucent glass or the canvas: axe cannot compute those. The relevant nodes (text pages in light and dark, 2D links and notes, intro links, performance notice) were measured instead on rendered pixels with the text hidden: all ≥ 4.5:1, most ≥ 7:1.
+
+### 1.7 Keyboard and screen-reader pass
+
+Done with Playwright keyboard driving and by reading the markup, **not** with a real screen reader (none is available in this environment): tab order and visible focus on the text pages and in the 2D collection; first Tab stop = text-version skip link; menu and chat trap the focus, Esc closes them and restores it; native dialogs in 2D trap, close on Esc and restore focus; nothing focusable under the 2D overlay; the performance notice does not steal focus; live regions (`#toast`, chat log, 2D note, performance notice, loading) are polite and fire only on real changes.
+
+Still to verify by a person: NVDA + Firefox/Chrome, JAWS, VoiceOver on macOS and iOS, TalkBack (reading order of the text pages, announcement of the performance notice and of the 2D note, dialogs), Windows High Contrast, real browser zoom at 200–400 % on the app (the text pages were checked at 320 px and at the 640 px equivalent of 200 %), and the screen-reader behaviour of the 3D scene itself (a canvas is opaque to assistive tech: the 2D collection and the text version are the accessible paths).
 
 ## 2. Performance
+
+The 60 fps budget, the per-tier counts (before/after phase 2), the governor and how to measure on real hardware are in
+**[`docs/PERFORMANCE.md`](PERFORMANCE.md)**. Summary:
 
 ### Tiers (`src/scene/quality.js`)
 
 | | `high` | `medium` | `low` |
 | --- | --- | --- | --- |
-| Selected when | desktop (fine-pointer) where neither `hardwareConcurrency` ≤ 4 nor `deviceMemory` ≤ 4 GB is reported | desktop with ≤ 4 cores / ≤ 4 GB; coarse-pointer devices with ≥ 6 GB and ≥ 8 cores | other coarse-pointer / small-screen devices |
+| Selected when | discrete GPU (also Apple Pro/Max/Ultra) on a desktop/laptop with a fine pointer | integrated / entry-level GPU: Intel (not Arc), AMD APU, Apple M-series base chip or unnamed "Apple GPU", NVIDIA MX; or ≤ 4 cores / ≤ 4 GB | software rendering; phones and small screens (medium on high-end non-integrated) |
+| Lights per lit pixel | 23 | 9 | 6 |
 | Procedural texture size | 1024 | 1024 | 512 |
 | Sleeve cover size | 1024 | 768 | 512 |
-| Sun shadow map | 2048² | 1024² | 1024² |
-| Pixel-ratio cap | 2 | 1.5 | 1.25 |
-| MSAA (composer target) | 4× | off | off |
-| GTAO ambient occlusion | yes | no | no |
-| Bloom | yes | yes | no |
+| Sun shadow map (updated every Nth frame) | 2048² (2) | 1024² (2) | 1024² (3) |
+| Pixel-ratio cap (dynamic resolution floor 0.6) | 2 | 1.5 | 1.25 |
+| Anti-aliasing | 4× MSAA | FXAA-lite in the grade pass | FXAA-lite in the grade pass |
+| GTAO ambient occlusion, planar floor reflection | yes | no | no |
+| Bloom | full resolution | half resolution | no |
 | Depth of field while holding a record | yes | no | no |
-| Grade (vignette/grain/split-tone) | yes | yes | yes |
-| Light shafts | yes | yes | yes |
-| Dust motes | 420 | 220 | 90 |
-| Track spots (+ shadow-casting spots) | 5 (1) | 4 (0) | 3 (0) |
+| Shopkeeper mesh | hi | lo | lo |
+| Light shafts, dust motes | yes, 420 | yes, 220 | yes, 60 |
 | Anisotropy | 8 | 4 | 2 |
 
-Override: `?quality=high|medium|low`. The adaptive governor (`world.js`) lowers pixel ratio, then steps the tier down when frame time stays above ~26 ms over two ~1.2 s samples (and never steps up). A step-down is stored in localStorage (`store.quality`), so a device that was once slow stays on the lower tier until that key is cleared.
+Override: `?quality=high|medium|low`, or the menu ("Qualité 3D", stored in localStorage). The adaptive governor (`src/scene/governor.js`)
+aims at 60 fps: dynamic resolution first, then the tier (never up); on the lowest tier at the floor it emits `perf-floor` once and the app
+offers the 2D and text versions (section 1.4). Automatic step-downs are not stored.
 
-Structural budget: static props merged per material, filler records instanced, shared atlases for decor/posters/stickers, lazy liner-note textures (generated on idle, per language), render loop paused when the tab is hidden, picking throttled to pointer movement / 8 Hz.
+Structural budget: static props merged per material, filler records instanced, light shafts in one mesh, record interiors drawn only while
+held, character parts merged per material, shared atlases for decor/posters/stickers, lazy liner-note textures (generated on idle, per
+language), render loop paused when the tab is hidden, picking throttled to pointer movement / 8 Hz.
 
 ### Targets (goals, not results)
 
 | Device class | Target |
 | --- | --- |
-| Recent desktop with a discrete or recent integrated GPU, `high` | 60 fps at 1080p |
-| 2–3-year-old laptop, `medium` | ≥ 45 fps |
+| Average laptop (integrated GPU), `medium` | **60 fps** at native resolution, the governor lowering the resolution if needed |
+| Recent desktop or laptop with a discrete GPU, `high` | 60 fps at 1080p |
 | Mid-range phone, `low` | ≥ 30 fps, first interactive frame < 8 s on 4G |
-| Payload | `vendor/` ≈ 1.07 MB, fonts ≈ 0.23 MB, source ≈ 0.5 MB, **no image/model downloads** |
+| Payload | `vendor/` ≈ 1.1 MB, fonts ≈ 0.23 MB, source ≈ 0.85 MB, characters ≈ 0.65 MB each (lo), **no image downloads** |
 
 ### Honest measurement status
 
@@ -62,7 +121,8 @@ Structural budget: static props merged per material, filler records instanced, s
 1. Devices: a recent desktop (Chrome + Firefox + Safari), one older laptop with integrated graphics, one mid-range Android phone, one iPhone (iOS Safari: gyro permission and audio unlock).
 2. For each: load the deployed URL cold (DevTools Network "Fast 3G" once, then normal), note time to the "open" button and to the first interactive frame.
 3. Force each tier with `?quality=high`, `?quality=medium`, `?quality=low`; look around for 60 s, open and flip 3 records, open the shopkeeper chat. Record fps from DevTools Performance (or the browser's FPS meter) and watch for hitching when a record is opened (detail textures) and when the language is switched.
-4. Read renderer statistics: the test harness `tests/visual/harness.html` exposes `window.__world`, so `__world.stats()` returns `{ calls, triangles, textures, geometries, ratio, tier }` (note `calls` counts the composer's passes in the last pass only; use the Spector.js extension for a full capture). The main application exposes the same object only if a debug flag was implemented in `src/app.js` — at the time of writing, check `grep -n debug src/app.js`; if absent, use the harness page for statistics.
+4. Or run the probe on the device: `npm run dev`, then `HEADED=1 npm run perf` (frame rate per tier and view, see `docs/PERFORMANCE.md`).
+   Read renderer statistics: the test harness `tests/visual/harness.html` exposes `window.__world`, so `__world.stats()` returns `{ calls, triangles, textures, geometries, ratio, tier }` (note `calls` counts the composer's passes in the last pass only; use the Spector.js extension for a full capture). The main application exposes the same object only if a debug flag was implemented in `src/app.js` — at the time of writing, check `grep -n debug src/app.js`; if absent, use the harness page for statistics.
 5. Check the governor: throttle the CPU (DevTools 6× slowdown) and confirm the tier steps down and the visual remains acceptable.
 6. Reduced motion: enable the OS setting and confirm no camera drift and short transitions.
 7. Context loss: in Chrome run `__world._debug.renderer.getContext().getExtension('WEBGL_lose_context').loseContext()` in the harness and confirm the `context-lost` event (the app must show the 2D collection).

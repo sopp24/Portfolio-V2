@@ -65,6 +65,10 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .boot-failed body { overflow: auto; }
 .boot-failed #experience, .boot-failed #skip-link { display: none !important; }
 .boot-failed #seo-content { position: static !important; width: auto; height: auto; margin: 0 auto; padding: 2rem 1.25rem; max-width: 44rem; overflow: visible; clip: auto; white-space: normal; color: var(--ink); }
+.boot-failed #boot-fallback[hidden] { display: block !important; }
+.boot-fallback { max-width: 44rem; margin: 1.5rem auto 0; padding: 1rem 1.25rem; border: 1.5px dashed var(--ink); border-radius: 14px; background: #ffe59e; color: var(--ink); font-size: 1.05rem; }
+.boot-fallback p { margin: .3rem 0; }
+.boot-fallback h1 { margin: 0 0 .5rem; font: 900 clamp(1.3rem, 4vw, 1.8rem)/1.15 var(--f-display); }
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .skip-link { position: fixed; left: 10px; top: -80px; z-index: 100; background: var(--sun); color: var(--ink); border: var(--hair); padding: .65rem 1.1rem; border-radius: 999px; font-weight: 700; text-decoration: none; box-shadow: 3px 3px 0 var(--ink); transition: top .25s var(--spring); }
 .skip-link:focus { top: 10px; }
@@ -119,6 +123,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 
 .link-btn { background: none; border: 0; color: var(--ink-mute); font: 500 .86rem/1.4 var(--f-ui); padding: .65rem 0; min-height: 44px; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1.5px; text-align: left; transition: color .16s; }
 .link-btn:hover { color: var(--ink); }
+a.link-btn { display: inline-flex; align-items: center; }
 
 .icon-btn { --sh: 2px 2px 0 var(--ink); width: 44px; height: 44px; flex: none; display: inline-grid; place-items: center; padding: 0; border-radius: 50%; border: var(--hair); background: var(--paper-3); color: var(--ink); font-size: 1.05rem; box-shadow: var(--sh), var(--ring); transition: transform .24s var(--spring), box-shadow .24s var(--spring), background-color .16s; }
 .icon-btn:hover { --sh: 3px 3px 0 var(--ink); transform: translate(-1px, -1px); background: var(--sun); }
@@ -249,7 +254,7 @@ input[type="range"]:focus-visible::-moz-range-thumb { outline: 2px solid var(--i
 .intro-actions { display: flex; flex-wrap: wrap; gap: 1rem 1.1rem; margin-top: .4rem; }
 .intro-note { margin: 0; font: 500 .84rem/1.4 var(--f-ui); color: rgba(255, 246, 227, .76); }
 .intro-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.8rem; }
-.intro .link-btn { color: rgba(255, 246, 227, .82); }
+.intro .link-btn { color: rgba(255, 246, 227, .82); text-shadow: 0 1px 3px rgba(18, 22, 43, .85); } /* over the brighter shop window on wide screens */
 .intro .link-btn:hover { color: var(--sun); }
 .intro-foot { margin: 0 -1.8rem; }
 .ticker { display: flex; overflow: hidden; padding: .7rem 0; border-top: 1.5px solid rgba(255, 246, 227, .3); border-bottom: 1.5px solid rgba(255, 246, 227, .3); -webkit-mask: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); mask: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); }
@@ -408,8 +413,17 @@ input[type="range"]:focus-visible::-moz-range-thumb { outline: 2px solid var(--i
 .toast.is-visible { opacity: 1; visibility: visible; transform: translate(-50%, 0) scale(1); }
 .record-dock:not([hidden]) ~ .toast { bottom: calc(10.8rem + var(--safe-bottom)); }
 
+/* ------------------------------------------------------------------ performance-floor notice (polite, non-blocking, never switches by itself)
+   The role="status" box stays in the DOM (empty = no box) so screen readers announce it when it fills. Below the menu (24), above the intro (20). */
+.perf-notice { position: absolute; z-index: 12; top: calc(4.4rem + var(--safe-top)); left: 0; right: 0; margin: 0 auto; width: min(540px, calc(100vw - 1.6rem)); display: grid; gap: .5rem; padding: .95rem 1.1rem 1.05rem 1.2rem; border: var(--hair); border-left: 8px solid var(--sun); border-radius: 20px; background: var(--glass-strong); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3); color: var(--ink); box-shadow: var(--shadow-card); animation: dropIn .45s var(--spring); }
+.perf-notice:empty { padding: 0; border: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; animation: none; }
+.perf-notice-title { margin: 0; font: 800 .98rem/1.25 var(--f-display); letter-spacing: -.005em; }
+.perf-notice-text { margin: 0; font: 500 .9rem/1.5 var(--f-ui); }
+.perf-notice-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .25rem; }
+
 /* ------------------------------------------------------------------ 2D collection (alternative + SEO surface) */
-.mode-2d { position: absolute; inset: 0; z-index: 28; overflow: auto; scroll-behavior: smooth; overscroll-behavior: contain;
+/* scroll-padding: keyboard focus scrolled into view never lands under the sticky .d2-top bar (WCAG 2.4.11) */
+.mode-2d { position: absolute; inset: 0; z-index: 28; overflow: auto; scroll-behavior: smooth; overscroll-behavior: contain; scroll-padding: calc(6.5rem + var(--safe-top)) 0 1.5rem;
   background: radial-gradient(55% 38% at 12% -4%, rgba(158, 216, 255, .75), transparent 70%), radial-gradient(45% 36% at 100% 6%, rgba(255, 200, 61, .5), transparent 70%), radial-gradient(40% 30% at 92% 70%, rgba(107, 77, 255, .12), transparent 70%), var(--paper); }
 .mode-2d::before { content: ""; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(rgba(18, 22, 43, .09) 1px, transparent 1.6px) 0 0 / 26px 26px; }
 .d2 { position: relative; max-width: 1240px; margin: 0 auto; padding: 0 1.3rem 4rem; }
@@ -462,6 +476,9 @@ input[type="range"]:focus-visible::-moz-range-thumb { outline: 2px solid var(--i
 .d2-card ul { margin: 0; padding-left: 1.1rem; display: grid; gap: .3rem; }
 .d2-card .row { display: flex; flex-wrap: wrap; gap: .5rem; }
 .d2-foot { margin-top: 3.2rem; padding-top: 1.1rem; border-top: 1.5px solid var(--ink); display: flex; flex-wrap: wrap; justify-content: space-between; gap: .6rem; font: 500 .7rem/1.4 var(--f-mono); color: var(--ink-mute); letter-spacing: .12em; }
+
+.d2-foot-text { flex: 1 1 100%; margin: 0; font: 500 .92rem/1.5 var(--f-ui); letter-spacing: 0; color: var(--ink); }
+.d2-note a { font-weight: 700; }
 
 #dir-title:focus, #dir-title:focus-visible { outline: none; box-shadow: none; }
 .noscript { padding: 2rem; max-width: 40rem; margin: 0 auto; color: var(--ink); }
@@ -587,7 +604,7 @@ input[type="range"]:focus-visible::-moz-range-thumb { outline: 2px solid var(--i
 }
 @media (prefers-reduced-transparency: reduce) {
   :root { --glass: #fff6e3; --glass-strong: #fff6e3; }
-  .menu-button, .record-dock, .liner-panel, .assistant, .radio-card, .menu, .d2-top, .loading-card { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .menu-button, .record-dock, .liner-panel, .assistant, .radio-card, .menu, .d2-top, .loading-card, .perf-notice { backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 @media (forced-colors: active) {
   .btn, .icon-btn, .chip, .hud-chip, .menu-button { border-color: ButtonText; }
