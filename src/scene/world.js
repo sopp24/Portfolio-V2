@@ -159,6 +159,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   await nextFrame();
 
   const turntable = buildTurntable(ctx, [2.78, 1.02 + .006, -3.64]);
+  buildTurntable(ctx, [3.33, 1.02 + .006, -3.5], { decorative: true, rotationY: -.12 });   // second deck (the owner's photos show several)
   buildCounterClutter(ctx);
   buildSpeakers(ctx);
   const cat = buildLuckyCat(ctx);

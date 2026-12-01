@@ -30,10 +30,12 @@ const lacquer = (ctx, hex, rough = .35) => { const mat = new THREE.MeshPhysicalM
 // ---------------------------------------------------------------------------------------------
 // Turntable on the counter (modern deck: ink body, cream plate, spinning record, tonearm resting on the groove)
 // ---------------------------------------------------------------------------------------------
-export function buildTurntable(ctx, position) {
+// decorative: a second deck (the photos' counters carry several): no pick, no animation, merged per material (a few draws)
+export function buildTurntable(ctx, position, { decorative = false, rotationY = 0 } = {}) {
   const m = ctx.materials;
   const group = new THREE.Group();
   group.position.set(...position);
+  group.rotation.y = rotationY;
   const ink = pickMat(m, "lacquerInk", "plasticBlack");
   mesh(woodBox(.46, .06, .37, { bevel: .02, tile: .5 }), ink, { position: [0, .03, 0], parent: group });
   mesh(woodBox(.44, .012, .35, { bevel: .005, tile: .5 }), pickMat(m, "lacquerPaper", "plasticBeige"), { position: [0, .066, 0], parent: group });
@@ -84,6 +86,13 @@ export function buildTurntable(ctx, position) {
   vu.forEach((bar) => { bar.geometry = bar.geometry.clone(); bar.geometry.translate(0, .01, 0); bar.position.y = .073; });
   ctx.pulse = ctx.pulse || [];
   let amp = 0;
+  if (decorative) {
+    platter.rotation.y = 1.3; arm.rotation.y = -.3;
+    for (const sub of [platter, arm]) { sub.updateMatrix(); bakeStatic(sub); }
+    bakeStatic(group, [platter, arm]);
+    ctx.scene.add(group);
+    return group;
+  }
   group.userData.pick = { kind: "turntable", id: "main" };
   group.userData.update = (dt, elapsed, state) => {
     if (state.playing) platter.rotation.y -= dt * 3.49;

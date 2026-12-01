@@ -251,8 +251,8 @@ function lowerCrates(ctx, atlas, { x0, x1, z0, z1, y, alongX = true, seed = 1 })
 }
 
 // one record column: filler sleeves behind an optional project record, packed toward the back (records face +z)
-function fillColumn(ctx, { x, floorY, frontZ, count, skip = 0, jitter = .005 }) {
-  ctx.filler.addRow(ctx.scene, { origin: [x, floorY, frontZ], width: SLEEVE.size, count, lean: LEAN, skip, pitch: CRATE.pitch, jitter });
+function fillColumn(ctx, { x, floorY, frontZ, count, skip = 0, jitter = .005, backFirst = 0 }) {
+  ctx.filler.addRow(ctx.scene, { origin: [x, floorY, frontZ], width: SLEEVE.size, count, lean: LEAN, skip, pitch: CRATE.pitch, jitter, backFirst });
 }
 
 // a divider card standing in a stack at `slot` (records lean back by LEAN): its top shows `above` metres over the sleeves' top edge
@@ -358,7 +358,8 @@ function buildIsland(ctx, plan, atlas) {
       for (let ci = 0; ci < c.cols; ci++) {
         const colX = bx - width / 2 + CRATE.wall + (ci + .5) * CRATE.col;
         const project = c.items[ci - start];
-        fillColumn(ctx, { x: colX, floorY, frontZ: frontSlotZ, count: project ? 34 : 38, skip: project ? 2 : 0, jitter: .004 });
+        // a column without a project shows the back of its first sleeve: plain paper, so it never reads as a project cover
+        fillColumn(ctx, { x: colX, floorY, frontZ: frontSlotZ, count: project ? 34 : 38, skip: project ? 2 : 0, jitter: .004, backFirst: project ? 0 : 1 });
         if (!project) continue;
         const rec = createRecord({ project, index: recordIndex++, quality: ctx.quality, materials: m, edgeMaterial: ctx.edgeMaterial, paperNormal: ctx.paperNormal });
         const g = rec.group;
