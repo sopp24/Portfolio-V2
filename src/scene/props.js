@@ -3,11 +3,11 @@
 // (lounge chair, memphis rug, globe lamp), clean glossy plants, small clutter.
 // Every pick root (turntable, cat, cv, contact, app cases, about plaque, music records) keeps its id and coordinates.
 import * as THREE from "three";
-import { ROOM, COUNTER, UNIT_TOP } from "./layout.js";
+import { ROOM, COUNTER, UNIT_TOP, BACK_WINDOW } from "./layout.js";
 import { rng, createCanvas, textureFrom, woodBox, roundRectPath } from "./util.js";
 import { SLEEVE, createRecord, getGrooveSet, boxMesh } from "./records.js";
 import { atlasPlane, drawAppCase } from "./assets.js";
-import { addSign, addContactShadow, addCardboardBox, localizedTexture } from "./kit.js";
+import { addSign, addContactShadow, localizedTexture } from "./kit.js";
 import { FONT, drawSignBoard } from "./artwork.js";
 import { PAL, NEON, fitPx, pickMat, neonShared, bakeStatic } from "./room.js";
 
@@ -170,7 +170,8 @@ export function buildCounterClutter(ctx) {
   }
 }
 
-// Hi-fi: one tower beside the counter, two shelf speakers on top of the staff-picks wall behind it (their woofers thump with the music)
+// Hi-fi: one tower beside the counter, and a pair of black speakers flanking the blue back window (owner's plans, photo 21): the left one
+// on a wall bracket, the right one standing on the staff-picks unit. Their woofers thump with the music.
 export function buildSpeakers(ctx) {
   const m = ctx.materials, B = ctx.batcher;
   const ink = pickMat(m, "paintedInk", "paintedGreen");
@@ -198,9 +199,12 @@ export function buildSpeakers(ctx) {
   };
   mk(COUNTER.x - COUNTER.width / 2 - .4, .06, COUNTER.z - .35, .22, .34, 1.05, .3, true);
   B.box(.3, .06, .26, m.blackMetal, [COUNTER.x - COUNTER.width / 2 - .4, .03, COUNTER.z - .35], [0, .22, 0], { bevel: .006 });
-  // shelf speakers on top of the staff-picks wall
+  // the window pair: the right one on top of the staff-picks wall, the left one on a black wall bracket at the same height
   mk(1.68, UNIT_TOP, ROOM.zBack + .26, 0, .3, .42, .26, false);
-  mk(3.42, UNIT_TOP, ROOM.zBack + .26, 0, .3, .42, .26, false);
+  const lx = BACK_WINDOW.x0 - .45;
+  mk(lx, UNIT_TOP, ROOM.zBack + .2, 0, .3, .42, .26, false);
+  B.box(.26, .03, .28, m.blackMetal, [lx, UNIT_TOP - .015, ROOM.zBack + .16], [0, 0, 0], { bevel: .004 });
+  for (const dx of [-.1, .1]) B.box(.025, .2, .025, m.blackMetal, [lx + dx, UNIT_TOP - .11, ROOM.zBack + .04], [0, 0, 0], { bevel: 0 });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -745,25 +749,13 @@ export function buildListeningCorner(ctx) {
   buildPlant(ctx, x - 1.15, 0, z + .4, 1.6, 2);
 }
 
-// Small clutter: one stock crate, crate with records, bench, floor lamp, clock
+// Small clutter: floor lamp, plants, the clock over the door
 export function buildClutter(ctx) {
   const m = ctx.materials, B = ctx.batcher;
   const ink = pickMat(m, "paintedInk", "paintedGreen");
-  // (the stock boxes that stood behind the counter are gone: the area around the boss stays clean for the hero zoom)
-  // crate with records on the floor near the gondola
-  const crate = new THREE.Group();
-  crate.position.set(-2.55, 0, -.2);
-  crate.rotation.y = .3;
-  const plastic = pickMat(m, "plasticCyan", "plasticBlack");
-  mesh(woodBox(.36, .02, .33, { bevel: .003 }), plastic, { position: [0, .01, 0], parent: crate });
-  mesh(woodBox(.36, .27, .015, { bevel: .003 }), plastic, { position: [0, .135, .165], parent: crate });
-  mesh(woodBox(.36, .27, .015, { bevel: .003 }), plastic, { position: [0, .135, -.165], parent: crate });
-  for (const s of [-1, 1]) mesh(woodBox(.015, .27, .33, { bevel: .003 }), plastic, { position: [s * .18, .135, 0], parent: crate });
-  ctx.scene.add(crate);
-  // low bench with record crates + floor lamp on the street-side left wall
-  B.box(.5, .06, 1.7, pickMat(m, "lacquerPaper", "paintedCream"), [-3.38, .46, 2.55], [0, 0, 0], { bevel: .012 });
-  for (const dz of [-.75, .75]) for (const dx of [-.18, .18]) B.box(.04, .43, .04, m.blackMetal, [-3.38 + dx, .215, 2.55 + dz], [0, 0, 0], { bevel: .004, grain: "y" });
-  addCardboardBox(ctx, .4, .3, .5, [-3.38, .64, 2.2], .1, Math.PI / 2, "coral");
+  // (the stock boxes that stood behind the counter are gone: the area around the boss stays clean for the hero zoom; the floor crate and the
+  // low bench of v2 made way for the owner's-plans wall runs)
+  // floor lamp + big plant at the street end of the left wall
   const fl = new THREE.Group();
   fl.position.set(-3.25, 0, 3.95);
   mesh(new THREE.CylinderGeometry(.14, .16, .03, 24), m.blackMetal, { position: [0, .015, 0], parent: fl });

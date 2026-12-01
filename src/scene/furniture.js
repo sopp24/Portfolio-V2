@@ -1,266 +1,23 @@
-// Furniture & displays, art direction v2: the central two-tier gondola with COLOUR-CODED category bins (every bin, its front
-// plate and its hanging sign share one accent), wall-hung sleeves on ink rails, painted floor dig bins, shelving, the
-// "SIDE A" checkout counter, the staff-picks wall behind it, the window display.
-// Layout, pick roots and bin/record coordinates are unchanged (src/scene/layout.js is the contract).
+// Furniture & displays: wall posters and the two interactive framed prints, the "SIDE A" checkout counter with the staff-picks wall
+// behind it, the CD rack on the right wall, the window display. The crates, racks, LP ledges and the central island of the owner's plans
+// are built in shopfit.js; every coordinate comes from src/scene/layout.js.
 import * as THREE from "three";
-import { ROOM, GONDOLA, COUNTER, FRONT, SHOPKEEPER_POS, CAMERA, UNIT_TOP } from "./layout.js";
+import { ROOM, COUNTER, FRONT, SHOPKEEPER_POS, CAMERA, UNIT_TOP, CD_RACK } from "./layout.js";
 import { rng, woodBox, createCanvas, textureFrom } from "./util.js";
-import { SLEEVE, createRecord } from "./records.js";
+import { SLEEVE } from "./records.js";
 import { atlasPlane } from "./assets.js";
-import { addSign, addBin, addContactShadow, addCardboardBox, localizedTexture } from "./kit.js";
-import { FONT, drawSignBoard } from "./artwork.js";
+import { addContactShadow, localizedTexture } from "./kit.js";
+import { FONT } from "./artwork.js";
 import { PAL, NEON, fitPx, pickMat, neonShared } from "./room.js";
-
-const TAB_LABELS = {
-  communication: { fr: "COMMUNICATION", en: "COMMUNICATION" },
-  "graphic-design": { fr: "DESIGN & DA", en: "DESIGN & ART DIR." },
-  "audiovisual-music": { fr: "AUDIOVISUEL", en: "AUDIOVISUAL" },
-  "web-development": { fr: "WEB & APPS", en: "WEB & APPS" },
-  data: { fr: "DATA", en: "DATA" },
-  "project-management": { fr: "PROJETS & ÉVÉNEMENTS", en: "PROJECTS & EVENTS" }
-};
-
-const INK_TEXT = "#0b0d1d";   // lettering on the light sign fills (darker than the UI ink: the grade lifts blacks a little)
-
-// One accent per bin: `paint` = lacquer for the bin body, `sign` = hanging-sign background, `signFg` = its lettering (chosen for a measured
-// >= 4.5:1 in the render: ink0 on the light accents, paper on a deepened violet), `text` = lettering on the ink plates.
-function accentSet(ctx) {
-  const m = ctx.materials;
-  let sky = null;
-  const getSky = () => {
-    if (sky) return sky;
-    const base = m.lacquerCyan || m.paintedCyan;
-    sky = base.clone(); sky.color.set(0x8fcff5); sky.name = "lacquerSky";
-    ctx.owned.push(sky);
-    return sky;
-  };
-  return [
-    { id: "coral", paint: pickMat(m, "lacquerCoral", "paintedCoral"), sign: "#ff7a68", signFg: INK_TEXT, text: "#ff7a6c" },
-    { id: "violet", paint: pickMat(m, "lacquerViolet", "paintedViolet"), sign: "#4a33d6", signFg: PAL.paper, text: "#b7a9ff" },
-    { id: "cyan", paint: pickMat(m, "lacquerCyan", "paintedCyan"), sign: PAL.cyan, signFg: INK_TEXT, text: "#5fe4f2" },
-    { id: "mint", paint: pickMat(m, "lacquerMint", "paintedMint"), sign: PAL.mint, signFg: INK_TEXT, text: "#7ff0c4" },
-    { id: "sun", paint: pickMat(m, "lacquerSun", "paintedSun"), sign: PAL.sun, signFg: INK_TEXT, text: "#ffd25e" },
-    { id: "sky", get paint() { return getSky(); }, sign: PAL.sky, signFg: INK_TEXT, text: "#b9e4ff" }
-  ];
-}
-
-// Aisle signs say the short category name (the bin plate says the same): big wide-display lettering that survives the 4-5 m view from
-// the entrance. Two lines only where one would be too small (the long "projects & events").
-const SIGN_LINES = {
-  communication: { fr: ["COMMUNICATION"], en: ["COMMUNICATION"] },
-  "graphic-design": { fr: ["DESIGN & DA"], en: ["DESIGN & ART DIR."] },
-  "audiovisual-music": { fr: ["AUDIOVISUEL"], en: ["AUDIOVISUAL"] },
-  "web-development": { fr: ["WEB & APPS"], en: ["WEB & APPS"] },
-  data: { fr: ["DATA"], en: ["DATA"] },
-  "project-management": { fr: ["PROJETS &", "ÉVÉNEMENTS"], en: ["PROJECTS &", "EVENTS"] }
-};
-function drawAisleSign(lines, { width, height, bg, fg }) {
-  const c = createCanvas(width, height), g = c.getContext("2d");
-  g.fillStyle = bg; g.fillRect(0, 0, width, height);
-  // ink end caps carrying the coral / sun / cyan belt ticks
-  const cap = Math.round(height * (lines.length > 1 ? .13 : .2));
-  g.fillStyle = PAL.ink0; g.fillRect(0, 0, cap, height); g.fillRect(width - cap, 0, cap, height);
-  const tick = cap * .46, ty = height * .2, th = (height - ty * 2) / 3;
-  [PAL.coral, PAL.sun, PAL.cyan].forEach((col, i) => { g.fillStyle = col; for (const x of [(cap - tick) / 2, width - cap + (cap - tick) / 2]) g.fillRect(x, ty + i * th, tick, th - 4); });
-  const area = width - cap * 2 - height * .2;
-  g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = fg;
-  let px = height * (lines.length > 1 ? .33 : .6);
-  for (const line of lines) px = Math.min(px, fitPx(g, line, FONT.display, 900, area, px, 16));
-  const lead = px * 1.12;
-  lines.forEach((line, i) => { g.font = `900 ${px}px ${FONT.display}`; g.fillText(line, width / 2, height / 2 + (i - (lines.length - 1) / 2) * lead + px * .04); });
-  return c;
-}
 
 const neonOf = neonShared;
 
 // ---------------------------------------------------------------------------------------------
-// Central gondola: 2 tiers x 3 bins, each bin = 3 columns of records
-// ---------------------------------------------------------------------------------------------
-const RISER = .045;
-export function buildGondola(ctx, projects, categories) {
-  const B = ctx.batcher, m = ctx.materials;
-  const out = { records: [], bins: [] };
-  const { cx, frontZ, rearZ, frontY, rearY, binGap, binDepth } = GONDOLA;
-  const ink = pickMat(m, "paintedInk", "paintedGreen");
-  const cream = pickMat(m, "lacquerPaper", "paintedCream");
-  const accents = accentSet(ctx);
-  const neonCyan = neonOf(ctx, NEON.cyan, 3.2), neonCoral = neonOf(ctx, NEON.coral, 3);
-  // Scales with the collection: the bins are split over two tiers and each bin widens with its project count.
-  const byCategory = new Map(categories.map((c) => [c.id, projects.filter((p) => p.categories[0] === c.id)]));
-  const half = Math.ceil(categories.length / 2);
-  const tierDefs = [
-    { z: frontZ, y: frontY, cats: categories.slice(0, half), tier: "front" },
-    { z: rearZ, y: rearY, cats: categories.slice(half), tier: "rear" }
-  ];
-  for (const tier of tierDefs) {
-    tier.bins = tier.cats.map((cat) => {
-      const count = (byCategory.get(cat.id) || []).length;
-      if (count > 6) console.warn(`Category "${cat.id}" has ${count} projects; only 6 fit one bin.`);
-      const cols = Math.min(6, Math.max(3, count));
-      return { cat, cols, width: cols * .37 - .01, accent: accents[categories.indexOf(cat) % accents.length] };
-    });
-    tier.span = tier.bins.reduce((sum, b) => sum + b.width, 0) + binGap * Math.max(0, tier.bins.length - 1);
-    let x = cx - tier.span / 2;
-    for (const bin of tier.bins) { bin.x = x + bin.width / 2; x += bin.width + binGap; }
-  }
-  const span = Math.max(...tierDefs.map((t) => t.span));
-
-  // structure: powder-coated ink frames with cream lacquer tops, a coloured under-glow, stock boxes underneath
-  for (const tier of tierDefs) {
-    const depth = binDepth + .14;
-    const span = tier.span;
-    B.box(span + .12, .05, depth, cream, [cx, tier.y - .025, tier.z], [0, 0, 0], { bevel: .01, tile: 1.1 });
-    B.box(span + .12, .11, .03, ink, [cx, tier.y - .105, tier.z + depth / 2 - .015], [0, 0, 0], { bevel: .006 });
-    // the wall's coral / sun / cyan belt, repeated on the fixture's front apron so furniture and architecture read as one system
-    [["lacquerCoral", "paintedCoral", -.079], ["lacquerSun", "paintedSun", -.097], ["lacquerCyan", "paintedCyan", -.115]].forEach(([a, b, dy]) => {
-      B.box(span + .1, .012, .006, pickMat(m, a, b), [cx, tier.y + dy, tier.z + depth / 2 + .002], [0, 0, 0], { bevel: .002, cast: false });
-    });
-    B.box(span + .12, .06, .03, ink, [cx, tier.y - .08, tier.z - depth / 2 + .015], [0, 0, 0], { bevel: .006 });
-    for (const lx of [-span / 2 + .03, -span / 6, span / 6, span / 2 - .03]) {
-      for (const lz of [depth / 2 - .05, -depth / 2 + .05]) B.box(.05, tier.y - .05, .05, m.blackMetal, [cx + lx, (tier.y - .05) / 2, tier.z + lz], [0, 0, 0], { bevel: .006, grain: "y" });
-    }
-    B.box(span, .025, depth - .08, cream, [cx, .22, tier.z], [0, 0, 0], { bevel: .005 });
-    // neon under-glow (front tier cyan, rear tier coral): the "game shelf" light line
-    B.add(new THREE.BoxGeometry(span - .1, .014, .014), tier.tier === "front" ? neonCyan : neonCoral, [cx, tier.y - .162, tier.z + depth / 2 - .03], [0, 0, 0], { cast: false, receive: false });
-    addContactShadow(ctx, { x: cx, z: tier.z, width: span + .5, depth: depth + .5, opacity: .5 });
-  }
-  // three coloured stock crates under the front tier (palette paint, ink tape, wordmark label); the rest of the lower shelf stays clean
-  [["coral", -.3], ["sun", 0], ["cyan", .3]].forEach(([paint, k], i) => {
-    const span = tierDefs[0].span;
-    addCardboardBox(ctx, .34, .24, .3, [cx + k * span / 1.05 + (i - 1) * .02, .234 + .12, frontZ + .02], (i - 1) * .06, 0, paint);
-  });
-
-  const filler = ctx.filler;
-  let recordIndex = 0;
-  for (const tier of tierDefs) {
-    tier.bins.forEach(({ cat, cols: colCount, width: binWidth, x: bx, accent }) => {
-      // the front board is low (.075) and the stacks stand on a riser (.045), so the title band at the foot of the front sleeve clears it
-      addBin(ctx, { x: bx, y: tier.y, z: tier.z, width: binWidth, depth: binDepth, frontHeight: .075, sideHeight: .26, backHeight: .3, material: accent.paint });
-      B.box(binWidth - .04, RISER, binDepth - .045, accent.paint, [bx, tier.y + .02 + RISER / 2, tier.z - .0125], [0, 0, 0], { bevel: .004 });
-      const floorY = tier.y + .02 + RISER;
-      const items = byCategory.get(cat.id) || [];
-      out.bins.push({ category: cat, x: bx, y: tier.y, z: tier.z, tier: tier.tier, projects: items });
-      const cols = Array.from({ length: colCount }, (_, i) => (i - (colCount - 1) / 2) * .37);
-      cols.forEach((cxLocal, ci) => {
-        const colX = bx + cxLocal;
-        const lean = .15;
-        const frontSlotZ = tier.z + binDepth / 2 - .05;
-        const project = items[ci];
-        // filler stacks behind the front slot (or including it when there is no project)
-        const skip = project ? 2 : 0;
-        filler.addRow(ctx.scene, { origin: [colX, floorY, frontSlotZ], width: SLEEVE.size, count: project ? 34 : 38, lean, skip, pitch: .0112, jitter: .006 });
-        if (project) {
-          const rec = createRecord({ project, index: recordIndex++, quality: ctx.quality, materials: m, edgeMaterial: ctx.edgeMaterial, paperNormal: ctx.paperNormal });
-          const g = rec.group;
-          g.position.set(colX, floorY + .018 + (SLEEVE.size / 2) * Math.cos(lean), frontSlotZ);
-          g.rotation.x = -lean;
-          g.userData.home = { parent: ctx.scene, position: g.position.clone(), quaternion: g.quaternion.clone(), scale: g.scale.clone() };
-          g.userData.pick = { kind: "project", id: project.id };
-          ctx.scene.add(g);
-          out.records.push(rec);
-          ctx.pickRoots.push(g);
-        }
-      });
-      // front plate with the category name (localized): near-black ink plate, lettering in the bin's accent. Unlit (self-lit): a lit plate washed to
-      // lavender under the sky fill and the accent lettering fell to ~2:1.
-      const plateTexture = localizedTexture(ctx, (lang) => drawSignBoard((TAB_LABELS[cat.id] || { fr: cat.fr, en: cat.en })[lang] || cat.fr, { width: 1024, height: 128, bg: PAL.ink0, fg: accent.text, border: accent.text, font: FONT.display }));
-      const plateMat = new THREE.MeshBasicMaterial({ map: plateTexture, color: new THREE.Color(.96, .96, .96), name: "binPlate" });
-      ctx.owned.push(plateMat);
-      const plate = new THREE.Mesh(new THREE.PlaneGeometry(.6, .075), plateMat);
-      plate.position.set(bx, tier.y + .0375, tier.z + binDepth / 2 + .001);
-      plate.userData.signage = { category: cat.id, tier: "plate-" + tier.tier };
-      ctx.scene.add(plate);
-      // price / promo stickers, 40 % larger than v1 so the mono figures stay legible from the entrance
-      ctx.sticker(4 + (recordIndex % 4), [bx + binWidth / 2 - .105, tier.y + .045, tier.z + binDepth / 2 + .003], [0, 0, 0], .14);
-      ctx.sticker(12 + (recordIndex % 4), [bx - binWidth / 2 + .105, tier.y + .045, tier.z + binDepth / 2 + .003], [0, 0, 0], .14);
-    });
-  }
-
-  // hanging aisle signs: accent panel on two thin ink rods, one per bin. Unlit (self-lit panel, colours as painted): lit, the lavender sky fill
-  // washed the fills out to pastel and the lettering fell below 4.5:1 (measured 2.3:1 on the violet one; all six are >= 4.8:1 now). The rear
-  // row is taller (it sits 1.1 m further away and 0.6 m higher) so its lettering stays >= 12 px at 1280x720; the front row clears it
-  // (staggered heights) so the rear row is never hidden.
-  tierDefs.forEach((tier) => {
-    tier.bins.forEach(({ cat, x: bx, width: bw, accent }) => {
-      const front = tier.tier === "front";
-      const y = front ? 2.24 : 2.84;
-      const z = tier.z + .02;
-      const sw = Math.min(1.5, bw + .04), sh = front ? .22 : .32;
-      const lines = SIGN_LINES[cat.id] || { fr: [(cat.fr || "").toUpperCase()], en: [(cat.en || cat.fr || "").toUpperCase()] };
-      const px = 2048 / 1.5; // ~1365 canvas px per metre keeps the letter edges crisp
-      const sign = addSign(ctx, {
-        draw: (lang) => drawAisleSign(lines[lang] || lines.fr, { width: Math.round(sw * px), height: Math.round(sh * px), bg: accent.sign, fg: accent.signFg }),
-        width: sw, height: sh, position: [bx, y, z], rotationX: .0, unlit: true, gain: .94
-      });
-      sign.userData.aisleSign = { category: cat.id, tier: tier.tier };
-      // two ink rods (a hair thicker than v1's 8 mm steel ones, which aliased into white scratches)
-      for (const sx of [-sw / 2 + .08, sw / 2 - .08]) {
-        B.add(new THREE.CylinderGeometry(.007, .007, ROOM.height - y - .06, 6), ink, [bx + sx, y + (ROOM.height - y) / 2 - .02, z - .01], [0, 0, 0], { cast: false });
-      }
-      B.box(sw + .04, sh + .02, .035, accent.paint, [bx, y, z - .02], [0, 0, 0], { bevel: .008 });
-      B.box(sw + .08, .014, .045, ink, [bx, y - sh / 2 - .018, z - .02], [0, 0, 0], { bevel: .004 });
-    });
-  });
-  return out;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Floor dig bins along the left wall (decorative crates full of records), one accent each
-// ---------------------------------------------------------------------------------------------
-export function buildDigBins(ctx) {
-  const B = ctx.batcher, m = ctx.materials, filler = ctx.filler;
-  const accents = accentSet(ctx);
-  const x = ROOM.x0 + .42, y = .5;
-  const zs = [-2.35, -1.2, -.05, 1.1];
-  const order = [accents[4], accents[2], accents[0], accents[3]];
-  zs.forEach((z, i) => {
-    // low ink trestle + painted crate
-    for (const dz of [-.46, .46]) for (const dx of [-.16, .16]) B.box(.045, y, .045, m.blackMetal, [x + dx, y / 2, z + dz], [0, 0, 0], { bevel: .005, grain: "y" });
-    B.box(.36, .03, 1.0, m.blackMetal, [x, .14, z], [0, 0, 0], { bevel: .005 });
-    addBin(ctx, { x, y, z, width: 1.1, depth: .5, rotY: Math.PI / 2, frontHeight: .1, sideHeight: .26, backHeight: .3, material: order[i].paint });
-    const floorY = y + .02;
-    for (let col = 0; col < 3; col++) {
-      filler.addRow(ctx.scene, { origin: [x + .24, floorY, z + (col - 1) * .36], rotY: Math.PI / 2, count: 34, lean: .15 + (i % 2) * .03, pitch: .0112 });
-    }
-    // divider tab: paper card, ink lettering (mono-width display)
-    const label = [{ fr: "NOUVEAUTÉS", en: "NEW ARRIVALS" }, { fr: "COUPS DE CŒUR", en: "STAFF PICKS" }, { fr: "ROCK / POP", en: "ROCK / POP" }, { fr: "ÉLECTRO / HOUSE", en: "ELECTRO / HOUSE" }][i];
-    const tabMat = new THREE.MeshStandardMaterial({ map: localizedTexture(ctx, (lang) => drawSignBoard(label[lang] || label.fr, { width: 1024, height: 205, bg: PAL.paper, fg: PAL.ink, border: PAL.ink, font: FONT.display })), roughness: .6 });
-    ctx.owned.push(tabMat);
-    const tab = new THREE.Mesh(new THREE.PlaneGeometry(.5, .1), tabMat);
-    tab.position.set(x + .22, floorY + .38, z);
-    tab.rotation.set(0, Math.PI / 2, 0);
-    ctx.scene.add(tab);
-    addContactShadow(ctx, { x: x + .02, z, width: .9, depth: 1.5, opacity: .45 });
-    ctx.sticker(4 + (i % 4), [x + .275, y + .06, z - .35], [0, Math.PI / 2, 0], .1);
-  });
-  return zs;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Wall-hung sleeves (left wall), poster collage (back wall), reference-style grid
+// Posters (back wall, left wall street end, over the CD rack) and two interactive framed prints over the left LP ledges
 // ---------------------------------------------------------------------------------------------
 export function buildWallDisplays(ctx, assets) {
   const B = ctx.batcher, m = ctx.materials;
   const rand = rng(41);
-  const cells = assets.decor.cells;
-  const cell = .335;
-  const rows = [1.52, 1.52 + cell, 1.52 + cell * 2];
-  // left wall grid (hangs on ink rails over the teal field)
-  const z0 = -2.85, cols = 11;
-  rows.forEach((y, r) => {
-    B.box(.02, .02, cols * cell + .06, m.blackMetal, [ROOM.x0 + .03, y + .17, z0 + cols * cell / 2 - cell / 2], [0, 0, 0], { bevel: .004 });
-    for (let c = 0; c < cols; c++) {
-      const ref = cells[Math.floor(rand() * cells.length)];
-      const z = z0 + c * cell;
-      const geom = atlasPlane(SLEEVE.size, SLEEVE.size, ref, rand() < .08);
-      ctx.batchDecor(geom, [ROOM.x0 + .042, y, z], [0, Math.PI / 2, (rand() - .5) * .012]);
-      B.add(new THREE.BoxGeometry(.006, SLEEVE.size, SLEEVE.size), m.paper, [ROOM.x0 + .036, y, z], [0, 0, 0], { receive: true });
-    }
-    void r;
-  });
-  // stickers on the grid rail
-  for (let i = 0; i < 6; i++) ctx.sticker(i, [ROOM.x0 + .04, 2.35 + rand.range(-.08, .08), z0 + 1 + i * .55], [0, Math.PI / 2, 0], .12);
-
   // posters: every poster of a wall sits one STEP in front of the previous one (plane AND paper backing), so overlapping posters stack
   // in a fixed order instead of z-fighting (coplanar overlaps flickered with the camera sway and differed per tier).
   const poster = assets.poster;
@@ -280,29 +37,29 @@ export function buildWallDisplays(ctx, assets) {
   };
   const pcells = poster.cells;
   const zb = ROOM.zBack + .02;
-  // back wall: a collage left of the neon sign and a row above the staff-picks unit (kept above the speakers so the boss bay stays clean)
+  // back wall: a collage left of the blue window (above the listening corner; a vinyl clock and the neon vinyl ring sit above it) and a row
+  // above the staff-picks unit, right of the shelf speaker (the boss bay below stays clean)
   const layout = [
-    [0, -3.2, 2.1, 1.1], [1, -2.62, 2.18, 1.1], [2, -2.04, 2.08, 1.1], [3, -3.0, 1.38, 1.0], [4, -2.22, 1.45, 1.0], [5, -1.5, 2.12, 1.05], [6, -1.45, 1.4, 1.0],
-    [7, .75, 2.78, 1.15], [1, 1.45, 2.86, 1.05], [2, 2.15, 2.82, 1.0], [0, 2.85, 2.84, 1.1]
+    [0, -3.25, 1.75, 1.0], [4, -2.6, 1.68, .95], [6, -2.05, 1.62, .9],
+    [7, 2.22, 2.78, .9], [1, 2.86, 2.82, .9], [2, 3.42, 2.79, .78]
   ];
   const interactive = [];
   layout.forEach(([ci, x, y, s]) => {
     placePoster(pcells[ci], x, y, zb, 0, s, "back");
   });
-  // left wall (street end) collage
-  [[0, 2.25, 1.9, 1.25], [1, 2.4, 2.6, 1.15], [2, 2.2, 3.3, 1.2], [4, 2.45, 4.0, 1.1], [5, 1.6, 2.0, 1.05], [6, 1.62, 2.65, 1.05], [3, 1.6, 3.3, 1.05], [7, 1.68, 3.95, 1.1], [0, 2.95, 2.5, 1.0], [2, 2.95, 3.55, 1.0]]
+  // left wall (street end, above the floor lamp)
+  [[0, 2.0, 2.75, 1.1], [5, 2.06, 3.5, 1.05], [2, 1.98, 4.25, 1.0], [6, 2.72, 3.12, .85], [3, 2.7, 3.88, .85], [7, 2.72, 4.58, .78]]
     .forEach(([ci, y, z, s]) => placePoster(pcells[ci], ROOM.x0 + .03, y, z, Math.PI / 2, s, "left"));
-  // right wall above the shelving
-  [[1, 2.85, -2.5, 1.2], [3, 2.9, -1.7, 1.1], [5, 2.85, -.9, 1.15], [7, 2.8, -.2, 1.1]]
-    .forEach(([ci, y, z, s]) => placePoster(pcells[ci], ROOM.x1 - .03, y, z, -Math.PI / 2, s, "right"));
-  // two interactive framed prints on the left wall above the sleeve grid: slim ink frames on a paper mat
+  // right wall: one over the CD rack (the wall above the LP ledges carries gold records and a clock, see shopfit.js)
+  [[1, 2.8, (CD_RACK.z0 + CD_RACK.z1) / 2, .75]].forEach(([ci, y, z, s]) => placePoster(pcells[ci], ROOM.x1 - .03, y, z, -Math.PI / 2, s, "right"));
+  // two interactive framed prints on the left wall above the LP ledges: slim ink frames on a paper mat
   const printDefs = [pcells[3], pcells[6]];
   const frameMat = pickMat(m, "lacquerInk", "paintedInk");
   printDefs.forEach((cellDef, i) => {
-    const w = .62, h = w * (poster.cellHeight / poster.cellWidth);
+    const w = .52, h = w * (poster.cellHeight / poster.cellWidth);
     const group = new THREE.Group();
     const z = i === 0 ? -1.9 : -.35;
-    group.position.set(ROOM.x0 + .06, 2.62, z);
+    group.position.set(ROOM.x0 + .06, 2.64, z);
     group.rotation.y = Math.PI / 2;
     const art = new THREE.Mesh(atlasPlane(w, h, cellDef), new THREE.MeshStandardMaterial({ map: poster.texture, roughness: .55, envMapIntensity: .6 }));
     art.position.z = .018;
@@ -479,16 +236,16 @@ export function buildCounter(ctx) {
   return { counterTop: height };
 }
 
-// Right wall CD / cassette shelving: ink frame, cream shelves, day-palette spines, cyan under-shelf glow on two levels
+// Right wall CD / cassette rack between the LP ledges and the counter: ink back, cream shelves, day-palette spines, cyan glow on two levels
 export function buildShelving(ctx) {
   const B = ctx.batcher, m = ctx.materials;
   const rand = rng(61);
   const ink = pickMat(m, "paintedInk", "paintedGreen");
   const cream = pickMat(m, "lacquerPaper", "paintedCream");
   const neonCyan = neonOf(ctx, NEON.cyan, 3);
-  const x = ROOM.x1 - .15;
-  const zMin = -2.95, zMax = -.35;
-  const unitDepth = .3;
+  const unitDepth = CD_RACK.depth;
+  const x = ROOM.x1 - unitDepth / 2;
+  const zMin = CD_RACK.z0, zMax = CD_RACK.z1;
   // back panel (ink so every spine pops), cream shelves, violet lacquer uprights + cap (a navy frame on a navy back read as one dead mass),
   // a cyan rim line down each upright's front edge and a sun kick stripe
   const violet = pickMat(m, "lacquerViolet", "paintedViolet"), cyanL = pickMat(m, "lacquerCyan", "paintedCyan"), sunL = pickMat(m, "lacquerSun", "paintedSun");
@@ -555,5 +312,5 @@ export function buildWindowDisplay(ctx, assets) {
   }
   // window decals (stickers) on the glass, readable from both sides
   const sc = (idx, px, py, s) => { ctx.sticker(idx, [px, py, ROOM.zFront + .098], [0, Math.PI, 0], s); ctx.sticker(idx, [px, py, ROOM.zFront + .102], [0, 0, 0], s); };
-  sc(2, cx - 1.2, 1.2, .26); sc(6, cx + 1.15, 1.95, .22); sc(9, cx - .15, 2.05, .2);
+  sc(2, cx - 1.2, 1.2, .26); sc(6, cx + 1.25, 1.62, .2); sc(9, cx - .15, 2.05, .2);   // (clear of the LP / 33 1/3 neons above)
 }

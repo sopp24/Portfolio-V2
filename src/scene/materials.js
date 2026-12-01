@@ -3,7 +3,8 @@
 // believable gloss on plastic / lacquer / vinyl / glass, warmer and cleaner wood and metal.
 //
 // Palette keys (all MeshStandard/Physical, ready to use from any builder through `ctx.materials`):
-//   wall*      plaster colour blocks  : wall (cream, default), wallCream, wallCoral, wallTeal, wallCyan, wallInk, wallDark (ink), wallSun, wallViolet, wallMint
+//   shop fit   owner's plans          : rackBlue (slotted blue steel), crateWhite (painted crates), ceilingDeep (coffers), beamBlue (ceiling beams)
+//   wall*      plaster colour blocks  : wall (sponge-painted sky blue, default), wallCream, wallCoral, wallTeal, wallCyan, wallInk, wallDark (ink), wallSun, wallViolet, wallMint
 //   painted*   satin paint on wood    : painted, paintedCream, paintedInk, paintedGreen (ink - legacy name), paintedCoral, paintedSun, paintedCyan, paintedViolet, paintedMint
 //   lacquer*   glossy lacquer         : lacquerInk, lacquerPaper, lacquerCoral, lacquerSun, lacquerCyan, lacquerViolet, lacquerMint
 //   plastic*   glossy moulded plastic : plasticBlack, plasticBeige, plasticInk, plasticPaper, plasticCoral, plasticSun, plasticCyan, plasticViolet, plasticMint
@@ -11,7 +12,7 @@
 // `makeNeonMaterial(hex, base)` builds an emissive tube material that follows the neon ramp when pushed to `ctx.neonMaterials`.
 import * as THREE from "three";
 import {
-  woodSet, plasterSet, checkerFloorSet, ceilingTileSet, brushedMetalSet, cardboardSet, fabricSet, rubberSet, pavementSet
+  woodSet, plasterSet, tileFloorSet, spongeSet, rackSteelTexture, ceilingTileSet, brushedMetalSet, cardboardSet, fabricSet, rubberSet, pavementSet
 } from "./textures.js";
 
 // day palette (UI tokens) and their 3D-albedo counterparts (a little deeper so that sunlit surfaces never clip)
@@ -50,7 +51,8 @@ export function createMaterials(quality, onStep = () => {}) {
   const oak = woodSet(T, { seed: 3, tones: ["#6b3f1d", "#c98f50"], boards: 4, knots: 3, name: "oak" }); tick("wood");
   const pine = woodSet(T, { seed: 9, tones: ["#cf9d62", "#efd09a"], boards: 5, knots: 4, name: "pine", grainContrast: .8 }); tick("wood");
   const plaster = plasterSet(T, { seed: 11 }); tick("plaster");
-  const floor = checkerFloorSet(T, { seed: 21, a: "#2e3b92", b: "#efe3c6", tiles: 8, accents: ["#ff5b4a", "#ffc83d", "#19d5e8"] }); tick("floor");
+  const floor = tileFloorSet(T, { seed: 23, tiles: 8 }); tick("floor");
+  const sponge = spongeSet(Math.min(T, 512), 17);
   const tile = ceilingTileSet(Math.min(T, 512), { seed: 31 }); tick("ceiling");
   const metal = brushedMetalSet(Math.min(T, 512), { seed: 41 });
   const cardboard = cardboardSet(Math.min(T, 512), { seed: 51 });
@@ -58,9 +60,10 @@ export function createMaterials(quality, onStep = () => {}) {
   const rubber = rubberSet(Math.min(T, 256), { seed: 71 });
   const pavement = pavementSet(Math.min(T, 512), { seed: 81 }); tick("props");
 
-  for (const set of [oak, pine, plaster, floor, tile, metal, cardboard, fabric, rubber, pavement]) {
+  for (const set of [oak, pine, plaster, floor, sponge, tile, metal, cardboard, fabric, rubber, pavement]) {
     for (const t of Object.values(set)) t.anisotropy = A;
   }
+  const rackSteel = rackSteelTexture(Math.min(T, 256), 64);
 
   const m = {};
   // ---- Wood: honey oak bins and furniture, light birch shelves, lacquered counter top
@@ -92,8 +95,9 @@ export function createMaterials(quality, onStep = () => {}) {
 
   // ---- Walls and ceiling: clean plaster colour blocks (the texture is only a whisper of paint roller)
   const wallMat = (name, color, normal = .5) => bind(standard({ color, roughness: 1, name }), plaster, normal);
-  m.wall = wallMat("wall", DAY.cream);
-  m.wallCream = m.wall;
+  // owner's plans: every wall is sponge-painted sky blue (the colour lives in the map; the per-wall murals of room.js use the same paint)
+  m.wall = bind(standard({ color: 0xffffff, roughness: 1, name: "wall" }), sponge, .35);
+  m.wallCream = wallMat("wallCream", DAY.cream);
   m.wallTeal = wallMat("wallTeal", DAY.teal);
   m.wallCyan = wallMat("wallCyan", DAY.cyanAlb);
   m.wallCoral = wallMat("wallCoral", DAY.coralAlb);
@@ -105,9 +109,15 @@ export function createMaterials(quality, onStep = () => {}) {
   m.ceilingTile = bind(standard({ color: 0xffffff, roughness: 1, name: "ceilingTile" }), tile, .8);
   m.ceilingPlain = bind(standard({ color: 0xf2eadb, roughness: 1, name: "ceilingPlain" }), plaster, .3);
 
-  // ---- Floor: crisp graphic checker (ink / cream + a few palette accent tiles), sealed and glossy so the sun and windows glint in it
+  // ---- Floor (owner's plans): light grey patterned cement tiles, sealed: a soft sheen so the windows and the ceiling tubes glint in it
   floor.map.repeat.set(1, 1);
-  m.floor = bind(gloss({ color: 0xffffff, roughness: 1, metalness: 0, name: "floor" }, { clearcoat: .38, clearcoatRoughness: .16 }), floor, .25);
+  m.floor = bind(gloss({ color: 0xffffff, roughness: 1, metalness: 0, name: "floor" }, { clearcoat: .3, clearcoatRoughness: .22 }), floor, .3);
+
+  // ---- Shop fit (owner's plans): blue powder-coated steel racks, white wooden crates, the blue ceiling coffers and beams
+  m.rackBlue = standard({ color: 0xffffff, map: rackSteel, roughness: .5, metalness: .25, name: "rackBlue" });
+  m.crateWhite = bind(standard({ color: 0xf3efe4, roughness: 1, name: "crateWhite" }), plaster, .35);
+  m.ceilingDeep = standard({ color: 0x2f56c2, roughness: .95, emissive: 0x1d3a9a, emissiveIntensity: .35, name: "ceilingSky" });
+  m.beamBlue = bind(standard({ color: 0xb4d5f2, roughness: 1, name: "beamBlue" }), plaster, .3);
   m.pavement = bind(standard({ color: 0xffffff, roughness: 1, name: "pavement" }), pavement, .8);
 
   // ---- Metals and plastics
@@ -199,9 +209,10 @@ export function createMaterials(quality, onStep = () => {}) {
   };
 
   m.dispose = () => {
-    for (const set of [oak, pine, plaster, floor, tile, metal, cardboard, fabric, rubber, pavement]) {
+    for (const set of [oak, pine, plaster, floor, sponge, tile, metal, cardboard, fabric, rubber, pavement]) {
       for (const t of Object.values(set)) t.dispose();
     }
+    rackSteel.dispose();
     for (const value of Object.values(m)) if (value && value.dispose && value !== m.dispose) value.dispose();
   };
   return m;

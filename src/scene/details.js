@@ -1,12 +1,12 @@
-// Atmosphere & detail pass, art direction v2: architectural neon (coral / cyan / sun tubes that stay vivid in daylight), a
-// neon vinyl on the ink corner, sticker accents, the entrance mat, slowly turning hanging records, palette pennants.
-// v2 is CLEAN: the v1 wall grime, water stains and floor scuffs are gone (cleaner albedos, coloured shadows do the depth).
+// Atmosphere & detail pass, art direction v2 on the owner's plans: game-hub accents that the photos' shop does not have but our palette
+// keeps (the counter toe-kick neon, a neon vinyl in the back-left corner, sticker accents, the SIDE A entrance mat, a big vinyl by the door,
+// the belt runner in front of the counter). The v2 bunting and hanging records are gone: the plans' ceiling is a clean coffered grid.
+// v2 is CLEAN: no wall grime, water stains or floor scuffs (cleaner albedos, coloured shadows do the depth).
 import * as THREE from "three";
-import { mergeGeometries } from "three-addons";
-import { ROOM, COUNTER } from "./layout.js";
+import { ROOM, COUNTER, BACK_WINDOW } from "./layout.js";
 import { createCanvas, textureFrom } from "./util.js";
 import { FONT } from "./artwork.js";
-import { PAL, NEON, fitPx, neonShared, pickMat } from "./room.js";
+import { PAL, NEON, fitPx, neonShared } from "./room.js";
 
 const PI = Math.PI;
 
@@ -30,16 +30,14 @@ export function buildDetails(ctx) {
   // ---------------------------------------------------------------- neon accents
   const coral = neon(NEON.coral, 3.2), cyan = neon(NEON.cyan, 3.4), sun = neon(NEON.sun, 2.8);
   const strip = (w, h, d, mat, pos) => B.add(new THREE.BoxGeometry(w, h, d), mat, pos, [0, 0, 0], { cast: false, receive: false });
-  // cove strip under the ceiling line on the back wall (coral | cyan)
-  strip(3.55, .035, .035, coral, [-1.8, H - .13, zb + .07]);
-  strip(3.55, .035, .035, cyan, [1.8, H - .13, zb + .07]);
-  neonLight(ctx, NEON.coral, 2.2, 5, [-2.0, H - .3, zb + .5]);
-  neonLight(ctx, NEON.cyan, 2.0, 5, [2.0, H - .3, zb + .5]);
+  // coloured spill around the back window (high tier only): coral from the neon side, cyan from the glass
+  neonLight(ctx, NEON.coral, 2.2, 5, [BACK_WINDOW.x0 - .6, H - .45, zb + .5]);
+  neonLight(ctx, NEON.cyan, 2.0, 5, [BACK_WINDOW.x1 + .3, 1.6, zb + .6]);
   // counter toe-kick glow
   strip(COUNTER.width - .2, .022, .022, cyan, [COUNTER.x, .072, COUNTER.z + COUNTER.depth / 2 + .026]);
   // neon vinyl on the ink corner (concentric rings: coral / cyan / sun)
   const ring = new THREE.Group();
-  ring.position.set(-3.05, 2.86, zb + .05);
+  ring.position.set(-3.05, 2.78, zb + .05);
   for (const [r, mat] of [[.27, coral], [.19, cyan], [.11, sun]]) ring.add(new THREE.Mesh(new THREE.TorusGeometry(r, .01, 8, 56), mat));
   const back = new THREE.Mesh(new THREE.CircleGeometry(.3, 40), new THREE.MeshStandardMaterial({ color: 0x0b0d1d, roughness: .5 }));
   back.position.z = -.012; ring.add(back);
@@ -100,65 +98,4 @@ export function buildDetails(ctx) {
     scene.add(runner);
   }
 
-  // ---------------------------------------------------------------- hanging records (slow turn)
-  // v2: a thicker disc (8 mm), half of them in translucent-looking colour vinyl (coral / sun / cyan) and a big two-ring label on both faces, so
-  // from below they read as coloured discs rather than flat black ellipses. The cord is a visible ink thread (not a 1 px white scratch).
-  const discs = [];
-  const labelColors = [PAL.coral, PAL.sun, PAL.cyan, PAL.violet, PAL.mint, PAL.paper, PAL.coral];
-  const vinylTints = [null, 0xff5b4a, null, 0xffc83d, 0x19d5e8, null, 0x6b4dff];
-  const tintMats = new Map();
-  const vinylFor = (hex) => {
-    if (!hex) return m.vinyl;
-    if (!tintMats.has(hex)) { const mat = new THREE.MeshPhysicalMaterial({ color: hex, roughness: .32, metalness: 0, clearcoat: .9, clearcoatRoughness: .1, name: "colourVinyl" }); ctx.owned.push(mat); tintMats.set(hex, mat); }
-    return tintMats.get(hex);
-  };
-  // one shared label material per colour; both label faces are ONE merged mesh and the thread is part of the static batch
-  // (the disc turns on its own axis, the cord from the ceiling stays put): 4 draws per disc -> 2
-  const discLabelMats = new Map();
-  const labelMatFor = (hex) => {
-    if (!discLabelMats.has(hex)) { const mat = new THREE.MeshStandardMaterial({ color: hex, roughness: .5 }); ctx.owned.push(mat); discLabelMats.set(hex, mat); }
-    return discLabelMats.get(hex);
-  };
-  const labelGeo = (() => {
-    const a = new THREE.CircleGeometry(.05, 28), b = new THREE.CircleGeometry(.05, 28);
-    a.translate(0, 0, .0047); b.rotateY(PI); b.translate(0, 0, -.0047);
-    return mergeGeometries([a, b]);
-  })();
-  const ink = pickMat(m, "paintedInk", "paintedGreen");
-  for (let i = 0; i < 7; i++) {
-    const g = new THREE.Group();
-    const x = -2.6 + i * .68 + (i % 2) * .15, z = 1.1 + (i * 37 % 11) * .12, y = 2.25 + (i % 3) * .28;
-    g.position.set(x, y, z);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(.11, .11, .008, 40), vinylFor(vinylTints[i]));
-    disc.rotation.x = PI / 2; disc.castShadow = true; g.add(disc);
-    g.add(new THREE.Mesh(labelGeo, labelMatFor(labelColors[i % labelColors.length])));
-    B.add(new THREE.CylinderGeometry(.0028, .0028, H - y, 5), ink, [x, y + (H - y) / 2 + .15, z], [0, 0, 0], { cast: false });
-    g.rotation.y = i * .7;
-    scene.add(g);
-    discs.push({ g, speed: .15 + (i % 3) * .08, phase: i * 1.3, y });
-  }
-  ctx.updaters.push((dt, elapsed) => {
-    for (const d of discs) { d.g.rotation.y += dt * d.speed; d.g.rotation.x = Math.sin(elapsed * .5 + d.phase) * .06; d.g.position.y = d.y + Math.sin(elapsed * .6 + d.phase) * .012; }
-  });
-
-  // ---------------------------------------------------------------- pennant bunting in the day palette
-  const flagGeo = new THREE.ShapeGeometry((() => { const s = new THREE.Shape(); s.moveTo(-.075, 0); s.lineTo(.075, 0); s.lineTo(0, -.2); s.closePath(); return s; })());
-  const flagColors = [PAL.coral, PAL.sun, PAL.cyan, PAL.violet, PAL.mint, PAL.paper];
-  const flagMats = flagColors.map((c) => { const mat = new THREE.MeshStandardMaterial({ color: c, roughness: .75, side: THREE.DoubleSide }); ctx.owned.push(mat); return mat; });
-  const line = (a, b, sag, count) => {
-    const pa = new THREE.Vector3(...a), pb = new THREE.Vector3(...b);
-    const pts = [];
-    for (let i = 0; i <= 24; i++) { const t = i / 24; pts.push(pa.clone().lerp(pb, t).add(new THREE.Vector3(0, -Math.sin(t * PI) * sag, 0))); }
-    const cord = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, .004, 4), m.fabricBlack);
-    scene.add(cord);
-    for (let i = 0; i < count; i++) {
-      const t = (i + .5) / count;
-      const p = pa.clone().lerp(pb, t); p.y -= Math.sin(t * PI) * sag;
-      const dir = pb.clone().sub(pa).normalize();
-      B.add(flagGeo, flagMats[i % flagMats.length], [p.x, p.y, p.z], [0, Math.atan2(-dir.z, dir.x), 0], { cast: false });
-    }
-  };
-  line([ROOM.x0 + .05, H - .22, 0.6], [-1.4, H - .22, 0.6], .22, 16);
-  line([-1.4, H - .22, .6], [ROOM.x0 + .05, H - .22, -2.8], .2, 20);
-  line([.8, H - .2, ROOM.zBack + .1], [ROOM.x1 - .05, H - .2, ROOM.zBack + .1], .25, 20);
 }

@@ -61,9 +61,10 @@ price tags may keep a marker face only if it clearly adds value; otherwise use J
 - **Grade**: filmic-but-punchy — more contrast and saturation than v1, lifted blacks removed, slight teal-orange split, soft bloom,
   subtle grain, gentle vignette, *no* heavy chromatic aberration. Optional light posterisation of shadows is allowed only if it stays subtle.
 - **Materials**: stylised PBR. Cleaner albedos, less noisy dirt, bold colour fields, gloss on plastics/neon/vinyl, believable wood/metal.
-  Wall paint in colour blocks (cream, coral, teal, ink) with a bold graphic wainscot / stripe; floor becomes a crisp graphic pattern.
-- **Props & signage**: modern wide typography in-world (neon, hanging bin dividers, price tags), sticker-bomb accents, game-hub clarity:
-  interactive objects must remain readable (no clutter that hides records).
+  (Phase 3 replaced the v2 colour-block walls, ink wainscot and graphic checker floor with the owner's shop: sponge-painted sky-blue walls,
+  light grey patterned tiles, white crates on blue racks; see §8.)
+- **Props & signage**: modern wide typography in-world (neon, price tags, the SOPP AGENTS and À PROPOS boards), hand-lettered divider tabs
+  and cards on the crates (§8), sticker accents, game-hub clarity: interactive objects must remain readable (no clutter that hides records).
 - **Perf**: keep the three tiers (high / medium / low). New effects must be gated by tier.
 
 ## 6. Characters — revised cast (owner's 2nd reference set)
@@ -109,3 +110,66 @@ All three: unique silhouettes, 80s costume language, original faces, same sculpt
 - The scene reads as "bright, saturated, stylised game hub" at first glance, desktop 1280×720 and mobile 390×844, all three tiers.
 - No console errors, all tests green (`npm test`), `npm run check` clean, FR/EN intact, a11y floor intact.
 - No old fonts left in UI or signage; no text clipped by the wider typefaces at 390 px.
+
+## 8. Shop layout (owner's plans)
+
+> Status: implemented (phase 3, December 2026). The owner sent photos of a real independent record shop as "les plans du disquaire" and
+> asked for the shop to follow them. Reference files: `/tmp/claude-0/-home-user-Portfolio-V2/2fc7eb57-d3c6-5ae0-a888-d464d9bb8615/images/{20.jpg,21.jpg,22.webp,23.webp,24.jpg}`.
+> We take the **layout, furniture types and architecture** from them and keep the v2 daylight game-hub rendering (§2-§5). Nothing else is
+> copied: no band, artist, logo, poster, album art or brand seen in the photos, and none of the people. Every label, plaque, gold record,
+> clock and sleeve in the shop is original (fictional, or SIDE A store branding, or the portfolio's own project names).
+
+### 8.1 What was taken from which photo
+
+| Photo | What it shows | What the shop takes |
+| --- | --- | --- |
+| 21 | Standing at the entrance, looking down a long central island of white crates on blue racks to a blue gridded window, black speakers either side, LP ledges and frames on the left wall, crates on racks right | **The home composition**: the fixed camera stands at the island's front end and looks down it to the window. Island, wall runs, window, speakers, ledges |
+| 20 | Close-up of the crates: records upright in plastic sleeves, fronts to the aisle, hand-lettered tabs (white and yellow cards, marker caps) sticking up; framed gold records, wood ledges with LPs face-out | **Crates, records and tabs**; gold records in black frames on red mats; two wood ledges of LPs on the left wall |
+| 22 | Left wall: two or three long wood ledges of face-out LPs over crates on blue racks; framed gold / platinum records, posters, vinyl-record clocks above; a coffered blue ceiling with tubes | **Wall runs** (crates on racks + ledges), the **vinyl clocks**, gold / platinum frames over the ledges |
+| 23 | Mottled sponge-painted blue walls, deep-blue recessed ceiling rectangles with long fluorescent tubes, grey patterned floor tiles, tall shop windows with neon "LP" signs | **Walls** (procedural sponge paint), **ceiling** (coffers + tubes), **floor** (grey cement tiles), **window neons** |
+| 24 | The whole length: central island, wall racks, a counter with decks and people at the back under a blue coffered ceiling | **Counter at the back** (kept at its v2 place, back right), the length and rhythm of the island |
+
+### 8.2 The plan (all coordinates in `src/scene/layout.js`, the single source of truth)
+
+Room unchanged (x -3.7..3.7, z 4.9 front .. -5.5 back, 3.3 m high); camera unchanged at (0, 1.64, 3.0) facing -z.
+
+- **Central island** (`ISLAND`, axis x = 0, ~2.6 m wide = 7 record columns in crates of 3 | 2 | 2 columns, z 0.25 .. -2.8):
+  - *Head, row 1* (front z 0.25, rack top 0.44): three category crates holding the categories with the longest labels; each crate is
+    labelled by a hand-lettered index card taped on its front, under the covers.
+  - *Head, row 2* (front z -0.39, rack top 0.76: the "gentle step-up", so its covers clear row 1's record stacks from the camera):
+    three more category crates; their label is a divider tab standing up behind the front records.
+  - The ten project records stand at the front of their category crate (one column each, centred in the crate), all visible and
+    clickable from the home view. Every crate is two columns or more, so a one-project category shows one filler column beside it.
+  - *Tail* (z -1.05 .. -2.8, rack top 0.76): three rows of filler crates (instanced sleeves) with letter / genre divider tabs.
+  - Under every rack: a lower shelf of low crates of stored records.
+- **Wall runs** (`WALL_RUNS`, `WALL_UNIT`): white crates on blue racks along the walls, two record columns deep, records facing the
+  entrance, a hand-written shop card on every other crate (NOUVEAUTÉS / NEW IN, COUPS DE CŒUR / STAFF PICKS, ...). Left z 2.2 .. -2.75
+  with two LP ledges (1.4, 1.8 m); right z 0.45 .. -2.05 with three ledges (1.4, 1.8, 2.2 m). Above them: gold / platinum records,
+  vinyl clocks, two interactive framed prints (left), posters.
+- **Right wall, front to back**: SOPP AGENTS rack and arcade cabinet (unchanged, z 0.4 .. 4.5), the wall run, a short CD rack
+  (`CD_RACK`, z -2.12 .. -3.0, where customer B browses), then the counter.
+- **Back**: counter + boss unchanged (`COUNTER` (2.5, -3.62), `SHOPKEEPER_POS` (2.6, 0, -4.35), hero backdrop unchanged); the blue
+  gridded window (`BACK_WINDOW`, x -1.2 .. 1.0, y 0.85 .. 2.45) at the end of the island with the SIDE A neon above it (`NEON_SIGN`)
+  and a black speaker either side (left on a wall bracket, right on the staff-picks unit); listening corner and À PROPOS corner back left.
+  The window is a self-lit mid blue that stays well left of the boss on screen, so it never back-lights his face.
+- **Front**: storefront, doors, window display and the intro unchanged; "LP" and "33⅓ RPM" tube signs hang in the left window.
+- **Customers**: A browses the left wall run (x -2.6, z -1.25), B reaches up to the CD rack (x 3.0, z -2.54), both clear of the line
+  from the camera to the boss.
+
+### 8.3 Look (what the photos give, in our palette)
+
+- **Walls**: sponge-painted sky blue (`textures.js` `spongeCanvas` / `spongeSet`: soft blotches of deeper and paler blue), one mural per
+  wall with the shade of the racks and ledges baked in. No wainscot, no colour blocks.
+- **Ceiling**: deep-blue coffers between sky-blue downstand beams (`CEILING`), two long fluorescent tubes in white housings per coffer
+  (emissive, they feed the bloom). The visible spot heads and track rails of v2 are gone; the spot lights keep their positions inside the
+  coffers and read as the tubes' light.
+- **Floor**: light grey cement tiles (~0.31 m) with a blue-grey ring-and-star motif, sealed (soft sheen).
+- **Crates and racks**: white painted crates with sloped sides on blue powder-coated slotted steel (`rackBlue`, `crateWhite`).
+- **Ledges**: warm honey oak with a lip, LPs face-out.
+- **Hand lettering**: no marker font file. Tabs and cards use the bold UI face in caps, drawn glyph by glyph with jitter (size, width,
+  rotation, baseline drift), a round felt-tip stroke, a second pass where the marker overlapped and dry-ink specks (`artwork.js`
+  `drawMarker`). Category cards are index cards tinted with the category accent (coral, violet, cyan, mint, sun, sky); filler tabs are
+  white or yellow with blue (sometimes red) marker.
+- **Game-hub accents kept**: the SIDE A neon, the counter's coral bezel and logo, the SOPP AGENTS rack, the arcade cabinet, the neon vinyl,
+  stickers, the coloured tape on the category crates, the palette in every sleeve, card and poster.
+

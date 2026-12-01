@@ -128,6 +128,105 @@ export function checkerFloorSet(size, { seed = 21, a = "#1d2350", b = "#f3e8d0",
 }
 
 // ---------------------------------------------------------------------------------------------
+// FLOOR (owner's plans, photo 23) — light grey patterned cement tiles: a pale field, a blue-grey motif (quarter discs at the corners that
+// join into rings across four tiles, a four-point star in the middle), crisp grout, a whisper of mottling. Day tone: kept light so the
+// shop stays bright, the pattern reads at shop distance without turning busy. `tiles` tiles per texture side.
+// ---------------------------------------------------------------------------------------------
+export function tileFloorSet(size, { seed = 23, base = "#dde1e6", motif = "#b1bac7", star = "#c8cfd9", grout = "#bac1ca", tiles = 8 } = {}) {
+  const rand = rng(seed);
+  const cBase = rgb(base), cMotif = rgb(motif), cStar = rgb(star), cGrout = rgb(grout);
+  const mottle = fbmField(size, { octaves: 3, period: 5, seed: seed + 1 });
+  const speck = noiseField(size, size / 3, seed + 2);
+  const T = size / tiles;
+  const tone = Array.from({ length: tiles * tiles }, () => rand.range(-.035, .035));   // tile-to-tile variation
+  const data = new Uint8ClampedArray(size * size * 4);
+  const height = new Float32Array(size * size);
+  const rough = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    const ty = Math.floor(y / T), v = (y % T) / T;
+    for (let x = 0; x < size; x++) {
+      const tx = Math.floor(x / T), u = (x % T) / T;
+      const i = y * size + x;
+      const edge = Math.min(u, v, 1 - u, 1 - v) * T;
+      // motif: quarter discs centred on the four corners (ring of radius .36 / .27) + a four-point star centred on the tile
+      const dc = Math.min(Math.hypot(u, v), Math.hypot(1 - u, v), Math.hypot(u, 1 - v), Math.hypot(1 - u, 1 - v));
+      const ring = dc < .36 && dc > .27;
+      const disc = dc < .17;
+      const cu = Math.abs(u - .5), cv = Math.abs(v - .5);
+      const starIn = cu + cv < .2 || (cu < .045 && cv < .3) || (cv < .045 && cu < .3);
+      let c = cBase;
+      if (ring || disc) c = cMotif; else if (starIn) c = cStar;
+      const k = 1 + (mottle[i] - .5) * .07 + tone[ty * tiles + tx] + (speck[i] - .5) * .05;
+      const groutK = edge < 1.4 ? 1 : 0;
+      const col = groutK ? cGrout : c;
+      data[i * 4] = col[0] * k; data[i * 4 + 1] = col[1] * k; data[i * 4 + 2] = col[2] * k; data[i * 4 + 3] = 255;
+      height[i] = .5 - (edge < 1.8 ? .4 : 0) + (speck[i] - .5) * .03;
+      rough[i] = .5 + (mottle[i] - .5) * .08 + (ring || disc ? -.04 : 0) + (edge < 1.8 ? .3 : 0);
+    }
+  }
+  const canvas = canvasFromImageData(data, size);
+  return {
+    map: textureFrom(canvas, { srgb: true }),
+    normalMap: textureFrom(canvasFromImageData(normalFromHeight(height, size, 1.1), size), { srgb: false }),
+    roughnessMap: textureFrom(grayCanvas(rough, size), { srgb: false })
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// SPONGE PAINT (owner's plans, photos 20-24) — mottled sky-blue walls dabbed with a sponge: soft-edged lighter and deeper blotches over a
+// sky-blue ground. Tileable. `spongeCanvas` is the albedo (sRGB) for murals that tile it with a canvas pattern; `spongeSet` adds the
+// normal / roughness maps for the structural wall material.
+// ---------------------------------------------------------------------------------------------
+const SPONGE = { deep: "#7cb0e0", ground: "#9fcaef", light: "#c3e1f9", pale: "#dcedfc" };
+function spongeFields(size, seed) {
+  const big = fbmField(size, { octaves: 4, period: 4, seed, gain: .55 });
+  const dab = fbmField(size, { octaves: 3, period: 14, seed: seed + 7, gain: .6 });
+  return { big, dab };
+}
+export function spongeCanvas(size = 512, seed = 17) {
+  const { big, dab } = spongeFields(size, seed);
+  const deep = rgb(SPONGE.deep), ground = rgb(SPONGE.ground), light = rgb(SPONGE.light), pale = rgb(SPONGE.pale);
+  const data = new Uint8ClampedArray(size * size * 4);
+  const s = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (let i = 0; i < size * size; i++) {
+    const v = big[i] * .62 + dab[i] * .38;
+    // wide, soft transitions: dabbed paint that melts into the ground (the photos' walls), not a hard-edged camouflage
+    let c = mix3(deep, ground, s(.3, .48, v));
+    c = mix3(c, light, s(.5, .66, v) * .85);
+    c = mix3(c, pale, s(.63, .75, v) * .5);
+    const grain = 1 + (dab[i] - .5) * .05;
+    data[i * 4] = c[0] * grain; data[i * 4 + 1] = c[1] * grain; data[i * 4 + 2] = c[2] * grain; data[i * 4 + 3] = 255;
+  }
+  return canvasFromImageData(data, size);
+}
+export function spongeSet(size = 512, seed = 17) {
+  const { big, dab } = spongeFields(size, seed);
+  const height = new Float32Array(size * size), rough = new Float32Array(size * size);
+  for (let i = 0; i < size * size; i++) { height[i] = dab[i] * .5 + big[i] * .2; rough[i] = .9 + (dab[i] - .5) * .08; }
+  return {
+    map: textureFrom(spongeCanvas(size, seed), { srgb: true }),
+    normalMap: textureFrom(canvasFromImageData(normalFromHeight(height, size, 1.0), size), { srgb: false }),
+    roughnessMap: textureFrom(grayCanvas(rough, size), { srgb: false })
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// RACK STEEL (owner's plans) — blue powder-coated slotted-angle shelving: a saturated royal blue with a row of rounded slots along U and a
+// soft highlight along one edge. Tiles along U (the long axis of each part: pass `grain` to applyBoxUV / woodBox).
+// ---------------------------------------------------------------------------------------------
+export function rackSteelTexture(w = 256, h = 64) {
+  const c = createCanvas(w, h), g = c.getContext("2d");
+  const grad = g.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, "#3d73e0"); grad.addColorStop(.18, "#2d61d2"); grad.addColorStop(.85, "#2656c4"); grad.addColorStop(1, "#1e48a8");
+  g.fillStyle = grad; g.fillRect(0, 0, w, h);
+  g.fillStyle = "#132a66";
+  const slot = (x) => { const sw = w / 10, sh = h * .2, r = sh / 2; g.beginPath(); g.moveTo(x + r, h / 2 - sh / 2); g.lineTo(x + sw - r, h / 2 - sh / 2); g.arc(x + sw - r, h / 2, r, -Math.PI / 2, Math.PI / 2); g.lineTo(x + r, h / 2 + sh / 2); g.arc(x + r, h / 2, r, Math.PI / 2, Math.PI * 1.5); g.fill(); };
+  for (let i = 0; i < 4; i++) slot(i * w / 4 + w / 16);
+  g.fillStyle = "rgba(255,255,255,.18)"; g.fillRect(0, 2, w, 2);
+  return textureFrom(c, { srgb: true, repeat: true, anisotropy: 4 });
+}
+
+// ---------------------------------------------------------------------------------------------
 // ACOUSTIC CEILING TILE — clean white mineral board, 2 x 2 tiles, fine perforation, no stains
 // ---------------------------------------------------------------------------------------------
 export function ceilingTileSet(size, { seed = 31, name = "ceiling" } = {}) {

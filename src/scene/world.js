@@ -1,7 +1,7 @@
 // The world: renderer, scene assembly, intro choreography, render loop, quality governor and the
 // public API the UI talks to. Nothing here knows about DOM panels: the UI subscribes to events.
 import * as THREE from "three";
-import { ROOM, CAMERA } from "./layout.js";
+import { ROOM, CAMERA, ISLAND, WALL_RUNS, BACK_WINDOW } from "./layout.js";
 import { detectTier, stepDown, TIERS, prefersReducedMotion } from "./quality.js";
 import { createGovernor } from "./governor.js";
 import { createMaterials } from "./materials.js";
@@ -10,7 +10,8 @@ import { createEnvironment } from "./environment.js";
 import { createFillerSystem } from "./records.js";
 import { StaticBatcher, disposeObject } from "./util.js";
 import { buildRoom } from "./room.js";
-import { buildGondola, buildDigBins, buildWallDisplays, buildCounter, buildShelving, buildWindowDisplay } from "./furniture.js";
+import { buildWallDisplays, buildCounter, buildShelving, buildWindowDisplay } from "./furniture.js";
+import { buildShopFit } from "./shopfit.js";
 import {
   buildTurntable, buildCounterClutter, buildSpeakers, buildLuckyCat, buildDocuments, buildAppsRack, buildAboutCorner, buildListeningCorner, buildClutter
 } from "./props.js";
@@ -140,15 +141,16 @@ export async function createWorld({ canvas, projects, categories, applications, 
     const cell = assets.sticker.cells[index % assets.sticker.cells.length];
     batcher.add(atlasPlane(size, size, cell), stickerMaterial, position, rotation, { cast: false });
   };
-  ctx.filler = createFillerSystem({ decorAtlas: assets.decor, quality, edgeMaterial: ctx.edgeMaterial });
+  // ~2300 sleeves stand in the crates of the island and the wall runs (one InstancedMesh, 6 draws a pass whatever the count)
+  ctx.filler = createFillerSystem({ decorAtlas: assets.decor, quality, edgeMaterial: ctx.edgeMaterial, capacity: 2600 });
   progress("setup");
 
   // --------------------------------------------------------------------------------- build
   const room = buildRoom(ctx);
   progress("room");
   await nextFrame();
-  const gondola = buildGondola(ctx, projects, categories);
-  buildDigBins(ctx);
+  // the owner's plans: the central island (category crates + the project records at its front end), the wall runs and LP ledges
+  const gondola = buildShopFit(ctx, projects, categories);
   const wall = buildWallDisplays(ctx, assets);
   buildCounter(ctx);
   buildShelving(ctx);
@@ -546,9 +548,11 @@ export async function createWorld({ canvas, projects, categories, applications, 
       return true;
     },
     lookAtRegion(name) {
+      // ("gondola" = the island's head, where the category crates and the projects are: the name is the UI's contract)
       const regions = {
         about: new THREE.Vector3(ROOM.x0 + .2, 1.8, -4.3), counter: new THREE.Vector3(2.2, 1.3, -3.7), apps: new THREE.Vector3(ROOM.x1 - .2, 1.6, 1.85),
-        gondola: new THREE.Vector3(0, 1.0, -.5), window: new THREE.Vector3(0, 1.8, ROOM.zFront), left: new THREE.Vector3(ROOM.x0, 1.7, -1.0)
+        gondola: new THREE.Vector3(ISLAND.cx, .8, (ISLAND.head[0].frontZ + ISLAND.head[1].frontZ) / 2 - .3), window: new THREE.Vector3(0, 1.8, ROOM.zFront),
+        left: new THREE.Vector3(ROOM.x0, 1.6, (WALL_RUNS.left.z0 + WALL_RUNS.left.z1) / 2), back: new THREE.Vector3((BACK_WINDOW.x0 + BACK_WINDOW.x1) / 2, 1.8, ROOM.zBack)
       };
       const p = regions[name];
       if (p) look.lookAtPoint(p, { fov: 46, hold: 6 });

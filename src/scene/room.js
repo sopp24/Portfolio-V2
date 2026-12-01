@@ -1,13 +1,13 @@
-// Room shell, art direction v2 ("Midnight Video, but by day"): bold colour-blocked walls painted as ONE mural per wall
-// (ink wainscot + coral/sun/cyan belt, teal / coral / violet / ink zones, a sun halo behind the neon sign), a crisp
-// graphic floor with a vinyl-disc inlay, a modern shop-front (ink frames, coral doors, striped awnings, neon trim),
-// and a stylised daylight street (flat-colour towers, cel clouds, a coral hatchback).
-// The layout contract (src/scene/layout.js) is untouched: only the rendering language changed.
+// Room shell after the owner's plans ("les plans du disquaire", docs/ART_DIRECTION.md §8), in the v2 daylight game-hub language:
+// sponge-painted sky-blue walls (one painted mural per wall, with the shade of the ledges and crates baked in), light grey patterned
+// cement tiles, a coffered ceiling (deep-blue recesses between sky-blue beams, long fluorescent tubes), a blue gridded steel window in the
+// back wall, a modern shop-front (ink frames, coral doors, striped awnings, neon trim) and a stylised daylight street (flat-colour towers,
+// cel clouds, a coral hatchback). Coordinates come from src/scene/layout.js.
 import * as THREE from "three";
-import { ROOM, FRONT, FOOTPRINTS } from "./layout.js";
+import { ROOM, FRONT, FOOTPRINTS, CEILING, BACK_WINDOW, WALL_RUNS, WALL_UNIT, LEDGE, CD_RACK } from "./layout.js";
 import { createCanvas, textureFrom, rng, applyBoxUV, woodBox, StaticBatcher, roundRectPath } from "./util.js";
+import { spongeCanvas } from "./textures.js";
 import { drawSignBoard, FONT } from "./artwork.js";
-import { atlasPlane } from "./assets.js";
 import { makeNeonMaterial } from "./materials.js";
 
 // ---------------------------------------------------------------------------------------------
@@ -135,9 +135,9 @@ function towerTexture(seed, base, trim, cols, rows) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// wall murals: one painted canvas per wall (coordinates are in world metres along the wall)
+// wall murals: one painted canvas per wall (coordinates are in world metres along the wall). Owner's plans: sponge-painted sky blue, with
+// the soft shade of what stands against the wall baked in (crates on their racks, the LP ledges and their records, the bulkhead line).
 // ---------------------------------------------------------------------------------------------
-const WAINSCOT = 1.0;
 function makePainter(kind, ppm) {
   const side = kind !== "back";
   const c0 = side ? ROOM.zBack : ROOM.x0, c1 = side ? ROOM.zFront : ROOM.x1;
@@ -149,99 +149,91 @@ function makePainter(kind, ppm) {
   const X = (c) => (flip ? c1 - c : c - c0) * ppm;
   const Y = (y) => (H - y) * ppm;
   const rect = (a, b, y0, y1, color) => { const xa = X(a), xb = X(b); g.fillStyle = color; g.fillRect(Math.min(xa, xb), Y(y1), Math.abs(xb - xa), (y1 - y0) * ppm); };
-  const circle = (c, y, r, color) => { g.fillStyle = color; g.beginPath(); g.arc(X(c), Y(y), r * ppm, 0, Math.PI * 2); g.fill(); };
-  return { canvas, g, X, Y, rect, circle, c0, c1, len, H, ppm, W, Hh };
+  return { canvas, g, X, Y, rect, c0, c1, len, H, ppm, W, Hh };
 }
 
+let spongeTile = null;
 function paintMural(kind, ppm) {
   const P = makePainter(kind, ppm);
-  const { g, rect, circle, c0, c1, H, Y, X } = P;
-  const zones = {
-    left: [[c0, -3.05, PAL.ink], [-3.05, 1.05, PAL.teal]],
-    right: [[c0, -.3, PAL.coral], [.55, 3.35, PAL.violet]],
-    back: [[c0, -1.95, PAL.ink], [.95, c1, PAL.coral]]
-  }[kind];
-  // base: warm cream, then the colour fields
-  rect(c0, c1, 0, H, PAL.cream);
-  for (const [a, b, color] of zones) rect(a, b, WAINSCOT, H, color);
-
-  // sun halo behind the neon sign (back wall centre): a vinyl-like ring pair
-  if (kind === "back") {
-    g.save(); g.beginPath(); g.rect(X(-1.95), Y(H), (X(.95) - X(-1.95)), (H - WAINSCOT - .074) * ppm); g.clip();
-    circle(-.55, 2.5, 1.46, PAL.sun); circle(-.55, 2.5, 1.3, "#f8ecd0"); circle(-.55, 2.5, 1.18, PAL.sun);
+  const { g, rect, c0, c1, H, Y, X } = P;
+  // sponge paint: the tileable sponge canvas as a pattern, one tile = 1.1 m, offset per wall so the corners do not repeat
+  spongeTile = spongeTile || spongeCanvas(512, 17);
+  const pat = g.createPattern(spongeTile, "repeat");
+  const k = 1.1 * ppm / spongeTile.width, off = { left: 0, right: 173, back: 311 }[kind];
+  if (pat.setTransform && typeof DOMMatrix !== "undefined") pat.setTransform(new DOMMatrix().translateSelf(off, off * .6).scaleSelf(k, k));
+  g.fillStyle = pat; g.fillRect(0, 0, P.W, P.Hh);
+  const sh = (a) => `rgba(28,42,110,${a})`;
+  // a soft-edged shade (blurred on every side: the canvas shadow-offset trick, which works without ctx.filter)
+  const soft = (a, b, y0, y1, alpha, blur) => {
+    const xa = X(a), xb = X(b), off = P.W * 2;
+    g.save(); g.shadowColor = sh(alpha); g.shadowBlur = blur * ppm; g.shadowOffsetX = off; g.fillStyle = "#000";
+    g.fillRect(Math.min(xa, xb) - off, Y(y1), Math.abs(xb - xa), (y1 - y0) * ppm);
     g.restore();
+  };
+  if (kind !== "back") {
+    const run = kind === "left" ? WALL_RUNS.left : WALL_RUNS.right;
+    soft(run.z0 + .05, run.z1 - .05, -.2, WALL_UNIT.rackTop + .3, .2, .14);       // the crates on their rack shade the wall behind them
+    for (const y of run.ledges) soft(run.z0 + .03, run.z1 - .03, y - .1, y - .005, .3, .05);   // under each LP ledge
+    if (kind === "right") soft(CD_RACK.z0 + .05, CD_RACK.z1 - .05, -.2, 2.4, .16, .12);         // behind the CD rack
+  } else {
+    const w = BACK_WINDOW;
+    soft(w.x0 - .06, w.x1 + .06, w.y0 - .08, w.y1 + .04, .22, .1);                 // the window reveal
   }
-  // halftone gradient on every field (dots grow toward the belt, like the gig-poster print): painterly depth without noise
-  {
-    const x0 = Math.min(...zones.map((z) => z[0]), c0);
-    const fields = [...zones.map(([a, b, color]) => [a, b, color]), [c0, c1, PAL.cream]];
-    const seen = new Set();
-    for (const [a, b, color] of fields) {
-      const key = a + "|" + b; if (seen.has(key)) continue; seen.add(key);
-      const dark = color === PAL.ink;
-      g.fillStyle = dark ? "rgba(255,246,227,.075)" : color === PAL.cream ? "rgba(34,22,86,.035)" : "rgba(255,246,227,.14)";
-      const pitch = .13;
-      for (let c = Math.ceil((a + .06) / pitch) * pitch; c < b - .06; c += pitch) {
-        for (let y = WAINSCOT + .1, row = 0; y < WAINSCOT + 1.05; y += pitch * .87, row++) {
-          const k = 1 - (y - WAINSCOT - .1) / .95;
-          const r = .026 * k * k;
-          if (r < .004) continue;
-          g.beginPath(); g.arc(X(c + (row % 2 ? pitch / 2 : 0)), Y(y), r * ppm, 0, Math.PI * 2); g.fill();
-        }
-      }
-    }
-    void x0;
-  }
-  // zone boundary pin-lines (paper) so the colour blocks read as printed panels
-  for (const [a, b] of zones) for (const c of [a, b]) if (c > c0 + .01 && c < c1 - .01) rect(c - .012, c + .012, WAINSCOT + .074, H, PAL.paper);
-
-  // ink wainscot with a dot-grid, then the coral / sun / cyan belt
-  rect(c0, c1, 0, WAINSCOT, PAL.ink);
-  // panelled wainscot: tall rounded tiles a shade lighter than the field with a coral / sun / cyan tick each, so the lower wall is a graphic
-  // surface instead of one flat navy mass
-  {
-    const pw = .6, gap = .04, y0p = .13, y1p = WAINSCOT - .07, ticks = [PAL.coral, PAL.sun, PAL.cyan];
-    let n = 0;
-    for (let c = c0 + .05; c + pw < c1 - .02; c += pw + gap, n++) {
-      const xa = X(c), xb = X(c + pw);
-      g.fillStyle = "rgba(132,150,255,.12)";
-      roundRectPath(g, Math.min(xa, xb), Y(y1p), Math.abs(xb - xa), (y1p - y0p) * ppm, .045 * ppm); g.fill();
-      g.strokeStyle = "rgba(255,246,227,.10)"; g.lineWidth = Math.max(1, .004 * ppm); g.stroke();
-      rect(c + pw / 2 - .07, c + pw / 2 + .07, y1p - .07, y1p - .045, ticks[n % 3]);
-    }
-  }
-  g.fillStyle = "rgba(255,246,227,.075)";
-  const step = .08, r = Math.max(1.1, .0075 * ppm);
-  for (let c = c0 + step / 2; c < c1; c += step) for (let y = step / 2; y < WAINSCOT - .02; y += step) { g.beginPath(); g.arc(X(c), Y(y), r, 0, Math.PI * 2); g.fill(); }
-  rect(c0, c1, WAINSCOT, WAINSCOT + .026, PAL.coral);
-  rect(c0, c1, WAINSCOT + .026, WAINSCOT + .052, PAL.sun);
-  rect(c0, c1, WAINSCOT + .052, WAINSCOT + .074, PAL.cyan);
-  rect(c0, c1, WAINSCOT + .074, WAINSCOT + .084, "rgba(255,246,227,.9)");
-
-  // baked soft occlusion: ceiling line, floor line, corners (a violet-tinted shadow, not grey)
-  const sh = (a) => `rgba(34,22,86,${a})`;
+  // baked soft occlusion: bulkhead line, floor line, corners (a blue-violet tinted shade, not grey)
   const vGrad = (y0, y1, a) => { const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, sh(a)); gr.addColorStop(1, sh(0)); return gr; };
-  g.fillStyle = vGrad(0, .55 * ppm, .34); g.fillRect(0, 0, P.W, .55 * ppm);
-  g.fillStyle = vGrad(P.Hh, P.Hh - .22 * ppm, .3); g.fillRect(0, P.Hh - .22 * ppm, P.W, .22 * ppm);
+  g.fillStyle = vGrad(0, .5 * ppm, .3); g.fillRect(0, 0, P.W, .5 * ppm);
+  g.fillStyle = vGrad(P.Hh, P.Hh - .22 * ppm, .28); g.fillRect(0, P.Hh - .22 * ppm, P.W, .22 * ppm);
   const hGrad = (x0, x1, a) => { const gr = g.createLinearGradient(x0, 0, x1, 0); gr.addColorStop(0, sh(a)); gr.addColorStop(1, sh(0)); return gr; };
-  g.fillStyle = hGrad(0, .5 * ppm, .3); g.fillRect(0, 0, .5 * ppm, P.Hh);
-  g.fillStyle = hGrad(P.W, P.W - .5 * ppm, .3); g.fillRect(P.W - .5 * ppm, 0, .5 * ppm, P.Hh);
+  g.fillStyle = hGrad(0, .45 * ppm, .26); g.fillRect(0, 0, .45 * ppm, P.Hh);
+  g.fillStyle = hGrad(P.W, P.W - .45 * ppm, .26); g.fillRect(P.W - .45 * ppm, 0, .45 * ppm, P.Hh);
+  void c0; void c1; void H; void rect; void LEDGE;
   return P.canvas;
 }
 
+// Back window (owner's plans, photos 21-22): blue-tinted glass in a black steel grid, daylight behind it. Self-lit, kept to a bright mid
+// blue so it glows without blooming and never turns the boss (far right of it on screen) into a silhouette.
+function backWindowCanvas(ppm) {
+  const w = BACK_WINDOW, W = Math.round((w.x1 - w.x0) * ppm), H = Math.round((w.y1 - w.y0) * ppm);
+  const c = createCanvas(W, H), g = c.getContext("2d");
+  const rand = rng(88);
+  const frame = Math.round(.05 * ppm), bar = Math.round(.028 * ppm);
+  g.fillStyle = "#1a2038"; g.fillRect(0, 0, W, H);
+  const pw = (W - frame * 2 - bar * (w.cols - 1)) / w.cols, ph = (H - frame * 2 - bar * (w.rows - 1)) / w.rows;
+  for (let r = 0; r < w.rows; r++) for (let q = 0; q < w.cols; q++) {
+    const x = frame + q * (pw + bar), y = frame + r * (ph + bar);
+    const t = r / (w.rows - 1);
+    const gr = g.createLinearGradient(x, y, x + pw * .4, y + ph);
+    const lift = rand() * .12;
+    gr.addColorStop(0, `rgb(${Math.round(120 + 60 * (1 - t) + 40 * lift)},${Math.round(176 + 40 * (1 - t) + 30 * lift)},255)`);
+    gr.addColorStop(1, `rgb(${Math.round(52 + 30 * (1 - t))},${Math.round(104 + 40 * (1 - t))},${Math.round(222 + 20 * (1 - t))})`);
+    g.fillStyle = gr; g.fillRect(x, y, pw, ph);
+    // frosted glass speckle + a soft diagonal reflection
+    for (let i = 0; i < pw * ph / 90; i++) { g.fillStyle = `rgba(255,255,255,${(rand() * .06).toFixed(3)})`; g.fillRect(x + rand() * pw, y + rand() * ph, 1.5, 1.5); }
+    g.save(); g.beginPath(); g.rect(x, y, pw, ph); g.clip();
+    g.fillStyle = "rgba(255,255,255,.1)"; g.beginPath(); g.moveTo(x + pw * .1, y + ph); g.lineTo(x + pw * .45, y + ph); g.lineTo(x + pw * .95, y); g.lineTo(x + pw * .6, y); g.closePath(); g.fill();
+    g.restore();
+    g.strokeStyle = "rgba(10,14,40,.35)"; g.lineWidth = 2; g.strokeRect(x + 1, y + 1, pw - 2, ph - 2);
+  }
+  // one pane left ajar (brighter daylight), a highlight along the top rail
+  const oq = 3, or = 1, ox = frame + oq * (pw + bar), oy = frame + or * (ph + bar);
+  g.fillStyle = "rgba(225,240,255,.55)"; g.fillRect(ox + pw * .08, oy + ph * .06, pw * .84, ph * .88);
+  g.fillStyle = "rgba(255,255,255,.18)"; g.fillRect(0, 0, W, frame * .35);
+  return c;
+}
+
 export function buildRoom(ctx) {
-  const { scene, batcher: B, materials: m, assets, quality } = ctx;
+  const { scene, batcher: B, materials: m, quality } = ctx;
   const out = { updaters: [], texturesToDispose: [] };
   const H = ROOM.height;
   const zF = ROOM.zFront;
   const frame = pickMat(m, "paintedInk", "paintedGreen");
   const inkLacquer = pickMat(m, "lacquerInk", "paintedInk");
-  const neonCyan = neonShared(ctx, NEON.cyan, 3.3), neonCoral = neonShared(ctx, NEON.coral, 3.1), neonSun = neonShared(ctx, NEON.sun, 2.8);
+  const neonCyan = neonShared(ctx, NEON.cyan, 3.3), neonCoral = neonShared(ctx, NEON.coral, 3.1);
 
-  // ---------------------------------------------------------------- floor: crisp graphic checker, 0.6 m tiles aligned to the room
+  // ---------------------------------------------------------------- floor: light grey patterned cement tiles, ~0.31 m, aligned to the room
   const floorGeo = new THREE.PlaneGeometry(ROOM.width, ROOM.depth);
   floorGeo.setAttribute("uv1", floorGeo.attributes.uv.clone());
-  const tilesX = 12, tilesZ = 17, perRepeat = 8;       // 8 tiles per texture repeat -> 0.617 x 0.612 m tiles, exact fit wall to wall
+  const tilesX = 24, tilesZ = 34, perRepeat = 8;       // 8 tiles per texture repeat -> 0.308 x 0.306 m tiles, exact fit wall to wall
   for (const t of [m.floor.map, m.floor.normalMap, m.floor.roughnessMap]) if (t) t.repeat.set(tilesX / perRepeat, tilesZ / perRepeat);
   const ao = bakeFloorAO(quality);
   m.floor.aoMap = ao;
@@ -252,30 +244,6 @@ export function buildRoom(ctx) {
   floor.receiveShadow = true;
   scene.add(floor);
   out.floor = floor;
-
-  // vinyl-disc inlay in the entrance aisle (what the visitor sees when looking down): ink / coral / sun rings, SIDE A label
-  {
-    const S = quality.id === "low" ? 512 : 1024;
-    const c = createCanvas(S), g = c.getContext("2d"), R = S / 2;
-    g.clearRect(0, 0, S, S);
-    const ring = (r, color) => { g.fillStyle = color; g.beginPath(); g.arc(R, R, r * R, 0, Math.PI * 2); g.fill(); };
-    ring(1, PAL.paper); ring(.985, PAL.coral); ring(.945, PAL.ink); ring(.9, "#232a57");
-    g.strokeStyle = "rgba(255,246,227,.13)"; g.lineWidth = Math.max(1, S * .0016);
-    for (let r = .36; r < .88; r += .028) { g.beginPath(); g.arc(R, R, r * R, 0, Math.PI * 2); g.stroke(); }
-    g.strokeStyle = "rgba(255,246,227,.5)"; g.lineWidth = S * .008; g.lineCap = "round";
-    g.beginPath(); g.arc(R, R, .74 * R, -2.5, -1.9); g.stroke(); g.beginPath(); g.arc(R, R, .74 * R, .6, 1.2); g.stroke();
-    ring(.34, PAL.coral); ring(.3, PAL.sun); ring(.27, PAL.coral);
-    g.fillStyle = PAL.paper; g.textAlign = "center"; g.textBaseline = "middle";
-    fitPx(g, "SIDE A", FONT.display, 900, S * .3, S * .075); g.fillText("SIDE A", R, R - S * .02);
-    g.font = `700 ${Math.round(S * .028)}px ${FONT.mono}`; g.fillStyle = PAL.ink; g.fillText("33 1/3 RPM", R, R + S * .06);
-    g.fillStyle = PAL.ink; g.beginPath(); g.arc(R, R, S * .012, 0, Math.PI * 2); g.fill();
-    const tex = textureFrom(c, { srgb: true, repeat: false, anisotropy: quality.anisotropy });
-    const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: .28, metalness: 0, envMapIntensity: 1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, depthWrite: false });
-    ctx.owned.push(mat, tex);
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(1.05, 64), mat);
-    disc.rotation.x = -Math.PI / 2; disc.rotation.z = .3; disc.position.set(.55, .006, 1.75); disc.receiveShadow = true; disc.renderOrder = 1;
-    scene.add(disc);
-  }
 
   // ---------------------------------------------------------------- walls: structure + one painted mural per wall
   const wallT = .22;
@@ -300,16 +268,13 @@ export function buildRoom(ctx) {
     mural("right", ROOM.depth, [ROOM.x1 - .003, H / 2, ROOM.cz], -Math.PI / 2);
     mural("back", ROOM.width, [ROOM.cx, H / 2, ROOM.zBack + .003], 0);
   }
-  // baseboard (ink, crisp) and ceiling cove with a cyan / coral neon line (architecture neon)
+  // baseboard (ink, crisp); the ceiling's perimeter bulkhead (below) closes the wall tops
   const lengthZ = ROOM.depth;
   for (const x of [ROOM.x0, ROOM.x1]) {
     const s = x < 0 ? 1 : -1;
     B.box(.03, .09, lengthZ, frame, [x + s * .02, .045, ROOM.cz], [0, 0, 0], { bevel: .004 });
-    B.box(.05, .06, lengthZ, frame, [x + s * .03, H - .03, ROOM.cz], [0, 0, 0], { bevel: .006 });
-    B.add(new THREE.BoxGeometry(.012, .016, lengthZ - .2), x < 0 ? neonCyan : neonCoral, [x + s * .058, H - .11, ROOM.cz], [0, 0, 0], { cast: false, receive: false });
   }
   B.box(ROOM.width, .09, .03, frame, [ROOM.cx, .045, ROOM.zBack + .02], [0, 0, 0], { bevel: .004 });
-  B.box(ROOM.width, .06, .05, frame, [ROOM.cx, H - .03, ROOM.zBack + .03], [0, 0, 0], { bevel: .006 });
 
   // ---------------------------------------------------------------- front wall with openings (interior face cream, bulkheads ink)
   const T = .3;
@@ -336,12 +301,6 @@ export function buildRoom(ctx) {
     skinBox(FRONT.door.x1, FRONT.windowB.x0, 0, H); skinBox(FRONT.windowB.x1, ROOM.x1 + .3, 0, H);
     skinBox(FRONT.windowA.x0, FRONT.windowA.x1, FRONT.lintel, H); skinBox(FRONT.windowB.x0, FRONT.windowB.x1, FRONT.lintel, H); skinBox(FRONT.door.x0, FRONT.door.x1, FRONT.lintel, H);
   }
-  // interior colour belt on the front wall, same coral / sun / cyan as the walls' stripe
-  for (const [x0, x1] of [[ROOM.x0, FRONT.windowA.x0], [FRONT.windowA.x1, FRONT.door.x0], [FRONT.door.x1, FRONT.windowB.x0], [FRONT.windowB.x1, ROOM.x1]]) {
-    const w = x1 - x0 - .002, cx = (x0 + x1) / 2;
-    [[PAL.coral, .013], [PAL.sun, .039], [PAL.cyan, .065]].forEach(([c, dy]) => B.add(new THREE.BoxGeometry(w, .026, .006), pickMat(m, c === PAL.coral ? "paintedCoral" : c === PAL.sun ? "paintedSun" : "paintedCyan", "painted"), [cx, WAINSCOT + dy, zF - .003], [0, 0, 0], { cast: false }));
-  }
-
   // window and door frames (ink), slim mullions, transom bars
   const fz = zF - .02;
   const addFrame = (x0, x1, y0, y1, mullions = []) => {
@@ -426,59 +385,53 @@ export function buildRoom(ctx) {
   string.position.y = .13; signPivot.add(string);
   scene.add(signPivot);
 
-  // ---------------------------------------------------------------- ceiling
-  const ceilGeo = new THREE.PlaneGeometry(ROOM.width, ROOM.depth);
-  const ceilingMat = new THREE.MeshStandardMaterial({ color: 0xf8f3e8, roughness: 1, metalness: 0, emissive: 0xdae4ff, emissiveIntensity: .26, name: "ceilingSky" }); // warm white paint with a faint cool sky glow (a lavender ceiling hid the sun patches)
-  ctx.owned.push(ceilingMat);
-  const ceiling = new THREE.Mesh(ceilGeo, ceilingMat);
+  // ---------------------------------------------------------------- ceiling (owner's plans, photos 23-24): deep-blue coffers between sky-blue
+  // downstand beams, two long fluorescent tubes in white housings per coffer. The coffer field is one plane (it blocks the sun: daylight
+  // enters through the windows only); beams, housings and tubes are static-batched (3 draws). The spot lights of lighting.js sit inside the
+  // coffers and read as the tubes' light.
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.width, ROOM.depth), pickMat(m, "ceilingDeep", "ceilingPlain"));   // material name "ceilingSky": left out of the floor mirror
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.set(ROOM.cx, H, ROOM.cz);
   ceiling.receiveShadow = false;
-  ceiling.castShadow = true; // the roof blocks the sun: daylight enters through the windows only, like the light shafts show
+  ceiling.castShadow = true;
   scene.add(ceiling);
-  // graphic ceiling: the walls' coral / sun / cyan belt runs round the room again, 0.5 m in from the walls, and a vinyl-ring emblem sits above the
-  // central aisle (centred on x = 0, between the two LED rows). Flat colour decals: no draw-call cost beyond three shared materials.
   {
-    const belt = [[pickMat(m, "paintedCoral", "painted"), 0], [pickMat(m, "paintedSun", "painted"), .075], [pickMat(m, "paintedCyan", "painted"), .15]];
-    const bw = .05, x0 = ROOM.x0 + .5, x1 = ROOM.x1 - .5, z0 = ROOM.zBack + .5, z1 = ROOM.zFront - .5, cy = H - .003;
-    for (const [mat, off] of belt) {
-      const ax0 = x0 + off, ax1 = x1 - off, az0 = z0 + off, az1 = z1 - off;
-      B.box(ax1 - ax0 + bw, .004, bw, mat, [(ax0 + ax1) / 2, cy, az0], [0, 0, 0], { bevel: .001, cast: false });
-      B.box(ax1 - ax0 + bw, .004, bw, mat, [(ax0 + ax1) / 2, cy, az1], [0, 0, 0], { bevel: .001, cast: false });
-      B.box(bw, .004, az1 - az0, mat, [ax0, cy, (az0 + az1) / 2], [0, 0, 0], { bevel: .001, cast: false });
-      B.box(bw, .004, az1 - az0, mat, [ax1, cy, (az0 + az1) / 2], [0, 0, 0], { bevel: .001, cast: false });
+    const C = CEILING, beamMat = pickMat(m, "beamBlue", "ceilingPlain"), y = H - C.drop / 2, p = C.perimeter;
+    const beam = (w, d, x, z) => B.box(w, C.drop, d, beamMat, [x, y, z], [0, 0, 0], { bevel: .008, tile: 1.4, cast: false });
+    beam(p, ROOM.depth, ROOM.x0 + p / 2, ROOM.cz); beam(p, ROOM.depth, ROOM.x1 - p / 2, ROOM.cz);
+    beam(ROOM.width - 2 * p, p, ROOM.cx, ROOM.zFront - p / 2);
+    beam(ROOM.width - 2 * p, .1, ROOM.cx, ROOM.zBack + .05);                         // back: a slim one (the SIDE A neon hangs below)
+    for (const xb of C.xBeams) beam(C.beam, ROOM.depth - p - .1, xb, ROOM.cz - (p - .1) / 2);
+    for (const zb of C.zBeams) beam(ROOM.width - 2 * p, C.beam, ROOM.cx, zb);
+    const edges = [ROOM.zFront - p, ...C.zBeams, ROOM.zBack + .1];
+    const housing = pickMat(m, "lacquerPaper", "paintedCream");
+    const tubeGeo = new THREE.CylinderGeometry(.017, .017, 1, 10, 1, true);
+    const xs = [...C.tubes.center, ...C.tubes.side, ...C.tubes.side.map((v) => -v)];
+    for (let i = 0; i < edges.length - 1; i++) {
+      const z0 = edges[i + 1] + (i + 1 < edges.length - 1 ? C.beam / 2 : 0), z1 = edges[i] - (i > 0 ? C.beam / 2 : 0);
+      const len = z1 - z0 - .4, zc = (z0 + z1) / 2;
+      for (const x of xs) {
+        B.box(.1, .03, len + .06, housing, [x, H - .018, zc], [0, 0, 0], { bevel: .006, cast: false, receive: false });
+        B.add(tubeGeo, m.tube, [x, H - .05, zc], [Math.PI / 2, 0, 0], { cast: false, receive: false, scale: [1, len, 1] });
+      }
     }
-    const S = quality.id === "low" ? 512 : 1024, R = S / 2;
-    const c = createCanvas(S), g = c.getContext("2d");
-    const ring = (r, color) => { g.fillStyle = color; g.beginPath(); g.arc(R, R, r * R, 0, Math.PI * 2); g.fill(); };
-    ring(1, PAL.coral); ring(.9, PAL.paper); ring(.86, PAL.sun); ring(.72, PAL.paper); ring(.68, PAL.cyan); ring(.54, PAL.paper); ring(.5, PAL.ink0);
-    g.strokeStyle = "rgba(255,246,227,.16)"; g.lineWidth = Math.max(1, S * .002);
-    for (let r = .22; r < .48; r += .035) { g.beginPath(); g.arc(R, R, r * R, 0, Math.PI * 2); g.stroke(); }
-    ring(.2, PAL.coral); ring(.03, PAL.paper);
-    const tex = textureFrom(c, { srgb: true, repeat: false, anisotropy: quality.anisotropy });
-    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: .8, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: .42, name: "ceilingEmblem" });
+  }
+
+  // ---------------------------------------------------------------- back window (blue gridded steel glazing) with a reveal and a sill
+  {
+    const w = BACK_WINDOW, ww = w.x1 - w.x0, wh = w.y1 - w.y0, cx = (w.x0 + w.x1) / 2;
+    const ppm = quality.id === "low" ? 180 : 320;
+    const tex = textureFrom(backWindowCanvas(ppm), { srgb: true, repeat: false, anisotropy: quality.anisotropy });
+    const mat = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.06, 1.06, 1.06), name: "backWindow" });
     ctx.owned.push(mat, tex);
-    const emblem = new THREE.Mesh(new THREE.CircleGeometry(.92, 64), mat);
-    emblem.rotation.set(Math.PI / 2, 0, .4); emblem.position.set(0, H - .004, -.4);
-    scene.add(emblem);
-  }
-  // linear LED panels (slim ink housing, emissive diffuser)
-  for (const z of [-4.2, -1.6, .9, 3.3]) {
-    for (const x of [-1.6, 1.6]) {
-      B.box(1.3, .02, .26, frame, [x, H - .012, z], [0, 0, 0], { bevel: .006, cast: false, receive: false });
-      B.add(new THREE.BoxGeometry(1.16, .005, .16), m.tube, [x, H - .026, z], [0, 0, 0], { cast: false, receive: false });
-    }
-  }
-  // ceiling collage of sleeves above the back-left corner, framed in ink
-  if (assets?.decor) {
-    const rand = rng(77);
-    const cols = 9, rows = 6, cell = .34;
-    const ox = -2.75, oz = -5.15;
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-      const cellRef = assets.decor.cells[Math.floor(rand() * assets.decor.cells.length)];
-      const g = atlasPlane(cell - .012, cell - .012, cellRef, rand() < .12);
-      ctx.batchDecor(g, [ox + c * cell, H - .006, oz + r * cell], [Math.PI / 2, 0, (rand() - .5) * .03], { cast: false });
-    }
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(ww, wh), mat);
+    glass.position.set(cx, (w.y0 + w.y1) / 2, ROOM.zBack + .008);
+    scene.add(glass);
+    out.backWindow = glass;
+    const steel = pickMat(m, "paintedInk", "paintedGreen");
+    B.box(ww + .16, .045, .16, pickMat(m, "lacquerPaper", "paintedCream"), [cx, w.y0 - .022, ROOM.zBack + .08], [0, 0, 0], { bevel: .008 });
+    B.box(ww + .1, .05, .05, steel, [cx, w.y1 + .025, ROOM.zBack + .025], [0, 0, 0], { bevel: .004, cast: false });
+    for (const x of [w.x0 - .025, w.x1 + .025]) B.box(.05, wh + .1, .05, steel, [x, (w.y0 + w.y1) / 2, ROOM.zBack + .025], [0, 0, 0], { bevel: .004, cast: false });
   }
 
   // ---------------------------------------------------------------- exterior: facade, awnings, pavement, street
