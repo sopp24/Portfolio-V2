@@ -497,7 +497,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
       } catch (error) { console.warn("Room probe unavailable.", error); }
       finally { veils.forEach((o, i) => { o.visible = was[i]; }); cube.dispose(); }
     }
-    if (probeTexture) reflection.setProbe(probeTexture, { min: new THREE.Vector3(ROOM.x0, 0, ROOM.zBack), max: new THREE.Vector3(ROOM.x1, ROOM.height, ROOM.zFront), position: PROBE_POS, strength: 2.2 });
+    if (probeTexture) reflection.setProbe(probeTexture, { min: new THREE.Vector3(ROOM.x0, 0, ROOM.zBack), max: new THREE.Vector3(ROOM.x1, ROOM.height, ROOM.zFront), position: PROBE_POS, strength: baked ? .55 : 2.2 });   // (the baked floor already carries its light: a gentler gloss)
   }
   let raf = 0;
   let paused = false;

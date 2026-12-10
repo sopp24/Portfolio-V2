@@ -343,11 +343,11 @@ export function buildLighting(ctx) {
   const neonLight = new THREE.PointLight(0xff5b6e, 0, 5, 2);
   neonLight.userData.minTier = "high";
   neonLight.position.set(NS.x - .4, NS.y - .1, ROOM.zBack + .5);
-  scene.add(neonLight);
+  addLit(neonLight);   // (baked shop: the sign's glow on the wall is in the lightmap)
   const neonLight2 = new THREE.PointLight(0x19d5e8, 0, 4, 2);
   neonLight2.userData.minTier = "high";
   neonLight2.position.set(NS.x + .6, NS.y - .3, ROOM.zBack + .6);
-  scene.add(neonLight2);
+  addLit(neonLight2);
   ctx.lights.neon = [neonLight, neonLight2];
 
   const openMat = new THREE.MeshBasicMaterial({ map: openNeonTexture(), color: 0x000000, side: THREE.DoubleSide, fog: false });
@@ -357,7 +357,7 @@ export function buildLighting(ctx) {
   const openLight = new THREE.PointLight(0x3ee6a8, 0, 3, 2);
   openLight.userData.minTier = "high";
   openLight.position.set(2.55, 2.1, ROOM.zFront - .5);
-  scene.add(openLight);
+  addLit(openLight);
   for (const x of [-.12, .12]) {
     const chain = new THREE.Mesh(new THREE.CylinderGeometry(.002, .002, .45, 4), m.steel);
     chain.position.set(2.55 + x * 2, 2.15 + .38, ROOM.zFront - .05);

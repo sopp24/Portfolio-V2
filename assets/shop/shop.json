@@ -7,9 +7,10 @@
    "2048": "lightmap-2k.webp",
    "1024": "lightmap-1k.webp"
   },
-  "scale": 3.45624,
+  "scale": 1.67174,
+  "gain": 1.7,
   "encoding": "srgb",
-  "note": "texel = srgb(irradiance / scale); the runtime multiplies by scale (and pi: three.js divides indirect diffuse by pi)"
+  "note": "texel = srgb(irradiance / scale); the runtime multiplies by scale (and pi: three.js divides indirect diffuse by pi); gain = exposure trim of the bake vs the site's grade"
  },
  "materials": {
   "plaster": {
@@ -21,7 +22,8 @@
     1,
     1,
     1
-   ]
+   ],
+   "lightMapGain": 1.2
   },
   "floor": {
    "map": "floor",
@@ -43,7 +45,8 @@
     1,
     1,
     1
-   ]
+   ],
+   "lightMapGain": 1.4
   },
   "wood": {
    "map": "wood",
@@ -477,8 +480,8 @@
  ],
  "bake": {
   "size": 2048,
-  "samples": 80,
-  "seconds": 936,
+  "samples": 96,
+  "seconds": 625,
   "denoise": "OIDN (compositor, normal guide)",
   "blender": "5.3.0",
   "faces": 4132

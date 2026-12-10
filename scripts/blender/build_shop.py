@@ -102,9 +102,9 @@ def make_textures():
     cement = S.load_image(ph("plastered_wall_04", "Diffuse"))
     cl = S.luminance(S.srgb_to_linear(cement)); cl = (cl - cl.mean()) / (cl.std() + 1e-6)
     wear = S.fbm(N, 6, 23, 4)
-    c_base = S.srgb_to_linear(np.array([0.74, 0.71, 0.64]))
-    c_ink = S.srgb_to_linear(np.array([0.34, 0.33, 0.32]))
-    c_ink2 = S.srgb_to_linear(np.array([0.52, 0.50, 0.47]))
+    c_base = S.srgb_to_linear(np.array([0.66, 0.63, 0.57]))
+    c_ink = S.srgb_to_linear(np.array([0.27, 0.26, 0.255]))
+    c_ink2 = S.srgb_to_linear(np.array([0.44, 0.42, 0.40]))
     c_grout = S.srgb_to_linear(np.array([0.50, 0.48, 0.44]))
     tone = np.where((xx // T + yy // T) % 2 == 0, 1.0, .965)[..., None]
     ink_w = ink * (1 - .28 * smooth(.55, .85, wear))                 # worn ink where feet pass
@@ -272,9 +272,9 @@ def tex(name):
 # Runtime material table (written to shop.json; world.js / shop.js turn each name into a MeshStandardMaterial). `tile` is already in
 # the GLB's UV0 (metres / tile), so every repeat is 1.
 MATERIALS = {
-    "plaster":    {"map": "plaster", "normalMap": "plaster-n", "roughness": .92, "normalScale": .55, "color": [1, 1, 1]},
+    "plaster":    {"map": "plaster", "normalMap": "plaster-n", "roughness": .92, "normalScale": .55, "color": [1, 1, 1], "lightMapGain": 1.2},
     "floor":      {"map": "floor", "normalMap": "floor-n", "roughnessMap": "floor-r", "roughness": 1, "normalScale": .6, "color": [1, 1, 1], "reflective": True},
-    "ceiling":    {"map": "ceiling", "roughness": .95, "color": [1, 1, 1]},
+    "ceiling":    {"map": "ceiling", "roughness": .95, "color": [1, 1, 1], "lightMapGain": 1.4},
     "wood":       {"map": "wood", "normalMap": "wood-n", "roughness": .62, "normalScale": .5, "color": [1, 1, 1]},
     "wood_dark":  {"map": "wood-dark", "normalMap": "wood-n", "roughness": .5, "normalScale": .45, "color": [1, 1, 1]},
     "leather":    {"map": "leather", "normalMap": "leather-n", "roughness": .48, "normalScale": .7, "color": [1, 1, 1]},
@@ -309,7 +309,7 @@ def make_materials():
     # covers and posters bake with a mid, slightly warm albedo (their art is painted at runtime: artwork.js)
     for name, c in (("decor", (.42, .34, .3)), ("poster", (.55, .48, .42))):
         S.principled(name, color=c, rough=.6)
-    S.principled("tube", emission=(1.0, .95, .86), emission_strength=13)
+    S.principled("tube", emission=(1.0, .93, .82), emission_strength=4.5)
     S.principled("lens", emission=(1.0, .82, .6), emission_strength=30)
     S.principled("street", emission=(1, 1, 1), emission_strength=2.6, albedo=tex("street"))
     S.principled("neon_coral", emission=(1.0, .3, .22), emission_strength=40)
@@ -820,8 +820,8 @@ def build_scene():
     # ------------------------------------------------------------------------- lights (bake): spots, world daylight
     for i, (pos, dirv, sp) in enumerate(spot_lights):
         ld = bpy.data.lights.new(f"spot{i}", "SPOT")
-        ld.energy = 70
-        ld.color = (1.0, .78, .56)
+        ld.energy = 140
+        ld.color = (1.0, .74, .5)
         ld.spot_size = math.radians(44)
         ld.spot_blend = .55
         ld.shadow_soft_size = .035
@@ -834,7 +834,7 @@ def build_scene():
     world.use_nodes = True
     bg = world.node_tree.nodes.get("Background")
     bg.inputs["Color"].default_value = (.62, .74, .95, 1)
-    bg.inputs["Strength"].default_value = 1.6
+    bg.inputs["Strength"].default_value = 1.3
     scene.world = world
     log("scene:", sum(len(o.data.polygons) for o in lm_objs), "lightmapped polygons in", len(lm_objs), "materials;", len(anchors), "anchors;", len(colliders), "colliders")
     return anchors, colliders
@@ -989,8 +989,8 @@ def export(anchors, colliders, lm_scale, bake_info, tex_sizes):
         "version": 1,
         "generatedBy": "scripts/blender/build_shop.py",
         "glb": "shop.glb",
-        "lightmap": {"files": {"2048": "lightmap-2k.webp", "1024": "lightmap-1k.webp"}, "scale": round(lm_scale, 5), "encoding": "srgb",
-                     "note": "texel = srgb(irradiance / scale); the runtime multiplies by scale (and pi: three.js divides indirect diffuse by pi)"},
+        "lightmap": {"files": {"2048": "lightmap-2k.webp", "1024": "lightmap-1k.webp"}, "scale": round(lm_scale, 5), "gain": 1.7, "encoding": "srgb",
+                     "note": "texel = srgb(irradiance / scale); the runtime multiplies by scale (and pi: three.js divides indirect diffuse by pi); gain = exposure trim of the bake vs the site's grade"},
         "materials": MATERIALS,
         "textures": {"dir": "tex", "lowSuffix": "-512", "low": sorted(f[:-8] for f in os.listdir(TEX) if f.endswith("-512.jpg"))},
         "anchors": {k: [round(float(x), 4) for x in v] for k, v in anchors.items()},

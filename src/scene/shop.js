@@ -90,7 +90,7 @@ export async function loadBakedShop(ctx) {
   }));
 
   const LM_BASE = Math.PI * manifest.lightmap.scale;      // three.js: indirect diffuse = lightMap * intensity * albedo / PI
-  const state = { level: 1, gain: 1 };
+  const state = { level: 1, gain: manifest.lightmap.gain ?? 1 };
   const lit = [], emissive = [], neon = [];
   const materials = new Map();
   const makeMaterial = (name) => {
@@ -117,6 +117,7 @@ export async function loadBakedShop(ctx) {
         lightMap, lightMapIntensity: LM_BASE, envMapIntensity: def.envMapIntensity ?? (def.reflective ? .9 : .55)
       });
       if (mat.normalMap) mat.normalScale.setScalar(def.normalScale ?? .6);
+      mat.userData.lightMapGain = def.lightMapGain ?? 1;      // per-material trim of the bake (manifest)
       patchBakedMaterial(mat);
       lit.push(mat);
     }
@@ -154,7 +155,7 @@ export async function loadBakedShop(ctx) {
   const apply = () => {
     const k = state.level;
     // closed shop: daylight only (about a quarter of the bake), lights on: the full bake
-    for (const m of lit) m.lightMapIntensity = LM_BASE * state.gain * (.26 + .74 * k);
+    for (const m of lit) m.lightMapIntensity = LM_BASE * (m.userData.lightMapGain ?? 1) * state.gain * (.26 + .74 * k);
     for (const m of emissive) {
       const on = m.userData.ramp ? .05 + .95 * k : 1;
       m.color.copy(m.userData.emissive).multiplyScalar(m.userData.intensity * on);
