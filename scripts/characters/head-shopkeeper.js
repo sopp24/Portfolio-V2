@@ -1,173 +1,304 @@
-// The boss's head (art direction v2, revised cast): an ORIGINAL face built from scratch in the same interface as head.js / head-v2.js
+// The boss's head (art direction v2, realism pass): an ORIGINAL adult face built from scratch in the same interface as head.js / head-v2.js
 // (HEAD-LOCAL coordinates: origin = skull centre, +z forward, +x = the character's left), so character-builder.js, jawWeight() and the
 // runtime eye / lid builder work unchanged.
 //
-// Design: realistic-leaning but smooth and matte. Proportions are chosen for this character, NOT measured on any photograph: a long,
-// lean oval face with a strong squared brow bone, deep-set eyes, a straight nose of medium width with a rounded tip and visible alar
-// creases, a wide mouth with a pronounced cupid's bow and a full lower lip, a soft cleft chin and a firm jaw with a visible masseter.
-// Every number below is a parameter of this one face.
-import { ellipsoid, ellipsoidRot, capsule, union, subtract, smoothstep, mix, clamp, fromFn } from "./sdf.js";
+// Design: a believable adult man, sculpted from anatomical landmarks (not measured on any photograph): adult proportions at headScale 1
+// (about 23 cm chin to crown, 14.5 cm wide), eyes at mid-height of the head, one eye width between the eyes; an oval face with soft
+// cheekbones, a straight nose with a rounded, fairly broad tip and visible alar wings, full lips (the lower one fuller) under a short
+// philtrum, a defined jaw angle and a rounded chin, sculpted ears (helix, antihelix, concha, tragus, lobe) between eye and nose-base
+// height, a real neck (sterno-mastoid ridges, larynx). Subtle asymmetry. Every number below is a parameter of this one face.
+//
+// The eye region matches the runtime eyes of character.js ("real" eyes, def.eyes.real): the almond fissure cut here is the runtime lid
+// lines (def.eyes.lids, passed in as P.lids) opened by a small margin, so the runtime lid margins sit just inside the skin's fold.
+import { ellipsoid, ellipsoidRot, ellipsoidAxes, capsule, union, subtract, smoothstep, mix, clamp, fromFn, smax } from "./sdf.js";
 import { surfaceZ } from "./head.js";
+import { translate } from "./util.js";
+import { polyTube, surfaceBumps, faceTone, gauss3, tintC, shade, v3 } from "./realism.js";
+
+// Lid lines shared with the runtime eyes (head-local metres, relative to the eye centre; x > 0 = towards the temple).
+// inner / outer: the corners [x, y]; upper / lower: height of the lid margin at the top of its arch (above / below the corner line);
+// pow: fullness of the arch; peak: where the arch peaks (-1 inner corner .. 1 outer corner).
+export const BOSS_LIDS = {
+  inner: [-0.0136, -0.0010], outer: [0.0156, 0.0010],
+  upper: 0.0050, upperPow: 0.62, upperPeak: -0.12,
+  lower: 0.0054, lowerPow: 0.8, lowerPeak: 0.18
+};
 
 export const HEAD_SHOPKEEPER_DEFAULTS = {
-  skin: [0.3, 0.205, 0.17], lipColor: [0.3, 0.16, 0.15], blush: 0.35,
-  faceW: 1, jaw: 1, chin: 1, cheek: 1, nose: 1, lip: 1, ear: 1, neck: 1, browRidge: 1,
-  eyeGap: 0.0325, eyeY: 0.011, eyeDepth: 0.0078, eyeR: 0.0135
+  skin: [0.3, 0.205, 0.17], lipColor: [0.28, 0.15, 0.14], lipLower: [0.36, 0.2, 0.19], blush: 0.35,
+  faceW: 1, jaw: 1, chin: 1, cheek: 1, nose: 1, noseW: 1, lip: 1, lipFull: 1, ear: 1, neck: 1, browRidge: 1,
+  eyeGap: 0.031, eyeY: 0.006, eyeR: 0.012, eyeZ: 0.0632, lids: BOSS_LIDS, hairline: 0.082
 };
+
+// y of a lid line at the fissure coordinate u (-1 inner corner .. 1 outer corner), relative to the eye centre
+export function lidLine(L, u, upper) {
+  const t = (clamp(u, -1, 1) + 1) / 2;
+  const base = mix(L.inner[1], L.outer[1], t);
+  const pk = upper ? L.upperPeak : L.lowerPeak;
+  // skewed arch: u is remapped so the arch peaks at `pk`
+  const v = u < pk ? (u - pk) / (1 + pk) : (u - pk) / (1 - pk);
+  const arch = Math.pow(Math.max(0, 1 - v * v), upper ? L.upperPow : L.lowerPow);
+  return upper ? base + L.upper * arch : base - L.lower * arch;
+}
+
+function earShape(s, P, skull) {
+  const E = P.ear;
+  const tilt = 0.27, out = 0.36; // tilted back ~15 deg, standing off the head ~20 deg at the back
+  const V = [0, Math.cos(tilt), -Math.sin(tilt)];
+  const U0 = [0, -Math.sin(tilt), -Math.cos(tilt)];
+  const W0 = [s, 0, 0];
+  const U = v3.add(v3.mul(U0, Math.cos(out)), v3.mul(W0, Math.sin(out)));
+  const W = v3.sub(v3.mul(W0, Math.cos(out)), v3.mul(U0, Math.sin(out)));
+  // attachment: just outside the skull surface at the tragus
+  let x0 = 0.05;
+  while (x0 < 0.1 && skull.d(s * x0, -0.004, -0.014) < 0) x0 += 0.0005;
+  const O = [s * (x0 - 0.0015), -0.004, -0.014];
+  const at = (u, v, w) => v3.add(O, v3.add(v3.mul(U, u * E), v3.add(v3.mul(V, v * E), v3.mul(W, w * E))));
+  const ring = (a0, a1, n, w, r0, r1) => {
+    const pts = [], rad = [];
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, a = (a0 + (a1 - a0) * t) * Math.PI / 180;
+      pts.push(at(0.0112 - 0.0156 * Math.cos(a), 0.003 + 0.0292 * Math.sin(a), w));
+      rad.push((r0 + (r1 - r0) * t) * E);
+    }
+    return polyTube(pts, rad);
+  };
+  const plate = ellipsoidAxes(at(0.0112, 0.0015, 0.0012), U, V, W, 0.0164 * E, 0.0305 * E, 0.0042 * E);
+  const helix = ring(28, 252, 22, 0.0032, 0.0022, 0.0027);
+  const crus = polyTube([at(-0.0035, 0.0105, 0.0026), at(0.0015, 0.0085, 0.0022), at(0.0065, 0.0075, 0.0012)], [0.0024 * E, 0.002 * E, 0.0014 * E]);
+  const antihelix = union(0.0016,
+    polyTube([at(0.0155, -0.0125, 0.0028), at(0.019, -0.002, 0.0032), at(0.0188, 0.0085, 0.003), at(0.0135, 0.0215, 0.0026)], [0.0021 * E, 0.0023 * E, 0.002 * E, 0.0015 * E]),
+    polyTube([at(0.0188, 0.0085, 0.003), at(0.0105, 0.0125, 0.0026), at(0.0035, 0.0128, 0.002)], [0.0018 * E, 0.0015 * E, 0.0012 * E])
+  );
+  const tragus = ellipsoidAxes(at(-0.0038, -0.0058, 0.0035), U, V, W, 0.0034 * E, 0.0052 * E, 0.0032 * E);
+  const antitragus = ellipsoidAxes(at(0.0135, -0.0138, 0.0034), U, V, W, 0.0042 * E, 0.0032 * E, 0.0028 * E);
+  const lobe = ellipsoidAxes(at(0.0098, -0.0212, 0.0014), U, V, W, 0.0088 * E, 0.0088 * E, 0.0036 * E);
+  let ear = union(0.0026, plate, helix, crus, lobe);
+  ear = union(0.0016, ear, antihelix, tragus, antitragus);
+  // concha bowl and the scapha groove under the helix rim
+  const concha = ellipsoidAxes(at(0.0078, -0.0015, 0.0052), U, V, W, 0.0078 * E, 0.0098 * E, 0.0052 * E);
+  ear = subtract(ear, concha, 0.0018);
+  // canal shadow pit at the front of the concha
+  ear = subtract(ear, ellipsoidAxes(at(0.0025, -0.0035, 0.002), U, V, W, 0.0028 * E, 0.0032 * E, 0.006 * E), 0.0016);
+  return { shape: ear, O, at, U, V, W };
+}
 
 export function buildHeadShopkeeper(opts = {}) {
   const P = { ...HEAD_SHOPKEEPER_DEFAULTS, ...opts };
-  const W = P.faceW, e = P.eyeGap, ey = P.eyeY;
-  const MY = -0.0598; // mouth line (jawWeight() reads P.mouthY)
+  const L = P.lids;
+  const W = P.faceW, J = P.jaw, N = P.nose, NW = P.noseW;
+  const e = P.eyeGap, ey = P.eyeY, R = P.eyeR;
+  const MY = -0.0605; // mouth line (jawWeight() reads P.mouthY)
 
-  // --- skull ---------------------------------------------------------------------------------------------------------
-  const cranium = ellipsoid(0, 0.032, -0.012, 0.0695 * W, 0.084, 0.093);
-  const forehead = ellipsoid(0, 0.028, 0.04, 0.057 * W, 0.072, 0.057);
-  const faceMass = ellipsoid(0, -0.031, 0.03, 0.0535 * W, 0.066, 0.0635);
-  const cheekbones = [-1, 1].map((s) => ellipsoidRot(s * 0.0425 * W, -0.014, 0.0505, 0.0208 * P.cheek, 0.0160 * P.cheek, 0.0215 * P.cheek, 0, s * 0.3, 0));
-  // mandible: jaw line from just under the ear to the chin, a squarer angle (masseter) and a firm chin
-  const jawLines = [-1, 1].map((s) => capsule([s * 0.0475 * W, -0.032, -0.012], [s * 0.0235 * P.jaw, -0.0845, 0.049], 0.0198 * P.jaw, 0.0178 * P.jaw));
-  const masseter = [-1, 1].map((s) => ellipsoidRot(s * 0.0505 * W * P.jaw, -0.044, 0.002, 0.0105, 0.022, 0.019, 0, 0, s * 0.12));
-  const chin = ellipsoid(0, -0.0895, 0.0575, 0.0232 * P.chin * P.jaw, 0.0185 * P.chin, 0.0208 * P.chin);
-  const neck = capsule([0, -0.07, -0.03], [0, -0.22, -0.018], 0.0365 * P.neck, 0.04 * P.neck);
-  const scm = [-1, 1].map((s) => capsule([s * 0.028, -0.078, -0.036], [s * 0.012, -0.19, 0.006], 0.0075 * P.neck, 0.0082 * P.neck));
-  const adams = ellipsoid(0, -0.152, 0.019, 0.0065, 0.0095, 0.0075);
+  // --- skull and face masses ----------------------------------------------------------------------------------------
+  const cranium = ellipsoid(0, 0.03, -0.017, 0.0705 * W, 0.0875, 0.094);
+  const forehead = ellipsoid(0, 0.038, 0.025, 0.0575 * W, 0.068, 0.0595);
+  const midface = ellipsoid(0, -0.031, 0.0285, 0.0465 * W, 0.05, 0.0545);
+  const cheekbones = [-1, 1].map((s) => ellipsoidRot(s * 0.0462 * W, -0.0095, 0.0485, 0.0202 * P.cheek, 0.0128 * P.cheek, 0.0188 * P.cheek, 0, s * 0.42, s * -0.12));
+  const arches = [-1, 1].map((s) => capsule([s * 0.0545 * W, -0.005, 0.038], [s * 0.0638 * W, -0.007, 0.0], 0.0076, 0.0068));
+  // mandible: ramus (ear -> jaw angle) and body (jaw angle -> chin), with the soft tissue over it
+  const ramus = [-1, 1].map((s) => capsule([s * 0.049 * W, -0.014, -0.025], [s * 0.0432 * J, -0.0765, -0.02], 0.0102, 0.0105));
+  const body = [-1, 1].map((s) => capsule([s * 0.0432 * J, -0.0765, -0.02], [s * 0.017 * P.chin, -0.0945, 0.063], 0.0105, 0.0118));
+  const chin = ellipsoid(0, -0.0895, 0.0695, 0.0188 * P.chin, 0.0158 * P.chin, 0.0182 * P.chin);
+  const mentalis = ellipsoid(0, -0.0848, 0.0795, 0.0122 * P.chin, 0.0112, 0.0086);
+  // the lower face: one smooth U-shaped mass from jaw to jaw (no separate jowl / snout blobs) and the dental arch the lips sit on
+  const lowerFace = ellipsoid(0, -0.0625, 0.0355, 0.0425 * W, 0.0385, 0.0505);
+  const arch = ellipsoid(0, -0.0585, 0.0625, 0.0268, 0.0205, 0.0278);
+  const upperLipSkin = ellipsoid(0, -0.0462, 0.0832, 0.0205, 0.0122, 0.011);
+  // soft fill between the nose and the cheek (no deep nasojugal valley)
+  const nasoCheek = [-1, 1].map((s) => ellipsoidRot(s * 0.0205, -0.0105, 0.0685, 0.0105, 0.0145, 0.0085, 0, s * 0.5, 0));
+  let skull = union(0.028, cranium, forehead, midface, ...cheekbones);
+  skull = union(0.014, skull, ...arches);
+  skull = union(0.016, skull, ...ramus, ...body, chin, lowerFace);
+  skull = union(0.012, skull, mentalis, arch, upperLipSkin);
+  skull = union(0.012, skull, ...nasoCheek);
 
-  let skull = union(0.03, cranium, forehead, faceMass, ...cheekbones);
-  skull = union(0.02, skull, ...jawLines, chin, ...masseter);
-  skull = union(0.026, skull, neck);
-  skull = union(0.014, skull, ...scm, adams);
+  // --- neck: an elliptic column (slender adult male, ~36 cm round), sterno-mastoids, larynx ---------------------------------
+  const NK = P.neck;
+  const neckCol = fromFn((x, y, z) => {
+    const t = clamp((-0.06 - y) / 0.2, 0, 1);
+    const zc = mix(-0.036, -0.021, t), a = mix(0.0455, 0.0575, Math.pow(t, 0.8)) * NK, b = mix(0.0462, 0.0518, t) * NK;
+    const rho = Math.hypot(x / a, (z - zc) / b);
+    const dr = (rho - 1) * Math.min(a, b) * 0.95;
+    return smax(dr, smax(y - (-0.035), (-0.275) - y, 0.01), 0.01);
+  }, [0, -0.16, -0.025], 0.16);
+  const scm = [-1, 1].map((s) => capsule([s * 0.0475, -0.03, -0.046], [s * 0.0125, -0.212, 0.022], 0.0088 * NK, 0.0085 * NK));
+  const larynx = ellipsoid(0, -0.1285, 0.0172, 0.0082, 0.0125, 0.0068);
+  skull = union(0.013, skull, neckCol);
+  skull = union(0.012, skull, ...scm, larynx);
 
-  // --- brow bone + orbital rim --------------------------------------------------------------------------------------
-  const brow = [-1, 1].map((s) => capsule([s * 0.007, 0.0385, 0.0805], [s * 0.0515, 0.0345, 0.058], 0.0094 * P.browRidge, 0.0085 * P.browRidge));
-  const glabella = ellipsoid(0, 0.036, 0.082, 0.013, 0.010, 0.008);
-  skull = union(0.018, skull, ...brow, glabella);
+  // --- brow ridge, glabella, temples --------------------------------------------------------------------------------
+  const BR = P.browRidge;
+  const brows = [-1, 1].map((s) => capsule([s * 0.0075, 0.0335, 0.0805], [s * 0.0505, 0.0305, 0.0605], 0.0075 * BR, 0.006 * BR));
+  const glabella = ellipsoid(0, 0.0325, 0.0808, 0.0118, 0.0088, 0.0068);
+  skull = union(0.016, skull, ...brows, glabella);
 
-  // --- nose: straight bridge, medium width, rounded tip, defined alae -----------------------------------------------
-  const N = P.nose;
-  const bridge = capsule([0, 0.02, 0.0785], [0, -0.0165, 0.0975], 0.0072 * N, 0.0104 * N);
-  const tip = ellipsoid(0, -0.0238, 0.1008, 0.0104 * N, 0.0096 * N, 0.0106 * N);
-  const wings = [-1, 1].map((s) => ellipsoidRot(s * 0.0135 * N, -0.0255, 0.0915, 0.0086 * N, 0.0098 * N, 0.0090 * N, 0, 0, s * 0.3));
-  skull = union(0.011, skull, bridge, tip, ...wings);
-  // alar creases (where the wings meet the cheek) + nostril openings seen from below
-  const nostrils = [-1, 1].map((s) => ellipsoidRot(s * 0.0074 * N, -0.0335, 0.0965, 0.0052, 0.0034, 0.0075, 0.3, 0, s * 0.1));
-  skull = nostrils.reduce((acc, n) => subtract(acc, n, 0.003), skull);
+  // --- nose: straight dorsum, rounded and fairly broad tip, alar wings, columella, nostrils ------------------------------------
+  const NZ = [0, 0, 0];
+  const dorsum = capsule([0, 0.0195, 0.0772], [0, -0.0135, 0.1003], 0.0052 * N, 0.0078 * N);
+  const sidewalls = [-1, 1].map((s) => capsule([s * 0.0058, 0.01, 0.0762], [s * 0.0095 * NW, -0.018, 0.0888], 0.0058, 0.0068));
+  const tipC = ellipsoid(0, -0.0228, 0.1012, 0.0087 * NW * N, 0.0077 * N, 0.0079 * N);
+  const domes = [-1, 1].map((s) => ellipsoid(s * 0.0042 * NW, -0.0232, 0.1036, 0.0059 * N, 0.006 * N, 0.0062 * N));
+  const columella = capsule([0, -0.0295, 0.1012], [0, -0.0358, 0.0915], 0.0032, 0.0034);
+  // alar wings: wedge-shaped, tucked against the tip and the cheek (not separate balls)
+  const alae = [-1, 1].map((s) => ellipsoidRot(s * 0.0126 * NW, -0.0283, 0.0888, 0.0056 * N, 0.0068 * N, 0.0094 * N, 0.12, s * 0.5, s * 0.18));
+  let nose = union(0.008, dorsum, ...sidewalls);
+  nose = union(0.006, nose, tipC, ...domes, columella);
+  nose = union(0.0058, nose, ...alae);
+  skull = union(0.0135, skull, nose);
+  // nostrils: openings seen from below, a darker shadow in their throat
+  const nostrils = [-1, 1].map((s) => ellipsoidRot(s * 0.0076 * NW, -0.0327, 0.0942, 0.0038 * NW, 0.0023, 0.0062, 0.36, s * 0.18, s * 0.2));
+  skull = nostrils.reduce((acc, n) => subtract(acc, n, 0.002), skull);
 
-  // --- mouth: wide, full lips, cupid's bow, soft corners ----------------------------------------------------------------
-  const L = P.lip;
-  const lipU = ellipsoid(0, MY + 0.0052, 0.0838, 0.0205 * L, 0.0086 * L, 0.0142);
-  const bowBumps = [-1, 1].map((s) => ellipsoid(s * 0.0058, MY + 0.0095, 0.0875, 0.0058, 0.0042, 0.0075));
-  const lipD = ellipsoid(0, MY - 0.0072, 0.0806, 0.0192 * L, 0.0115 * L, 0.0142);
-  const corners = [-1, 1].map((s) => ellipsoid(s * 0.0205 * L, MY - 0.0006, 0.0735, 0.006, 0.0058, 0.0064));
-  const lips = union(0.0035, lipU, lipD, ...bowBumps, ...corners);
-  skull = union(0.006, skull, lips);
-  // mouth slit and cavity (the jaw bone opens it)
-  const slit = ellipsoid(0, MY, 0.0845, 0.0158 * L, 0.0009, 0.0145);
-  const cavity = ellipsoid(0, MY - 0.0024, 0.056, 0.0138 * L, 0.0088, 0.034);
-  skull = subtract(skull, slit, 0.002);
-  skull = subtract(skull, cavity, 0.008);
-  // upper and lower teeth + a tongue inside the mouth (seen when the jaw opens while he talks); they sit behind the lips
-  const teethU = ellipsoid(0, MY + 0.0022, 0.0605, 0.0112 * L, 0.0036, 0.0036);
-  const teethL = ellipsoid(0, MY - 0.0052, 0.0585, 0.0102 * L, 0.0034, 0.0034);
-  const tongue = ellipsoid(0, MY - 0.0078, 0.052, 0.0092 * L, 0.0034, 0.0165);
+  // --- mouth: full lips (the lower one fuller), cupid's bow, philtrum columns, vermilion edge, soft corners ----------------
+  const LP = P.lip, LF = P.lipFull, MW = 0.0258 * LP; // half width: the corners fall roughly under the inner edge of the irises
+  const upperTub = ellipsoid(0, MY + 0.0052, 0.0938, 0.0082, 0.0058 * LF, 0.0066 * LF);
+  const upperSides = [-1, 1].map((s) => ellipsoidRot(s * 0.0114, MY + 0.0044, 0.0893, 0.0118 * LP, 0.0052 * LF, 0.007 * LF, 0, s * 0.45, s * 0.12));
+  const lowerLip = [-1, 1].map((s) => ellipsoidRot(s * 0.0071, MY - 0.0058, 0.0898, 0.012 * LP, 0.0074 * LF, 0.0084 * LF, -0.12, s * 0.32, s * -0.06));
+  const lowerMid = ellipsoid(0, MY - 0.0062, 0.0915, 0.0088, 0.007 * LF, 0.0071 * LF);
+  const cornersM = [-1, 1].map((s) => ellipsoid(s * (MW - 0.0021), MY + 0.0002, 0.0785, 0.0044, 0.0049, 0.0054));
+  const lipsU = union(0.0026, upperTub, ...upperSides);
+  const lipsD = union(0.0028, ...lowerLip, lowerMid);
+  const lips = union(0.002, lipsU, lipsD, ...cornersM);
+  skull = union(0.0034, skull, lips);
+  // philtrum columns (two soft ridges from the bow peaks to the columella base)
+  const philtrum = [-1, 1].map((s) => capsule([s * 0.0046, MY + 0.0098, 0.0905], [s * 0.0032, -0.0362, 0.0885], 0.0017, 0.0015));
+  skull = union(0.0026, skull, ...philtrum);
+  // mouth slit (closed, a slight upward curl at the corners) and the cavity behind it (the jaw bone opens it while talking)
+  const slit = fromFn((x, y, z) => {
+    const u = x / MW;
+    const yl = MY + 0.0006 * (1 - u * u) + 0.0007 * u * u * u * u;
+    return Math.max(Math.abs(y - yl) - 0.0004, Math.abs(x) - MW * 0.96, 0.066 - z);
+  }, [0, MY, 0.085], 0.04);
+  // (the slit is open towards +z, so the set-back needs no change)
+  const cavity = ellipsoid(0, MY - 0.0026, 0.0555, 0.0158 * LP, 0.0088, 0.0285);
+  skull = subtract(skull, slit, 0.0016);
+  skull = subtract(skull, cavity, 0.007);
+  const teethU = ellipsoid(0, MY + 0.0024, 0.0702, 0.0118 * LP, 0.0042, 0.0058);
+  const teethL = ellipsoid(0, MY - 0.0055, 0.0679, 0.0108 * LP, 0.0038, 0.0052);
+  const tongue = ellipsoid(0, MY - 0.0085, 0.0585, 0.0102 * LP, 0.0036, 0.0165);
   skull = union(0.0008, skull, teethU, teethL, tongue);
 
-  // --- eyes: the runtime places a sphere (radius P.eyeR) at each eye centre and covers it with two skin lid shells (radius 1.1 R).
-  // The skull gets a soft orbital mound that follows those shells, and an almond-shaped fissure (a lens-shaped cut, corners lower
-  // outside) is carved through it, so the globe sits between its lids instead of in a hole. -------------------------------------
-  const eyeCenters = [], sockets = [], mounds = [];
-  const lidR = P.eyeR * 1.1;
+  // --- eyes ------------------------------------------------------------------------------------------------------------
+  // The runtime places a sphere of radius R at each eye centre and covers it with lid shells (character.js, real eyes). Here: the orbit
+  // hollow under the brow, the lid mound over the globe, the almond fissure (the runtime lid lines opened by a margin), the lid crease,
+  // the lower-lid edge and the tear trough. Slight asymmetry: the left eye sits 0.4 mm higher.
+  const eyeCenters = [], fissures = [];
   for (const s of [-1, 1]) {
-    const z0 = surfaceZ(skull, s * e, ey, 0.16, 0.02);
-    const c = [s * e, ey, z0 - P.eyeDepth];
+    const c = [s * e, ey + (s > 0 ? 0.0004 : 0), P.eyeZ];
     eyeCenters.push(c);
-    mounds.push(ellipsoidRot(c[0] + s * 0.0012, c[1] + 0.0006, c[2] + 0.0004, lidR + 0.0042, lidR - 0.0004, lidR + 0.0006, 0, 0, s * -0.1));
-    // the almond: centred a little above the ball centre, wider than tall, slightly tilted (outer corner lower)
-    sockets.push(ellipsoidRot(c[0] + s * 0.0006, c[1] - 0.0004, z0 + 0.0004, P.eyeR * 0.98, P.eyeR * 0.60, 0.0125, 0, 0, s * -0.12));
+    // orbit hollow (between the brow ridge and the globe) and the soft lid mound over the globe
+    skull = subtract(skull, ellipsoidRot(c[0] + s * 0.0015, c[1] + 0.0058, c[2] + 0.0105, 0.0185, 0.0105, 0.0105, 0.3, 0, s * -0.1), 0.0085);
+    const mound = ellipsoidRot(c[0] + s * 0.0008, c[1] - 0.0002, c[2] + 0.0004, R + 0.0058, R + 0.0026, R + 0.0022, 0, s * 0.12, s * -0.05);
+    skull = union(0.0055, skull, mound);
   }
-  skull = union(0.012, skull, ...mounds);
-  skull = sockets.reduce((acc, sock) => subtract(acc, sock, 0.0022), skull);
+  // the fissure: an extruded almond (runtime lid lines + margin), open towards the globe
+  const marginU = 0.0019, marginL = 0.0008;
+  for (let i = 0; i < 2; i++) {
+    const c = eyeCenters[i], s = c[0] > 0 ? 1 : -1;
+    const x0 = L.inner[0] - 0.0008, x1 = L.outer[0] + 0.0006, xm = (x0 + x1) / 2, hw = (x1 - x0) / 2;
+    const cut = fromFn((x, y, z) => {
+      const lx = (x - c[0]) * s, ly = y - c[1];
+      const u = (lx - xm) / hw;
+      const yu = lidLine(L, u, true) + marginU * Math.sqrt(Math.max(0, 1 - u * u)), yl = lidLine(L, u, false) - marginL * Math.sqrt(Math.max(0, 1 - u * u));
+      const dy = Math.max(ly - yu, yl - ly) * 0.85;
+      const dx = Math.abs(lx - xm) - hw;
+      const dz = c[2] + 0.002 - z;
+      return Math.max(dy, dx, dz);
+    }, [c[0], c[1], c[2] + R], 0.03);
+    fissures.push(cut);
+    skull = subtract(skull, cut, 0.0014);
+  }
 
-  // --- ears: helix + lobe, shaped concha ---------------------------------------------------------------------------------
-  const ears = [-1, 1].map((s) => {
-    const x0 = s * 0.0765 * W;
-    const helix = ellipsoidRot(x0, 0.004, -0.015, 0.0075 * P.ear, 0.0275 * P.ear, 0.0185 * P.ear, 0, s * -0.2, s * 0.1);
-    const lobe = ellipsoidRot(x0 - s * 0.001, -0.0235, -0.007, 0.0065 * P.ear, 0.0095 * P.ear, 0.0095 * P.ear, 0, s * -0.2, 0);
-    const concha = ellipsoidRot(s * 0.0705 * W, 0.003, -0.0065, 0.0105 * P.ear, 0.0135 * P.ear, 0.0105 * P.ear, 0, s * -0.2, 0);
-    const antihelix = ellipsoidRot(x0 - s * 0.0045, 0.007, -0.0165, 0.0035, 0.012 * P.ear, 0.0065, 0, s * -0.2, s * 0.1);
-    return union(0.004, subtract(union(0.003, helix, lobe), concha, 0.0045), antihelix);
-  });
-  skull = union(0.009, skull, ...ears);
+  // --- ears -----------------------------------------------------------------------------------------------------------
+  const ears = [-1, 1].map((s) => earShape(s, P, skull));
+  skull = union(0.0042, skull, ...ears.map((e2) => e2.shape));
 
-  // soft dents (smooth gaussian pushes of the surface, no pits): temples, cheek hollows, nasolabial folds, lid crease, tear trough,
-  // philtrum, mentolabial groove, chin cleft. Each: a, b = segment ends (head-local, on the surface), w = half width, amp = depth (+ in, - out)
-  const surfZ = (x, y, z0 = 0.0) => surfaceZ(skull, x, y, 0.16, z0);
-  const onFace = (x, y, lift = 0) => [x, y, surfZ(x, y) + lift];
+  // --- soft surface detail: lid crease, lower-lid edge, tear trough, nasolabial fold, alar crease, temples, philtrum groove,
+  //     mentolabial groove, chin dimple, under-cheekbone hollow, jaw definition. (a, b: segment ends ON the surface; amp + = in)
+  const zs = skull;
+  const onFace = (x, y, lift = 0) => [x, y, surfaceZ(zs, x, y, 0.16, 0.0) + lift];
   const D = [];
   for (const s of [-1, 1]) {
-    D.push({ a: onFace(s * 0.0225, -0.0345), b: onFace(s * 0.0285, -0.0585), w: 0.0045, amp: 0.0016 });                  // nasolabial fold
-    D.push({ a: onFace(s * 0.0285, -0.0585), b: onFace(s * 0.0305, -0.0725), w: 0.0035, amp: 0.0008 });                  // marionette hint
-    D.push({ a: onFace(s * (e - 0.012), ey + 0.0225), b: onFace(s * (e + 0.014), ey + 0.0205), w: 0.0034, amp: 0.0012 });     // upper lid crease
-    D.push({ a: onFace(s * (e - 0.012), ey - 0.0195), b: onFace(s * (e + 0.017), ey - 0.0165), w: 0.0036, amp: 0.0011 });     // tear trough
-    D.push({ a: [s * 0.0655 * W, 0.028, 0.034], b: [s * 0.0655 * W, 0.036, 0.016], w: 0.013, amp: 0.0010 });                  // temple
-    D.push({ a: onFace(s * 0.043 * W, -0.035), b: onFace(s * 0.047 * W, -0.043), w: 0.012, amp: 0.0004 });                    // under the cheekbone
-    D.push({ a: onFace(s * 0.0065, MY + 0.0185), b: onFace(s * 0.0065, MY + 0.0112), w: 0.0022, amp: 0.0007 });               // philtral column groove
+    const c = eyeCenters[s < 0 ? 0 : 1];
+    const ex = (lx) => c[0] + s * lx;
+    D.push({ a: onFace(ex(-0.011), c[1] + 0.0098), b: onFace(ex(0.003), c[1] + 0.0118), w: 0.0019, amp: 0.0009 });   // lid crease (inner half)
+    D.push({ a: onFace(ex(0.003), c[1] + 0.0118), b: onFace(ex(0.0165), c[1] + 0.0068), w: 0.0019, amp: 0.0009 });   // lid crease (outer half)
+    D.push({ a: onFace(ex(-0.009), c[1] - 0.0088), b: onFace(ex(0.012), c[1] - 0.0082), w: 0.0015, amp: -0.0004 });  // lower-lid tarsal edge
+    D.push({ a: onFace(ex(-0.012), c[1] - 0.0112), b: onFace(ex(0.0035), c[1] - 0.0158), w: 0.0036, amp: 0.0008 });  // tear trough
+    D.push({ a: onFace(ex(0.0035), c[1] - 0.0158), b: onFace(ex(0.019), c[1] - 0.0128), w: 0.0045, amp: 0.0005 });   // palpebro-malar groove
+    D.push({ a: onFace(s * 0.0198 * NW, -0.0215), b: onFace(s * 0.0232 * NW, -0.0312), w: 0.0016, amp: 0.0011 });   // alar crease
+    D.push({ a: onFace(s * 0.0225 * NW, -0.0305), b: onFace(s * 0.029, -0.051), w: 0.0045, amp: 0.0006 });          // nasolabial fold
+    D.push({ a: onFace(s * 0.029, -0.051), b: onFace(s * 0.031, -0.0625), w: 0.0032, amp: 0.0004 });
+    D.push({ a: onFace(s * (MW + 0.0018), MY + 0.003), b: onFace(s * (MW + 0.0012), MY - 0.0035), w: 0.0018, amp: 0.0003 }); // mouth corner (commissure)
+    D.push({ a: [s * 0.0645 * W, 0.034, 0.03], b: [s * 0.066 * W, 0.038, 0.012], w: 0.012, amp: 0.0011 });              // temple
+    D.push({ a: onFace(s * 0.044 * W, -0.031), b: onFace(s * 0.049 * W, -0.042), w: 0.0125, amp: 0.0004 });            // under the cheekbone
+    D.push({ a: onFace(s * 0.0034, MY + 0.0185), b: onFace(s * 0.003, MY + 0.0098), w: 0.0013, amp: -0.0004 });         // philtral columns (crisper)
   }
-  D.push({ a: onFace(0, MY + 0.0148), b: onFace(0, MY + 0.0148), w: 0.0035, amp: 0.0008 });
-  D.push({ a: onFace(-0.011, MY - 0.0172), b: onFace(0.011, MY - 0.0172), w: 0.0032, amp: 0.0021 });                          // mentolabial groove
-  D.push({ a: onFace(0, -0.1005), b: onFace(0, -0.1055), w: 0.0028, amp: 0.0011 });                                          // chin cleft
-  const gs = (p, q) => {
-    const abx = q.b[0] - q.a[0], aby = q.b[1] - q.a[1], abz = q.b[2] - q.a[2];
-    const l2 = abx * abx + aby * aby + abz * abz || 1e-9;
-    const t = clamp(((p[0] - q.a[0]) * abx + (p[1] - q.a[1]) * aby + (p[2] - q.a[2]) * abz) / l2, 0, 1);
-    const dx = p[0] - q.a[0] - abx * t, dy = p[1] - q.a[1] - aby * t, dz = p[2] - q.a[2] - abz * t;
-    return q.amp * Math.exp(-(dx * dx + dy * dy + dz * dz) / (q.w * q.w));
-  };
-  const raw = skull;
-  const dented = fromFn((x, y, z) => {
-    let v = raw.d(x, y, z);
-    if (v > 0.012 || v < -0.012) return v;
-    const pt = [x, y, z];
-    for (let i = 0; i < D.length; i++) v += gs(pt, D[i]);
-    return v;
-  }, raw.c, raw.r + 0.01);
-  skull = dented;
+  D.push({ a: onFace(0, MY + 0.0185), b: onFace(0, MY + 0.011), w: 0.0022, amp: 0.0006 });                                // philtrum groove
+  D.push({ a: onFace(-0.0105, MY - 0.0152), b: onFace(0.0105, MY - 0.0152), w: 0.0028, amp: 0.0014 });                    // mentolabial groove
+  D.push({ a: onFace(0, -0.094), b: onFace(0, -0.097), w: 0.0024, amp: 0.0005 });                                         // chin dimple
+  D.push({ a: onFace(-0.009, 0.0205), b: onFace(0.009, 0.0205), w: 0.0048, amp: 0.0016 });                                  // nasion (root of the nose)
+  // vermilion border ("white roll"): a fine raised line along the upper lip edge
+  for (const s of [-1, 1]) {
+    D.push({ a: onFace(s * 0.0003, MY + 0.0083), b: onFace(s * 0.0056, MY + 0.0098), w: 0.0007, amp: -0.00032 });
+    D.push({ a: onFace(s * 0.0056, MY + 0.0098), b: onFace(s * 0.0165, MY + 0.0062), w: 0.0007, amp: -0.0003 });
+    D.push({ a: onFace(s * 0.0165, MY + 0.0062), b: onFace(s * (MW - 0.0012), MY + 0.0014), w: 0.0007, amp: -0.00022 });
+  }
+  skull = surfaceBumps(skull, D, { band: 0.01 });
   const finalSkull = skull;
 
-  // --- colour map: matte brown skin, restrained warmth, shadows in the recesses --------------------------------------
+  // --- landmarks (head-local) used by the tone map, the brows and the hair ----------------------------------------------------
+  const noseTip = [0, -0.0235, surfaceZ(finalSkull, 0, -0.0235, 0.16, 0.0)];
+  const mouth = [0, MY, surfaceZ(finalSkull, 0, MY + 0.003, 0.16, 0.0)];
+  const landmarks = {
+    eyes: eyeCenters, noseTip, mouth, mouthW: MW, chin: [0, -0.095, 0.089], jawY: -0.1, hairline: P.hairline,
+    ears: ears.map((e2) => e2.at(0.011, 0.0, 0.003)), browY: 0.031
+  };
+
+  // --- colour map: matte deep-brown skin with realistic tone variation --------------------------------------------------------
   const base = P.skin;
-  const gauss = (p, c, sx, sy, sz) => Math.exp(-(((p[0] - c[0]) / sx) ** 2 + ((p[1] - c[1]) / sy) ** 2 + ((p[2] - c[2]) / sz) ** 2));
-  const tint = (col, to, k) => [mix(col[0], to[0], k), mix(col[1], to[1], k), mix(col[2], to[2], k)];
+  const tone = faceTone(landmarks, { depth: 1, red: 0.9 * (P.blush / 0.35), seed: 5 });
+  const neckShade = (p) => smoothstep(-0.09, -0.16, p[1]);
   const colorFn = (p) => {
     let c = base.slice();
-    c = tint(c, [c[0] * 1.07, c[1] * 1.08, c[2] * 1.08], smoothstep(0.0, 0.08, p[1]) * 0.55); // forehead a touch lighter
-    c = tint(c, [c[0] * 0.9, c[1] * 0.88, c[2] * 0.9], smoothstep(-0.08, -0.15, p[1]) * 0.8); // neck cooler / darker
-    const B = P.blush;
-    for (const s of [-1, 1]) {
-      c = tint(c, [0.5, 0.24, 0.17], B * 0.32 * gauss(p, [s * 0.05 * W, -0.018, 0.058], 0.03, 0.026, 0.03)); // cheek warmth
-      c = tint(c, [0.46, 0.24, 0.19], 0.3 * gauss(p, [s * 0.0765 * W, 0.0, -0.014], 0.011, 0.028, 0.02)); // ears (inner side)
-      c = tint(c, [0.2, 0.115, 0.09], 0.24 * gauss(p, [s * (e + 0.003), ey - 0.014, 0.074], 0.021, 0.0085, 0.02)); // under-eye shadow
-      c = tint(c, [0.26, 0.15, 0.11], 0.3 * gauss(p, [s * e, ey + 0.0185, 0.077], 0.024, 0.0065, 0.02)); // upper lid crease
-      c = tint(c, [0.27, 0.15, 0.11], 0.13 * gauss(p, [s * 0.0265, -0.0325, 0.082], 0.006, 0.015, 0.012)); // nasolabial fold
-    }
-    c = tint(c, [0.45, 0.24, 0.18], B * 0.4 * gauss(p, [0, -0.026, 0.108], 0.015, 0.012, 0.015)); // nose tip warmth
+    c = tone(p, c);
+    c = tintC(c, [c[0] * 0.93, c[1] * 0.91, c[2] * 0.92], neckShade(p) * 0.6);   // neck a touch darker / cooler than the face
+    // lips: two-tone (darker brown-mauve upper lip, a warmer, lighter lower lip centre), soft edge (the vermilion border)
     const dl = lips.d(p[0], p[1], p[2]);
-    const lipT = 1 - smoothstep(-0.0004, 0.0016, dl);
-    const lc = p[1] > MY - 0.0005 ? [P.lipColor[0] * 0.92, P.lipColor[1] * 0.9, P.lipColor[2] * 0.92] : P.lipColor;
-    c = tint(c, lc, lipT);
-    const ds = slit.d(p[0], p[1], p[2]);
-    const dc = cavity.d(p[0], p[1], p[2]);
-    if (dc < 0.002 || ds < 0.0006) c = tint(c, [0.05, 0.018, 0.017], 1 - smoothstep(-0.0015, 0.002, Math.min(ds * 2.5, dc)));
+    const lipT = 1 - smoothstep(-0.0002, 0.0014, dl);
+    if (lipT > 0) {
+      const lowerC = tintC(P.lipColor, P.lipLower, gauss3(p, [0, MY - 0.0048, 0.096], 0.012, 0.004, 0.01));
+      const lc = p[1] > MY + 0.0003 ? P.lipColor : lowerC;
+      c = tintC(c, lc, lipT * 0.92);
+    }
+    // inside the mouth, teeth, tongue
+    const ds = slit.d(p[0], p[1], p[2]), dc = cavity.d(p[0], p[1], p[2]);
+    if (dc < 0.002 || ds < 0.0008) c = tintC(c, [0.06, 0.02, 0.02], 1 - smoothstep(-0.0012, 0.0018, Math.min(ds * 2.2, dc)));
     const dtU = teethU.d(p[0], p[1], p[2]), dtL = teethL.d(p[0], p[1], p[2]), dtg = tongue.d(p[0], p[1], p[2]);
-    if (dtU < 0.0012 || dtL < 0.0012) c = tint(c, [0.6, 0.56, 0.5], 1 - smoothstep(-0.0008, 0.0012, Math.min(dtU, dtL)));
-    else if (dtg < 0.0012) c = tint(c, [0.26, 0.085, 0.085], 1 - smoothstep(-0.0008, 0.0012, dtg));
+    if (dtU < 0.0012 || dtL < 0.0012) c = tintC(c, [0.66, 0.62, 0.56], 1 - smoothstep(-0.0008, 0.0012, Math.min(dtU, dtL)));
+    else if (dtg < 0.0012) c = tintC(c, [0.32, 0.11, 0.11], 1 - smoothstep(-0.0008, 0.0012, dtg));
+    // nostrils (dark throat), the alar crease a little darker
     const dn = Math.min(nostrils[0].d(p[0], p[1], p[2]), nostrils[1].d(p[0], p[1], p[2]));
-    if (dn < 0.004) c = tint(c, [0.1, 0.04, 0.035], (1 - smoothstep(-0.001, 0.004, dn)) * 0.85);
-    const dsock = Math.min(...sockets.map((so) => so.d(p[0], p[1], p[2])));
-    if (dsock < 0.003) c = tint(c, [0.2, 0.115, 0.095], 0.55 * (1 - smoothstep(-0.003, 0.0025, dsock)));
+    if (dn < 0.004) c = tintC(c, [0.08, 0.035, 0.03], (1 - smoothstep(-0.0016, 0.003, dn)) * 0.8);
+    // the fissure walls: shadowed skin rolling into the eye
+    const df = Math.min(fissures[0].d(p[0], p[1], p[2]), fissures[1].d(p[0], p[1], p[2]));
+    if (df < 0.003) c = tintC(c, shade(base, 0.62), 0.3 * (1 - smoothstep(-0.002, 0.0028, df)));
+    // ears: the concha and the canal darker (shadow), the rim slightly redder (thin skin)
+    for (const e2 of ears) {
+      const q = v3.sub(p, e2.O);
+      const u = v3.dot(q, e2.U), v = v3.dot(q, e2.V), w = v3.dot(q, e2.W);
+      if (Math.abs(u - 0.008) < 0.03 && Math.abs(v) < 0.04 && w > -0.004) {
+        c = shade(c, 1 - 0.32 * Math.exp(-(((u - 0.0045) / 0.006) ** 2 + ((v + 0.003) / 0.008) ** 2)) * smoothstep(-0.001, 0.003, w));
+      }
+    }
     return c;
   };
 
   P.mouthY = MY;
-  return { P, shape: finalSkull, raw: skull, eyeCenters, colorFn, lips, slit, cavity, sockets, bounds: { min: [-0.12, -0.27, -0.14], max: [0.12, 0.15, 0.16] } };
+  return {
+    P, shape: finalSkull, raw: finalSkull, eyeCenters, colorFn, lips, slit, cavity, landmarks, lids: L,
+    lipRegion: { c: [0, MY - 0.001, 0.0905], r: [MW + 0.003, 0.0125, 0.012] },
+    bounds: { min: [-0.12, -0.28, -0.14], max: [0.12, 0.15, 0.16] }
+  };
 }

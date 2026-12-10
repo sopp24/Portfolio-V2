@@ -7,6 +7,7 @@ import {
   smoothstep, mix, clamp, noise3, len3, smin, smax
 } from "./sdf.js";
 import { hairShell, scalpPoint, withAO, boundsFrom, BODY_BONES, bodyWeights } from "./parts.js";
+import { scatterRoots, coilLock, waveLock, hairPart } from "./realism.js";
 import { surfaceZ } from "./head.js";
 import { proximityWeights } from "./rig.js";
 
@@ -113,104 +114,58 @@ export function shapeCloud(shapes, { k = 0.003, cell = 0.03 } = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// HAIR: short dense black curls. A dense cap (the volume) + about 300 springy curls that crawl over it (crawlLock: evenly spread roots,
-// flow away from the crown, helix around the path) + ten loose wavy curls on the forehead (their own finer part). HEAD-LOCAL coordinates.
+// HAIR (realism pass): short, dense, tight black curls. A root layer (the cap: a shell over the scalp, darker, with a fine coiled relief,
+// thinning to under a millimetre at an irregular hairline whose colour fades into the skin, so there is no helmet edge) + several hundred
+// small coils crawling over it, flowing away from the crown (hi ~650 fine coils, lo ~240 chunkier ones), short sparse coils along the
+// hairline, a few silhouette breakers on top, and loose wavy curls falling on the forehead. Built with the realism kit
+// (scatterRoots, coilLock, waveLock, hairPart). HEAD-LOCAL coordinates.
 // ---------------------------------------------------------------------------------------------
-// a loose, wavy curl hanging from p (the fringe)
-function looseCurl({ p, dir, len, amp, waves, r, droop, side = 1 }) {
-  const a = v3.norm(dir);
-  let u = v3.cross(a, [0, 0, 1]);
-  if (v3.len(u) < 0.2) u = v3.cross(a, [1, 0, 0]);
-  u = v3.norm(u);
-  const w = v3.cross(a, u);
-  const M = 18, pts = [], rad = [];
-  for (let i = 0; i <= M; i++) {
-    const t = i / M, ang = waves * 2 * Math.PI * t;
-    const rho = amp * (0.3 + 0.7 * t);
-    pts.push([
-      p[0] + a[0] * len * t + u[0] * Math.cos(ang) * rho * side + w[0] * Math.sin(ang) * rho,
-      p[1] + a[1] * len * t + u[1] * Math.cos(ang) * rho * side + w[1] * Math.sin(ang) * rho - droop * t * t,
-      p[2] + a[2] * len * t + u[2] * Math.cos(ang) * rho * side + w[2] * Math.sin(ang) * rho
-    ]);
-    rad.push(r * (1 - 0.72 * Math.pow(t, 1.6)));
-  }
-  return polyTube(pts, rad);
-}
-
-// A lock that crawls over the hair surface: starts at `start`, walks along `dir0` (bending down with gravity and clinging to `surf` at height
-// `hover`), then winds a helix of radius A (wavelength wl) around that path, so it reads as a springy curl lying on the scalp.
-// Returns a polyTube (radius profile `r`, tapering to the tip).
-function crawlLock(surf, start, dir0, { len, step = 0.0032, hover = 0.0036, grav = 0.3, A = 0.0042, wl = 0.017, phase = 0, r = 0.004, helix = 1, tipCurl = 0 }) {
-  const N = Math.max(7, Math.round(len / step));
-  const c = [], nn = [];
-  let p = start.slice(), dir = v3.norm(dir0);
-  for (let i = 0; i <= N; i++) {
-    let g = gradOf(surf, p, 0.002);
-    c.push(p.slice()); nn.push(g);
-    // follow the surface: remove most of the normal component, add gravity, then step
-    const dn = v3.dot(dir, g);
-    dir = v3.norm(v3.add(v3.sub(dir, v3.mul(g, dn * 0.9)), v3.mul([0, -1, 0], grav * (0.4 + i / N) * 0.5)));
-    p = v3.add(p, v3.mul(dir, step));
-    const d = surf.d(p[0], p[1], p[2]);
-    p = v3.sub(p, v3.mul(g, (d - hover) * 0.75));
-  }
-  const pts = [], rad = [];
-  for (let i = 0; i <= N; i++) {
-    const t = i / N;
-    const a = c[Math.max(0, i - 1)], b = c[Math.min(N, i + 1)];
-    const T = v3.norm(v3.sub(b, a));
-    const nrm = v3.norm(v3.sub(nn[i], v3.mul(T, v3.dot(nn[i], T))));
-    const B = v3.cross(T, nrm);
-    const ramp = smoothstep(0, 0.12, t) * (1 - 0.35 * t) * (1 + tipCurl * smoothstep(0.55, 1, t));
-    const ph = phase + (c.length > 1 ? (i * step / wl) * Math.PI * 2 : 0);
-    const off = A * ramp * helix;
-    pts.push(v3.add(c[i], v3.add(v3.mul(nrm, Math.sin(ph) * off * 0.9), v3.mul(B, Math.cos(ph) * off))));
-    rad.push(r * (t < 0.06 ? 0.75 + t * 4 : 1) * (1 - 0.45 * t * t));
-  }
-  return polyTube(pts, rad);
+// the hairline by azimuth around the skull (0 = straight ahead, 90 = above the ear, 180 = nape) -> y: high on the forehead, receding at
+// the temples, a short sideburn in front of the ear, clear above the ear, down behind it to the nape. Irregular (two wobbles + noise).
+const BOSS_HAIRLINE = [[0, 0.084], [25, 0.079], [45, 0.061], [58, 0.042], [67, 0.03], [75, 0.006], [81, 0.0], [86, 0.036], [100, 0.044], [114, 0.036], [128, 0.002], [150, -0.04], [180, -0.062]];
+export function bossHairline(x, z) {
+  const a = (Math.atan2(Math.abs(x), z + 0.012) * 180) / Math.PI;
+  const K = BOSS_HAIRLINE;
+  let i = 0;
+  while (i < K.length - 2 && a > K[i + 1][0]) i++;
+  const t = smoothstep(K[i][0], K[i + 1][0], a);
+  return mix(K[i][1], K[i + 1][1], t) + 0.0014 * Math.sin(x * 210 + z * 40) + 0.0016 * Math.sin(x * 97 + 1.3) + 0.0022 * (noise3(a * 0.35, x * 30, 4.1) - 0.5);
 }
 
 export function curlyHair(ctx, opt = {}) {
-  const { q, HS, hc, local, head } = ctx;
-  const HAIR = opt.color || [0.045, 0.038, 0.036];
+  const { q, head } = ctx;
+  const HAIR = opt.color || [0.04, 0.034, 0.032];
   const sk = head.raw;
-  const hi = q.hair.h < 0.0025;
+  const hi = q.hair.h < 0.0022;
+  const line = bossHairline;
   const g3 = (x, y, z, c, sx, sy, sz) => Math.exp(-(((x - c[0]) / sx) ** 2 + ((y - c[1]) / sy) ** 2 + ((z - c[2]) / sz) ** 2));
-  // the hairline by azimuth around the skull (0 = straight ahead, 90 = above the ear, 180 = nape): high on the forehead, down to a short
-  // sideburn at the temples, clear of the ear, then down to the nape. A soft wobble keeps the edge natural.
-  const knots = [[0, 0.08], [30, 0.074], [50, 0.052], [63, 0.03], [73, 0.022], [81, 0.038], [100, 0.04], [113, 0.03], [128, 0.0], [150, -0.04], [180, -0.06]];
-  const line = (x, z) => {
-    const a = (Math.atan2(Math.abs(x), z + 0.012) * 180) / Math.PI;
-    let i = 0;
-    while (i < knots.length - 2 && a > knots[i + 1][0]) i++;
-    const t = smoothstep(knots[i][0], knots[i + 1][0], a);
-    return mix(knots[i][1], knots[i + 1][1], t) + 0.0014 * Math.sin(x * 210 + z * 40) + 0.0018 * Math.sin(x * 97 + 1.3);
-  };
-  // thickness fields (metres): volume on top and front-top, fuller sides above the ears, soft pad at the back of the head
+  // thickness fields (metres): volume on top and front-top, fuller sides above the ears, a soft pad at the back
   const extra = (x, y, z) =>
-    0.028 * g3(x, y, z, [0, 0.108, 0.02], 0.068, 0.05, 0.08) +
-    0.012 * g3(x, y, z, [0, 0.094, 0.064], 0.055, 0.032, 0.04) +
-    0.017 * g3(x, y, z, [-0.074, 0.066, -0.005], 0.036, 0.055, 0.075) + 0.017 * g3(x, y, z, [0.074, 0.066, -0.005], 0.036, 0.055, 0.075) +
-    0.006 * g3(x, y, z, [0, 0.05, -0.085], 0.07, 0.06, 0.04);
-  const cap = hairShell(sk, line, { thick: 0.0105, thin: 0.0032, feather: 0.034, extra });
-  const surf = cap.solid;
-  const rand = rng(opt.seed ?? 11);
-  const C = [0, 0.032, -0.012];     // rays are cast from here
-  const crown = [0.004, 0.118, -0.03]; // the whorl: hair flows away from it
-
-  // scale of everything per level of detail: lo cannot carry the fine curls, so it gets fewer, chunkier ones
-  const S = hi ? 1 : 1.55;
-  const r0 = hi ? 0.0040 : 0.0062;
+    0.026 * g3(x, y, z, [0, 0.108, 0.015], 0.066, 0.05, 0.08) +
+    0.011 * g3(x, y, z, [0, 0.094, 0.058], 0.052, 0.03, 0.038) +
+    0.015 * g3(x, y, z, [-0.072, 0.064, -0.01], 0.034, 0.05, 0.075) + 0.015 * g3(x, y, z, [0.072, 0.064, -0.01], 0.034, 0.05, 0.075) +
+    0.006 * g3(x, y, z, [0, 0.05, -0.09], 0.07, 0.06, 0.04);
+  const shell = hairShell(sk, line, { thick: 0.0092, thin: 0.0007, feather: 0.026, extra });
+  // fine coiled relief of the root layer (tight curls packed together), fading out at the hairline
+  const relief = (x, y, z) => {
+    const n1 = noise3(x * 260, y * 260, z * 260), n2 = noise3(x * 120 + 3.1, y * 120, z * 120 + 1.7);
+    return (hi ? 0.0011 : 0.0016) * (1.3 * n1 * n1 + 0.7 * n2 - 0.75) * smoothstep(0.0, 0.012, y - line(x, z));
+  };
+  const cap = fromFn((x, y, z) => {
+    const d = shell.d(x, y, z);
+    if (d > 0.006 || d < -0.006) return d;
+    return d - relief(x, y, z);
+  }, shell.c, shell.r);
+  const surf = shell.solid;
+  const C = [0, 0.03, -0.015];             // rays are cast from here
+  const crown = [0.004, 0.118, -0.035];    // the whorl: hair flows away from it
+  const S = hi ? 1 : 1.5;                  // scale of the coils per level of detail (lo cannot carry the fine ones)
+  const r0 = hi ? 0.0021 : 0.0033;
   const locks = [];
-  const roots = [];
-  const minD = (hi ? 0.0112 : 0.0165) * (opt.spacing ?? 1);
-  const tryLock = (az, el, o = {}) => {
-    const { p, n } = scalpPoint(surf, az, el, C);
-    const hl = line(p[0], p[2]);
-    if (p[1] < hl + (o.margin ?? 0.0)) return false;
-    for (const q2 of roots) { const dx = p[0] - q2[0], dy = p[1] - q2[1], dz = p[2] - q2[2]; if (dx * dx + dy * dy + dz * dz < minD * minD * (o.dens ?? 1)) return false; }
-    roots.push(p);
-    // growth direction: away from the crown, along the surface, with some randomness
+  let seed = opt.seed ?? 11;
+  const rand = rng(seed + 1);
+  const grow = (root, o = {}) => {
+    const { p, n } = root;
     let away = v3.sub(p, crown);
     away = v3.norm(v3.sub(away, v3.mul(n, v3.dot(away, n))));
     const side = v3.cross(n, away);
@@ -218,84 +173,53 @@ export function curlyHair(ctx, opt = {}) {
     let dir = v3.add(v3.mul(away, Math.cos(ang)), v3.mul(side, Math.sin(ang)));
     dir = v3.add(dir, v3.mul(n, (o.lift ?? 0.25) * (0.5 + rand())));
     const k = 0.85 + 0.35 * rand();
-    locks.push(crawlLock(surf, v3.sub(p, v3.mul(n, 0.0035)), dir, {
-      len: (o.len ?? 0.036) * (0.8 + 0.5 * rand()) * (hi ? 1 : 1.2), grav: o.grav ?? 0.3, hover: 0.0034 * S * (0.9 + 0.3 * rand()),
-      A: (0.0042 * S) * k * (rand() < 0.28 ? 0.45 : 1), wl: (0.0165 * S) * (0.85 + 0.35 * rand()), phase: rand() * 6.28, r: r0 * (0.9 + 0.25 * rand()), tipCurl: rand() < 0.4 ? 0.5 : 0
+    locks.push(coilLock(surf, v3.sub(p, v3.mul(n, 0.003)), dir, {
+      len: (o.len ?? 0.034) * (0.8 + 0.5 * rand()) * (hi ? 1 : 1.15), grav: o.grav ?? 0.3, hover: (o.hover ?? 0.003) * S * (0.9 + 0.3 * rand()), step: hi ? 0.0024 : 0.0032,
+      A: 0.0026 * S * k * (rand() < 0.25 ? 0.5 : 1) * (o.amp ?? 1), wl: 0.0088 * S * (0.85 + 0.35 * rand()), phase: rand() * 6.28,
+      r: r0 * (o.r ?? 1) * (0.88 + 0.25 * rand()), tipCurl: rand() < 0.45 ? 0.6 : 0, lift: o.liftEnd ?? 0, seed: seed++
     }));
-    return true;
   };
-  // 1) the mass: roots spread evenly over the scalp (Poisson-style rejection), coverage first
-  const target = Math.round((opt.count ?? 330) / (S * S));
-  for (let i = 0; i < target * 14 && locks.length < target; i++) {
-    const az = (rand() * 2 - 1) * 180;
-    const el = (Math.asin(clamp(-0.45 + rand() * 1.45, -1, 1)) * 180) / Math.PI;
-    tryLock(az, el, { margin: 0.006 * rand() });
-  }
-  // 2) lower edge (temples, behind the ears, nape): short locks hanging along the hairline so the cap never shows an edge
-  for (let i = 0, got = 0; i < 4000 && got < Math.round(110 / S); i++) {
-    const az = (rand() * 2 - 1) * 180, el = -50 + rand() * 62;
-    if (Math.abs(az) < 60) continue; // the front hairline has its own fringe below
-    const { p } = scalpPoint(surf, az, el, C);
-    if (p[1] > line(p[0], p[2]) + 0.014 || p[1] < line(p[0], p[2]) - 0.001) continue;
-    if (tryLock(az, el, { len: 0.026, grav: 0.8, lift: 0.1, dens: 0.55, spread: 0.6 })) got++;
-  }
-  // 3) front hairline: a row of curls leaning forward / down over the forehead edge
-  for (let i = 0, got = 0; i < 4000 && got < Math.round(30 / S); i++) {
-    const az = (rand() * 2 - 1) * 70, el = 5 + rand() * 60;
-    const { p } = scalpPoint(surf, az, el, C);
-    if (p[1] > line(p[0], p[2]) + 0.022 || p[1] < line(p[0], p[2]) - 0.001) continue;
-    if (tryLock(az, el, { len: 0.021, grav: 0.5, lift: 0.5, dens: 0.5, spread: 0.5 })) got++;
-  }
-  // 4) silhouette breakers: a few curls sticking out on the top and sides
-  for (let i = 0, got = 0; i < 2500 && got < Math.round(80 / S); i++) {
-    const az = (rand() * 2 - 1) * 180, el = 8 + rand() * 78;
-    const { p } = scalpPoint(surf, az, el, C);
-    if (p[1] < line(p[0], p[2]) + 0.025) continue;
-    if (tryLock(az, el, { len: 0.046, lift: 1.1, grav: 0.1, dens: 0.3, spread: 1.4 })) got++;
-  }
-  const cloud = shapeCloud(locks, { k: hi ? 0.0034 : 0.005, cell: 0.03 });
-  const hairLocal = fromFn((x, y, z) => {
-    const a = cap.d(x, y, z);
-    if (a > 0.04) return a;
-    return smin(a, cloud.d(x, y, z), 0.005);
-  }, cap.c, cap.r + 0.06);
-  const hairWorld = ctx.place(hairLocal);
-  const bounds = { min: [-0.135 * HS + hc[0], -0.092 * HS + hc[1], -0.165 * HS + hc[2]], max: [0.135 * HS + hc[0], 0.19 * HS + hc[1], 0.14 * HS + hc[2]] };
-  const parts = [{
-    name: "hair", material: "hair", shape: hairWorld, ...bounds, h: q.hair.h, tris: q.hair.tris, lipschitz: 1.5, error: hi ? 0.0045 : 0.014,
-    color: withAO((p) => {
-      const lp = local(p);
-      const id = cloud.nearest(lp[0], lp[1], lp[2]);
-      const kk = id < 0 ? 1 : 0.8 + 0.4 * ((id * 2654435761 >>> 0) % 1000) / 1000;
-      const top = smoothstep(0.02, 0.1, lp[1]) * 0.3;
-      return [HAIR[0] * kk * (1 + top * 0.5), HAIR[1] * kk * (1 + top * 0.3), HAIR[2] * kk * (1 + top * 0.2)];
-    }, hairWorld, { small: 0.005, large: 0.022, strength: 0.7 }),
-    rigid: "head", lockBorder: true
-  }];
-  // 5) loose curls falling on the forehead and the temples: thin wavy locks, their own part (finer voxel)
-  const fr = [];
-  const rF = hi ? 0.0036 : 0.0042;
+  // 1) the mass: roots spread evenly over the scalp
+  const above = (m) => ({ p }) => p[1] > line(p[0], p[2]) + m;
+  const mass = scatterRoots(surf, { count: Math.round((opt.count ?? 640) / (S * S)), minDist: (hi ? 0.0074 : 0.0118) * (opt.spacing ?? 1), seed: seed + 3, C, accept: above(0.004) });
+  mass.forEach((r) => grow(r));
+  const taken = mass.map((r) => r.p);
+  // 2) along the hairline (temples, sideburns, behind the ears, nape): short, thinner, sparser coils hugging the edge
+  const edge = scatterRoots(surf, {
+    count: Math.round(150 / S), minDist: hi ? 0.0062 : 0.0098, seed: seed + 5, C, existing: taken,
+    sample: (r) => [(r() * 2 - 1) * 180, -48 + r() * 78],
+    accept: ({ p }) => { const h = p[1] - line(p[0], p[2]); return h > -0.0005 && h < 0.012; }
+  });
+  edge.forEach((r) => grow(r, { len: 0.017, grav: 0.65, lift: 0.1, spread: 0.6, r: 0.8, amp: 0.8, hover: 0.0022 }));
+  // 3) silhouette breakers: a few springier coils standing off the top and the sides
+  const top = scatterRoots(surf, { count: Math.round(70 / S), minDist: 0.016, seed: seed + 7, C, existing: [], sample: (r) => [(r() * 2 - 1) * 180, 10 + r() * 76], accept: above(0.025) });
+  top.forEach((r) => grow(r, { len: 0.04, lift: 1.0, grav: 0.1, spread: 1.4, liftEnd: 0.6 }));
+  // 4) loose curls falling on the forehead (and two at the temples)
   const fringe = [
-    [-0.046, 0.082, 0.8, 0.04], [-0.032, 0.085, 0.3, 0.046], [-0.017, 0.086, -0.1, 0.038], [-0.004, 0.087, 0.2, 0.048], [0.009, 0.087, -0.3, 0.04],
-    [0.024, 0.086, 0.1, 0.045], [0.04, 0.083, -0.4, 0.038], [0.052, 0.075, -0.8, 0.032]
+    [-0.044, 0.079, 0.8, 0.036], [-0.029, 0.083, 0.3, 0.042], [-0.013, 0.085, -0.1, 0.034], [0.001, 0.086, 0.2, 0.044], [0.014, 0.085, -0.3, 0.036],
+    [0.028, 0.083, 0.1, 0.04], [0.043, 0.079, -0.4, 0.033]
   ];
+  const rF = hi ? 0.0019 : 0.0029;
   fringe.forEach(([x, y, bend, L], i) => {
     const z = hairFrontZ(sk, x, y);
-    fr.push(looseCurl({
-      p: [x, y + 0.002, z - 0.003], dir: [bend * 0.016 + (rand() - 0.5) * 0.01, -0.03 - 0.008 * rand(), 0.011 + 0.006 * rand()], len: L * (0.9 + 0.3 * rand()),
-      amp: 0.0055 + 0.002 * rand(), waves: 2.0 + rand() * 1.2, r: rF * (0.92 + 0.2 * rand()), droop: 0.0035, side: i % 2 ? 1 : -1
+    locks.push(waveLock({
+      p: [x, y + 0.002, z - 0.003], dir: [bend * 0.016 + (rand() - 0.5) * 0.01, -0.03 - 0.008 * rand(), 0.012 + 0.006 * rand()], len: L * (0.9 + 0.3 * rand()),
+      amp: 0.0045 + 0.0018 * rand(), waves: 2.2 + rand() * 1.2, r: rF * (0.92 + 0.2 * rand()), droop: 0.003, side: i % 2 ? 1 : -1
     }));
   });
-  const fringeShape = shapeCloud(fr, { k: 0.002, cell: 0.03 });
-  const fringeLocal = fromFn((x, y, z) => fringeShape.d(x, y, z), fringeShape.c, fringeShape.r + 0.01);
-  const fringeWorld = ctx.place(fringeLocal);
-  const fb = boundsFrom([[-0.08 * HS + hc[0], 0.02 * HS + hc[1], 0.05 * HS + hc[2]], [0.08 * HS + hc[0], 0.105 * HS + hc[1], 0.13 * HS + hc[2]]], 0.006);
-  parts.push({
-    name: "hairFringe", material: "hair", shape: fringeWorld, ...fb, h: hi ? 0.0012 : 0.0018, tris: hi ? 4200 : 1400, lipschitz: 1.5, error: hi ? 0.006 : 0.014,
-    color: withAO(() => [HAIR[0] * 1.1, HAIR[1] * 1.1, HAIR[2] * 1.1], fringeWorld, { small: 0.004, large: 0.012, strength: 0.4 }), rigid: "head", lockBorder: true
+  const skinEdge = (opt.skin || [0.3, 0.205, 0.17]).map((v) => v * 0.62);
+  const part = hairPart(ctx, {
+    name: "hair", cap, locks, k: hi ? 0.0016 : 0.0026, capK: hi ? 0.0024 : 0.0034,
+    color: { root: [HAIR[0] * 0.5, HAIR[1] * 0.5, HAIR[2] * 0.52], base: HAIR, tip: [HAIR[0] * 1.45, HAIR[1] * 1.35, HAIR[2] * 1.3], var: 0.4 },
+    h: q.hair.h, tris: q.hair.tris, error: hi ? 0.004 : 0.012,
+    bounds: { min: [-0.135, -0.075, -0.17], max: [0.135, 0.19, 0.145] },
+    hairline: (lp) => 1 - smoothstep(0.0, 0.009, lp[1] - line(lp[0], lp[2])), skinEdge,
+    ao: { small: 0.004, large: 0.02, strength: 0.65 }
   });
-  return parts;
+  delete part.cloud;
+  return [part];
 }
+
 
 // z of the hair surface in front of the forehead at (x, y) (head-local): just in front of the skull
 function hairFrontZ(sk, x, y) {

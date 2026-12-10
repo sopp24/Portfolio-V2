@@ -4,6 +4,7 @@ import { HEAD_C, proximityWeights, boneManifest, BONE_INDEX } from "./rig.js";
 import { translate, placeHead, sub3, add3, scale3, norm3 } from "./util.js";
 import { strand, ribbon, smoothstep, clamp, mix, union } from "./sdf.js";
 import { buildHand, withAO, boundsFrom, tint } from "./parts.js";
+import { browStrandParts } from "./realism.js";
 
 export const LODS = {
   hi: { head: { h: 0.0016, tris: 20000 }, brow: { h: 0.0011, tris: 900 }, hair: { h: 0.003, tris: 13000 }, hand: { h: 0.0026, tris: 3200 }, body: { h: 0.0055, tris: 22000 }, legs: { h: 0.0055, tris: 12000 }, shoe: { h: 0.0038, tris: 2200 }, small: { h: 0.002, tris: 900 } },
@@ -31,8 +32,10 @@ export function headWeights(head, HS = 1) {
 //  - default: a thin tube following the brow ridge (older characters);
 //  - slab: true  -> the v2 "signature brow": a thick, dark, cleanly edged slab (flattened ribbon) that lies on the brow ridge,
 //    thick at the inner end, angled, tapering to a point. Tune with def.brows = { slab: true, thick, arch, tilt, y, length, inner, color }.
+//  - strands: true -> realism kit: hair-like brows made of many thin tapered strands (realism.js browStrandParts, options there).
 export function browParts(head, def, q, HS = 1) {
   const hc = HEAD_C;
+  if (def.brows && def.brows.strands) return browStrandParts(head, def, q, HS);
   const b = { thick: 1, arch: 1, tilt: 0, color: [0.1, 0.07, 0.06], length: 1, y: 0, slab: false, inner: 1, ...(def.brows || {}) };
   const parts = [];
   for (const [name, s] of [["browL", 1], ["browR", -1]]) {
@@ -97,12 +100,22 @@ export function buildCharacter(def, lod = "hi") {
     name: "head", material: "skin", shape: headShape,
     min: [-0.12 * HS + hc[0], -0.27 * HS + hc[1], -0.14 * HS + hc[2]], max: [0.12 * HS + hc[0], 0.15 * HS + hc[1], 0.16 * HS + hc[2]],
     h: q.head.h, tris: q.head.tris, color: withAO(hcolor, headShape, { small: 0.006, large: 0.03, strength: def.headAO ?? 0.38 }), weights: headWeights(head, HS),
-    extra: { eyeCenters: head.eyeCenters.map((c) => [c[0] * HS + hc[0], c[1] * HS + hc[1], c[2] * HS + hc[2]]), headScale: HS }
+    extra: {
+      eyeCenters: head.eyeCenters.map((c) => [c[0] * HS + hc[0], c[1] * HS + hc[1], c[2] * HS + hc[2]]), headScale: HS,
+      // realism kit (def.eyes.real): the runtime eyes take the globe radius and the lid lines from the head builder (head-local metres)
+      ...(def.eyes && def.eyes.real ? { eyeR: head.P.eyeR, lids: head.lids || null } : {})
+    }
   });
   parts.push(...browParts(head, def, q, HS));
   parts.push(...handParts(def, q));
   const ctx = { head, hc, q, def, headShape, HS, local, place: (shape) => placeHead(shape, hc, HS) };
   if (def.hair) parts.push(...def.hair(ctx));
   if (def.garments) parts.push(...def.garments(ctx));
-  return { id: def.id, parts, manifest: { id: def.id, lod, bones: boneManifest(), eyes: def.eyes, style: def.style || {}, headCenter: hc } };
+  // realism kit: def.style.lipGloss (0..1) -> the skin shader makes the lips a little glossier inside this ellipsoid (character space)
+  const style = { ...(def.style || {}) };
+  if (style.lipGloss && head.lipRegion) {
+    const L = head.lipRegion;
+    style.lips = { c: [L.c[0] * HS + hc[0], L.c[1] * HS + hc[1], L.c[2] * HS + hc[2]], r: L.r.map((v) => v * HS), gloss: style.lipGloss, tone: def.head?.lipColor || null };
+  }
+  return { id: def.id, parts, manifest: { id: def.id, lod, bones: boneManifest(), eyes: def.eyes, style, headCenter: hc } };
 }

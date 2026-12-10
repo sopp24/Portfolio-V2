@@ -240,12 +240,16 @@ const colorOf = (c) => new THREE.Color(c);
  *  - grain: leather pebble grain { scale, bump, tone, rough }; twill: denim weave { scale, bump, tone }; wash: stone-wash { scale, amount };
  *    pores: skin micro relief { scale, bump } (close range only: faded out by pixel footprint, so no shimmer at shop distance);
  *  - adapt: hair, picks the sheen / terminator / rim colour from the vertex colour: { dark: {sheen, sss, rim}, light: {sheen, sss, rim} }.
+ *  - rimOcc: reference albedo luminance (linear). The rim is scaled by (albedo luminance / rimOcc)^2, so creases darkened by the baked AO
+ *    (lid folds, nasolabial folds, ear bowls) do not light up with a cool fresnel outline. (realism kit)
+ *  - lips: { c, r (character-space ellipsoid), gloss (0..1), ratio (red/green ratio of the base skin, linear) }: inside the ellipsoid, where the
+ *    albedo is clearly redder than the skin (the vermilion), roughness drops and the specular rises: lips a little glossier than skin. (realism kit)
  * `detail` is the tier (see TIER_DETAIL).
  */
 export function patchCharacterMaterial(material, opts = {}) {
   const o = {
     detailScale: 60, detailBump: 0.4, detailAlbedo: 0.0, sss: null, rim: null, key: "char", detail: 2,
-    env: null, sat: 1, floor: 0, sheenTint: 0, grain: null, twill: null, wash: null, pores: null, adapt: null, ...opts
+    env: null, sat: 1, floor: 0, sheenTint: 0, grain: null, twill: null, wash: null, pores: null, adapt: null, rimOcc: 0, lips: null, ...opts
   };
   const detail = o.detail;
   const legacyBump = detail >= 1 && o.detailBump > 0;
@@ -253,7 +257,7 @@ export function patchCharacterMaterial(material, opts = {}) {
   const useGrain = !!o.grain && detail >= 1, useTwill = !!o.twill && detail >= 1, useWash = !!o.wash && detail >= 1, usePores = !!o.pores && detail >= 2;
   const useFbm = legacyBump || legacyAlbedo || useWash || usePores;
   const useTri = useFbm || useGrain || useTwill;
-  const sss = o.sss, rim = o.rim, adapt = o.adapt;
+  const sss = o.sss, rim = o.rim, adapt = o.adapt, lips = o.lips, rimOcc = o.rimOcc > 0 && !!rim;
   const twillMean = useTwill ? twillTexture().userData.mean.toFixed(4) : "0.25";
 
   const uniforms = {
@@ -266,6 +270,8 @@ export function patchCharacterMaterial(material, opts = {}) {
     tDetail: { value: detailTexture() }, uDetailScale: { value: o.detailScale }, uDetailBump: { value: o.detailBump }, uDetailAlbedo: { value: o.detailAlbedo }
   });
   if (useWash) Object.assign(uniforms, { uWashScale: { value: o.wash.scale }, uWash: { value: o.wash.amount } });
+  if (rimOcc) uniforms.uRimOcc = { value: o.rimOcc };
+  if (lips) Object.assign(uniforms, { uLipC: { value: new THREE.Vector3(...lips.c) }, uLipR: { value: new THREE.Vector3(...lips.r) }, uLipGloss: { value: lips.gloss ?? 0.6 }, uLipRatio: { value: lips.ratio ?? 2 } });
   if (usePores) Object.assign(uniforms, { uPoreScale: { value: o.pores.scale }, uPoreBump: { value: o.pores.bump } });
   if (useGrain) Object.assign(uniforms, {
     tGrain: { value: grainTexture() }, uGrainScale: { value: o.grain.scale }, uGrainBump: { value: o.grain.bump }, uGrainTone: { value: o.grain.tone ?? 0.05 }, uGrainRough: { value: o.grain.rough ?? 0.15 }
@@ -297,6 +303,8 @@ ${PERTURB}`;
   if (usePores) pars += "\nuniform float uPoreScale; uniform float uPoreBump;";
   if (useGrain) pars += "\nuniform sampler2D tGrain; uniform float uGrainScale; uniform float uGrainBump; uniform float uGrainTone; uniform float uGrainRough;";
   if (useTwill) pars += "\nuniform sampler2D tTwill; uniform float uTwillScale; uniform float uTwillBump; uniform float uTwillTone;";
+  if (rimOcc) pars += "\nuniform float uRimOcc;";
+  if (lips) pars += "\nuniform vec3 uLipC; uniform vec3 uLipR; uniform float uLipGloss; uniform float uLipRatio; float gLip = 0.0;";
   if (adapt) pars += "\nuniform vec3 uSheenDark; uniform vec3 uSheenLight; uniform vec3 uSSSDark; uniform vec3 uSSSLight; uniform vec3 uRimDark; uniform vec3 uRimLight; uniform float uLightSat; uniform float uLightCoat; uniform vec3 uDarkSpec;";
 
   // ---- fragment: albedo stage (right after color_fragment) ----
@@ -331,9 +339,16 @@ ${PERTURB}`;
   { float hl = dot(diffuseColor.rgb, ${GLSL_LUMA}); diffuseColor.rgb = max(mix(vec3(hl), diffuseColor.rgb, mix(uLightSat, 1.0, cDark)), 0.0); }   // blond reads golden, black stays untouched
 `;
   else albedo += "  gSSS = uSSSColor;\n";
+  if (lips) albedo += `  {
+    vec3 lq = (vObjPos - uLipC) / uLipR;
+    float ratio = diffuseColor.r / max(diffuseColor.g, 1e-4);
+    gLip = (1.0 - smoothstep(0.7, 1.0, length(lq))) * smoothstep(uLipRatio * 1.18, uLipRatio * 1.42, ratio);
+  }
+`;
 
   // ---- fragment: roughness stage ----
-  const roughness = useGrain ? "#include <roughnessmap_fragment>\n  roughnessFactor = clamp(roughnessFactor + (1.0 - cGrain.b) * uGrainRough, 0.045, 1.0);   // creases hold dust and dull the coat" : null;
+  let roughness = useGrain ? "#include <roughnessmap_fragment>\n  roughnessFactor = clamp(roughnessFactor + (1.0 - cGrain.b) * uGrainRough, 0.045, 1.0);   // creases hold dust and dull the coat" : null;
+  if (lips) roughness = (roughness || "#include <roughnessmap_fragment>") + "\n  roughnessFactor = mix(roughnessFactor, 0.34, gLip * uLipGloss);   // moist lips";
 
   // ---- fragment: normal stage ----
   let normalStage = "#include <normal_fragment_maps>\n";
@@ -359,7 +374,8 @@ ${PERTURB}`;
   physicalStage += "#endif";
   // near-black hair: cool the specular response (a warm sun on a dim dielectric band reads as brown), blond keeps the warm light
   if (adapt) physicalStage += "\n  material.specularColor *= mix(vec3(1.0), uDarkSpec, cDark);\n#ifdef USE_CLEARCOAT\n  material.clearcoat *= mix(uLightCoat, 1.0, cDark);\n  material.clearcoatF0 *= mix(vec3(1.0), uDarkSpec, cDark);\n#endif";
-  const hasPhysicalStage = adapt || o.sheenTint > 0;
+  if (lips) physicalStage += "\n  material.specularColor *= 1.0 + 1.8 * gLip * uLipGloss; material.specularF90 = mix(material.specularF90, 1.0, gLip * uLipGloss);";
+  const hasPhysicalStage = adapt || o.sheenTint > 0 || !!lips;
 
   // ---- fragment: environment stage ----
   const envStage = `#include <lights_fragment_maps>
@@ -373,7 +389,7 @@ ${PERTURB}`;
   // ---- fragment: rim ----
   const rimColor = adapt ? "mix(uRimLight, uRimDark, cDark)" : "uRimColor";
   const rimStage = `#include <emissivemap_fragment>
-  if (uRimStrength > 0.0) totalEmissiveRadiance += ${rimColor} * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), uRimPower) * uRimStrength;`;
+  if (uRimStrength > 0.0) totalEmissiveRadiance += ${rimColor} * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), uRimPower) * uRimStrength${rimOcc ? ` * pow(clamp(dot(diffuseColor.rgb, ${GLSL_LUMA}) / uRimOcc, 0.0, 1.0), 2.0)` : ""};`;
 
   const sssTarget = "reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );";
   const signature = hash32([pars, albedo, roughness, normalStage, physicalStage, envStage, rimStage, sss ? "sss" : "", hasPhysicalStage ? "ps" : ""].join("|"));
@@ -424,7 +440,8 @@ const mixHex = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
 //            pore layer that only exists at close range.
 //   depth 0..1: how deep the skin tone is (from the manifest's style.skin). The richness terms of the matte finish (saturation boost, warm
 //            ambient tint, red-orange terminator) are calibrated for deep brown skin and are scaled by it, so lighter skin does not turn orange.
-export function skinMaterial({ matte = 0, tier = "high", lid = false, depth = 1 } = {}) {
+// realism kit (opt-in): rimRef = linear luminance of the base skin colour (occlusion-aware rim), lips = manifest style.lips (lip gloss).
+export function skinMaterial({ matte = 0, tier = "high", lid = false, depth = 1, rimRef = 0, lips = null } = {}) {
   const k = clamp01(matte), detail = detailOf(tier), kd = k * clamp01(depth);
   const m = new THREE.MeshPhysicalMaterial({
     vertexColors: true, metalness: 0, name: lid ? "lid" : "skin",
@@ -447,7 +464,8 @@ export function skinMaterial({ matte = 0, tier = "high", lid = false, depth = 1 
     env: { spec: lerp(1, 0.55, k), diff: [lerp(1, 1.04, kd), lerp(1, 0.93, kd), lerp(1, 0.86, kd)] },
     sat: 1 + 0.09 * kd,
     pores: k > 0.01 ? { scale: 11, bump: 0.4 * k } : null,
-    key: k > 0.01 ? "skin-matte" : "skin"
+    rimOcc: rimRef, lips,
+    key: (k > 0.01 ? "skin-matte" : "skin") + (rimRef ? "-ro" : "") + (lips ? "-lips" : "")
   });
 }
 
@@ -546,7 +564,7 @@ export function softClothMaterial({ roughness = 0.86, sheenColor = 0x9fb2cc, tie
 // Every factory takes ({ tier, skinMatte }) and returns a fresh material (materials are never shared between parts).
 export const MATERIAL_FACTORY = {
   soft: (opts) => softClothMaterial({ tier: opts?.tier }),
-  skin: (opts) => skinMaterial({ matte: opts?.skinMatte ?? 0, tier: opts?.tier, depth: opts?.skinDepth ?? 1 }),
+  skin: (opts) => skinMaterial({ matte: opts?.skinMatte ?? 0, tier: opts?.tier, depth: opts?.skinDepth ?? 1, rimRef: opts?.skinRimRef ?? 0, lips: opts?.lips ?? null }),
   cloth: (opts) => clothMaterial({ tier: opts?.tier }),
   knit: (opts) => clothMaterial({ roughness: 0.95, detailScale: 90, bump: 2.0, sheen: 0.18, tier: opts?.tier }),
   denim: (opts) => denimMaterial({ tier: opts?.tier }),

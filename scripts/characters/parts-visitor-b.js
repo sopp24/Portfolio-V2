@@ -9,7 +9,7 @@ import {
 } from "./sdf.js";
 import { hairShell, withAO, boundsFrom, tint, bodyWeights, LEG_BONES, sleeve } from "./parts.js";
 import { BONE_INDEX, proximityWeights } from "./rig.js";
-import { VB_LOBE } from "./head-visitor-b.js";
+import { lobePoint } from "./head-visitor-b.js";
 import { norm3, sub3, add3, scale3, cross3 } from "./util.js";
 
 // ---------------------------------------------------------------------------------------------
@@ -821,10 +821,11 @@ function trimPart(q) {
 // gold hoop earrings, rigid on the head (the lobes of head-visitor-b.js: VB_LOBE in head-local units, head scale HS about the head centre hc)
 function hoopsPart(q, ctx) {
   const { HS, hc } = ctx;
-  const R = 0.0215, r = 0.0021;
+  const R = 0.0195, r = 0.0019;
   const hoops = [-1, 1].map((s) => {
-    const lobe = [s * VB_LOBE[0] * HS + hc[0], VB_LOBE[1] * HS + hc[1], VB_LOBE[2] * HS + hc[2]];
-    const c = [lobe[0] + s * 0.0048, lobe[1] - R + 0.0058, lobe[2] + 0.0035];
+    const lp = lobePoint(ctx.head, s);
+    const lobe = [lp[0] * HS + hc[0], lp[1] * HS + hc[1], lp[2] * HS + hc[2]];
+    const c = [lobe[0] + s * 0.0012, lobe[1] - R + 0.0022, lobe[2] - 0.0012];   // the hoop passes through the lobe
     const n = norm3([s * 1, 0, 0.14]);
     return torus(c, n, R, r);
   });
