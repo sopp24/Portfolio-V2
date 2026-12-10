@@ -9,7 +9,7 @@
 // ctx.filler, and every tab, card, gold record, clock and stored-record strip a cell of ONE localized atlas: one material, one draw.
 // Nothing here copies the photos' artwork: every label, plaque and record face is original (fictional or SIDE A branding).
 import * as THREE from "three";
-import { ROOM, CRATE, ISLAND, WALL_UNIT, WALL_RUNS, LEDGE } from "./layout.js";
+import { ROOM, CRATE, ISLAND, WALL_UNIT, WALL_RUNS, LEDGE, labelOf, planIsland as planIslandGeometry } from "./layout.js";
 import { rng, createCanvas, roundRectPath, mixHex } from "./util.js";
 import { SLEEVE, createRecord } from "./records.js";
 import { atlasPlane } from "./assets.js";
@@ -22,16 +22,6 @@ const ZERO = [0, 0, 0];
 const LEAN = .15;
 const INK = "#15183a", MARKER_BLUE = "#1f3fae", MARKER_RED = "#c8312b";
 
-// Short category names for the divider cards (keyed by the data's category ids; any other category falls back to its data label).
-const TAB_LABELS = {
-  communication: { fr: "COMMUNICATION", en: "COMMUNICATION" },
-  "graphic-design": { fr: "DESIGN & DA", en: "DESIGN & ART DIR." },
-  "audiovisual-music": { fr: "AUDIOVISUEL", en: "AUDIOVISUAL" },
-  "web-development": { fr: "WEB & APPS", en: "WEB & APPS" },
-  data: { fr: "DATA", en: "DATA" },
-  "project-management": { fr: "PROJETS & ÉVÉNEMENTS", en: "PROJECTS & EVENTS" }
-};
-const labelOf = (cat, lang) => TAB_LABELS[cat.id]?.[lang] || String(cat[lang] || cat.fr || cat.id).toUpperCase();
 // one game-hub accent per category: tints the index card and the strip of tape on the crate
 const ACCENTS = [PAL.coral, PAL.violet, PAL.cyan, PAL.mint, PAL.sun, PAL.sky];
 
@@ -266,27 +256,10 @@ function placeTab(ctx, atlas, key, { x, floorY, frontZ, slot, w, h, above, tilt 
 // The island plan: two rows of category crates sharing one column pattern (so the crates line up down the island), filler tail behind
 // ---------------------------------------------------------------------------------------------
 function planIsland(projects, categories) {
-  const byCat = new Map(categories.map((c) => [c.id, projects.filter((p) => p.categories[0] === c.id)]));
-  // Row 1's cards may hang lower than row 2's (only the frame's bottom edge limits them), so they are taller and can take two lines: the
-  // categories with the longest labels go to row 1. Each row keeps the data's order from left to right.
-  const len = (cat) => Math.max(labelOf(cat, "fr").length, labelOf(cat, "en").length);
-  const half = Math.ceil(categories.length / 2);
-  const longest = new Set(categories.slice().sort((a, b) => len(b) - len(a) || categories.indexOf(a) - categories.indexOf(b)).slice(0, half));
-  const rows = [categories.filter((c) => longest.has(c)), categories.filter((c) => !longest.has(c))].map((cats) => cats.map((cat) => {
-    const items = byCat.get(cat.id) || [];
-    if (items.length > 6) console.warn(`Category "${cat.id}" has ${items.length} projects; only 6 fit one crate.`);
-    return { cat, items: items.slice(0, 6), cols: Math.max(2, Math.min(6, items.length)), accent: ACCENTS[categories.indexOf(cat) % ACCENTS.length] };
-  }));
-  // shared column pattern (element-wise max) so the crates line up down the island; pad to the minimum width (extra column: middle crate)
-  const k = Math.max(...rows.map((r) => r.length));
-  const pattern = Array.from({ length: k }, (_, i) => Math.max(...rows.map((r) => r[i]?.cols || 0)));
-  while (pattern.reduce((a, b) => a + b, 0) < ISLAND.cols) pattern[Math.floor(k / 2)]++;
-  for (const r of rows) r.forEach((c, i) => { c.cols = pattern[i]; });
-  const widths = pattern.map((cols) => cols * CRATE.col + 2 * CRATE.wall);
-  const span = widths.reduce((a, b) => a + b, 0) + CRATE.gap * (k - 1);
-  const xs = []; let x = ISLAND.cx - span / 2;
-  for (const w of widths) { xs.push(x + w / 2); x += w + CRATE.gap; }
-  return { rows, pattern, widths, xs, span };
+  // geometry and the row split live in layout.js (shared with the Blender build); the accent tints are decoration
+  const plan = planIslandGeometry(projects, categories);
+  for (const row of plan.rows) for (const c of row) c.accent = ACCENTS[categories.indexOf(c.cat) % ACCENTS.length];
+  return plan;
 }
 
 // ---------------------------------------------------------------------------------------------

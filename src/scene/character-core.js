@@ -203,6 +203,83 @@ function twillTexture() {
   return twillTex;
 }
 
+// Knit (stockinette): columns of V-shaped stitches. KNIT_COLS stitch columns x KNIT_ROWS rows per tile; each stitch is two rounded yarn legs
+// meeting at the bottom of the cell. R = height (yarn legs), G = groove mask (1 between the legs / columns: the shadowed valleys), B = per-stitch
+// random (a little yarn irregularity). Mean of G in userData.mean (the shader keeps the average tone).
+export const KNIT_COLS = 4, KNIT_ROWS = 5;
+let knitTex = null;
+function knitTexture() {
+  if (knitTex) return knitTex;
+  const P = 32, W = KNIT_COLS * P, H = KNIT_ROWS * Math.round(P * 0.8), CH = H / KNIT_ROWS, rnd = rng(911);
+  const jitter = Array.from({ length: KNIT_COLS * KNIT_ROWS }, rnd);
+  let Hh = new Float32Array(W * H), G = new Float32Array(W * H);
+  const B = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = Math.floor(x / P), j = Math.floor(y / CH), u = ((x % P) + 0.5) / P, v = ((y % CH) + 0.5) / CH;
+    let h = 0;
+    for (const sgn of [-1, 1]) {
+      // leg: from the bottom centre (0.5, -0.15) up to (0.5 + sgn * 0.42, 1.15); distance to that segment in cell units (x scaled by the cell aspect)
+      const ax = 0.5, ay = -0.15, bx = 0.5 + sgn * 0.42, by = 1.15;
+      const abx = bx - ax, aby = (by - ay) * 0.8, px = u - ax, py = (v - ay) * 0.8;
+      const t = Math.min(1, Math.max(0, (px * abx + py * aby) / (abx * abx + aby * aby)));
+      const d = Math.hypot(px - abx * t, py - aby * t) / 0.19;
+      h = Math.max(h, Math.sqrt(Math.max(0, 1 - d * d)) * (0.85 + 0.15 * Math.sin(Math.PI * t)));
+    }
+    const o = y * W + x, r = jitter[j * KNIT_COLS + i];
+    Hh[o] = h * (0.9 + 0.1 * r); G[o] = 1 - smooth(0.0, 0.55, h); B[o] = r;
+  }
+  Hh = blurWrapped2(Hh, W, H); G = blurWrapped2(G, W, H);
+  const data = new Uint8Array(W * H * 4);
+  let meanG = 0;
+  for (let o = 0; o < W * H; o++) { data[o * 4] = Math.round(Hh[o] * 255); data[o * 4 + 1] = Math.round(G[o] * 255); data[o * 4 + 2] = Math.round(B[o] * 255); data[o * 4 + 3] = 255; meanG += data[o * 4 + 1] / 255; }
+  knitTex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
+  knitTex.wrapS = knitTex.wrapT = THREE.RepeatWrapping; knitTex.magFilter = THREE.LinearFilter; knitTex.minFilter = THREE.LinearMipmapLinearFilter;
+  knitTex.generateMipmaps = true; knitTex.anisotropy = 4; knitTex.needsUpdate = true;
+  knitTex.userData.mean = meanG / (W * H);
+  return knitTex;
+}
+function blurWrapped2(src, W, H) {
+  const out = new Float32Array(src.length);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let s = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += src[((y + dy + H) % H) * W + ((x + dx + W) % W)];
+    out[y * W + x] = s / 9;
+  }
+  return out;
+}
+// Gingham check (customer A's shirt): stripes both ways, darker where they cross. R = coverage (0.5 on a stripe, 1 at a crossing).
+let checkTex = null;
+function checkTexture() {
+  if (checkTex) return checkTex;
+  const size = 64, data = new Uint8Array(size * size * 4);
+  let mean = 0;
+  const band = (u) => smooth(0.0, 0.05, u) * (1 - smooth(0.45, 0.5, u));
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const k = Math.min(1, 0.55 * band((x + 0.5) / size) + 0.55 * band((y + 0.5) / size));
+    const o = (y * size + x) * 4; data[o] = data[o + 1] = data[o + 2] = Math.round(k * 255); data[o + 3] = 255; mean += k;
+  }
+  checkTex = dataTexture(data, size);
+  checkTex.userData.mean = mean / (size * size);
+  return checkTex;
+}
+// Dot print (customer A's cuff lining): a staggered lattice of small round dots, 2 per tile. R = dot coverage (soft edge). Mean in userData.mean.
+let dotTex = null;
+function dotTexture() {
+  if (dotTex) return dotTex;
+  const size = 64, data = new Uint8Array(size * size * 4);
+  let mean = 0;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = (x + 0.5) / size, v = (y + 0.5) / size;
+    let d = 9;
+    for (const [cx, cy] of [[0.25, 0.25], [0.75, 0.75]]) for (const ox of [-1, 0, 1]) for (const oy of [-1, 0, 1]) d = Math.min(d, Math.hypot(u - cx - ox, v - cy - oy));
+    const k = 1 - smooth(0.085, 0.125, d);
+    const o = (y * size + x) * 4; data[o] = data[o + 1] = data[o + 2] = Math.round(k * 255); data[o + 3] = 255; mean += k;
+  }
+  dotTex = dataTexture(data, size);
+  dotTex.userData.mean = mean / (size * size);
+  return dotTex;
+}
+
 // ---------------------------------------------------------------------------------------------
 // shading
 // ---------------------------------------------------------------------------------------------
@@ -249,16 +326,20 @@ const colorOf = (c) => new THREE.Color(c);
 export function patchCharacterMaterial(material, opts = {}) {
   const o = {
     detailScale: 60, detailBump: 0.4, detailAlbedo: 0.0, sss: null, rim: null, key: "char", detail: 2,
-    env: null, sat: 1, floor: 0, sheenTint: 0, grain: null, twill: null, wash: null, pores: null, adapt: null, rimOcc: 0, lips: null, ...opts
+    env: null, sat: 1, floor: 0, sheenTint: 0, grain: null, twill: null, knit: null, print: null, wash: null, pores: null, adapt: null, rimOcc: 0, lips: null, ...opts
   };
   const detail = o.detail;
   const legacyBump = detail >= 1 && o.detailBump > 0;
   const legacyAlbedo = detail >= 2 && o.detailAlbedo > 0;
   const useGrain = !!o.grain && detail >= 1, useTwill = !!o.twill && detail >= 1, useWash = !!o.wash && detail >= 1, usePores = !!o.pores && detail >= 2;
+  const useKnit = !!o.knit && detail >= 1, usePrint = !!o.print && detail >= 1;
   const useFbm = legacyBump || legacyAlbedo || useWash || usePores;
-  const useTri = useFbm || useGrain || useTwill;
+  const useTri = useFbm || useGrain || useTwill || useKnit || usePrint;
   const sss = o.sss, rim = o.rim, adapt = o.adapt, lips = o.lips, rimOcc = o.rimOcc > 0 && !!rim;
   const twillMean = useTwill ? twillTexture().userData.mean.toFixed(4) : "0.25";
+  const knitMean = useKnit ? knitTexture().userData.mean.toFixed(4) : "0.3";
+  const printTex = usePrint ? (o.print.pattern === "check" ? checkTexture() : dotTexture()) : null;
+  const printMean = usePrint ? printTex.userData.mean.toFixed(4) : "0.1";
 
   const uniforms = {
     uSSSWrap: { value: sss ? sss.wrap : 0 }, uSSSColor: { value: colorOf(sss ? sss.color : 0xffffff) },
@@ -278,6 +359,12 @@ export function patchCharacterMaterial(material, opts = {}) {
   });
   if (useTwill) Object.assign(uniforms, {
     tTwill: { value: twillTexture() }, uTwillScale: { value: o.twill.scale }, uTwillBump: { value: o.twill.bump }, uTwillTone: { value: o.twill.tone ?? 0.4 }
+  });
+  if (useKnit) Object.assign(uniforms, {
+    tKnit: { value: knitTexture() }, uKnitScale: { value: o.knit.scale }, uKnitBump: { value: o.knit.bump }, uKnitTone: { value: o.knit.tone ?? 0.3 }
+  });
+  if (usePrint) Object.assign(uniforms, {
+    tPrint: { value: printTex }, uPrintScale: { value: o.print.scale }, uPrintColor: { value: colorOf(o.print.color) }, uPrintAmount: { value: o.print.amount ?? 1 }
   });
   if (adapt) Object.assign(uniforms, {
     uSheenDark: { value: colorOf(adapt.dark.sheen) }, uSheenLight: { value: colorOf(adapt.light.sheen) },
@@ -304,6 +391,8 @@ ${PERTURB}`;
   if (useGrain) pars += "\nuniform sampler2D tGrain; uniform float uGrainScale; uniform float uGrainBump; uniform float uGrainTone; uniform float uGrainRough;";
   if (useTwill) pars += "\nuniform sampler2D tTwill; uniform float uTwillScale; uniform float uTwillBump; uniform float uTwillTone;";
   if (rimOcc) pars += "\nuniform float uRimOcc;";
+  if (useKnit) pars += "\nuniform sampler2D tKnit; uniform float uKnitScale; uniform float uKnitBump; uniform float uKnitTone;";
+  if (usePrint) pars += "\nuniform sampler2D tPrint; uniform float uPrintScale; uniform vec3 uPrintColor; uniform float uPrintAmount;";
   if (lips) pars += "\nuniform vec3 uLipC; uniform vec3 uLipR; uniform float uLipGloss; uniform float uLipRatio; float gLip = 0.0;";
   if (adapt) pars += "\nuniform vec3 uSheenDark; uniform vec3 uSheenLight; uniform vec3 uSSSDark; uniform vec3 uSSSLight; uniform vec3 uRimDark; uniform vec3 uRimLight; uniform float uLightSat; uniform float uLightCoat; uniform vec3 uDarkSpec;";
 
@@ -333,6 +422,17 @@ ${PERTURB}`;
   float cTwillFade = 1.0 - smoothstep(0.22, 0.5, cFoot * uTwillScale * ${TWILL_THREADS}.0);   // threads per pixel
   diffuseColor.rgb *= 1.0 + (mix(${twillMean}, cTwill.g, cTwillFade) - ${twillMean}) * uTwillTone + (cTwill.b - 0.5) * 0.1 * cTwillFade;
 `;
+  if (useKnit) albedo += `  vec3 cKnit = triTexO(tKnit, vObjPos * uKnitScale * vec3(1.0, 1.25, 1.0), cN, cW);
+  float cKnitFade = 1.0 - smoothstep(0.2, 0.45, cFoot * uKnitScale * ${KNIT_COLS}.0);   // stitches per pixel
+  diffuseColor.rgb *= 1.0 - (mix(${knitMean}, cKnit.g, cKnitFade) - ${knitMean}) * uKnitTone + (cKnit.b - 0.5) * 0.06 * cKnitFade;
+`;
+  if (usePrint) albedo += `  {
+    float pd = triTex(tPrint, vObjPos * uPrintScale, cW).r;
+    float pf = 1.0 - smoothstep(0.3, 0.6, cFoot * uPrintScale * 2.0);   // dots per pixel: far away the print is its average tint
+    float pl = dot(diffuseColor.rgb, ${GLSL_LUMA});
+    diffuseColor.rgb = mix(diffuseColor.rgb, uPrintColor * pl * 1.6, mix(${printMean}, pd, pf) * uPrintAmount * smoothstep(0.3, 0.55, pl));   // light lining only (not the denim roll)
+  }
+`;
   if (legacyAlbedo) albedo += "  diffuseColor.rgb *= 1.0 + (triTex(tDetail, vObjPos * uDetailScale * 0.5, cW).r - 0.5) * uDetailAlbedo;\n";
   if (adapt) albedo += `  float cDark = 1.0 - smoothstep(0.012, 0.075, dot(diffuseColor.rgb, ${GLSL_LUMA}));   // near-black hair (1) .. blond / light hair (0)
   gSSS = mix(uSSSLight, uSSSDark, cDark);
@@ -352,10 +452,11 @@ ${PERTURB}`;
 
   // ---- fragment: normal stage ----
   let normalStage = "#include <normal_fragment_maps>\n";
-  if (legacyBump || useGrain || useTwill || usePores) {
+  if (legacyBump || useGrain || useTwill || usePores || useKnit) {
     normalStage += "  {\n    vec2 dHn = vec2(0.0);   // distance-independent slopes (height per cell/thread length), faded by footprint\n";
     if (useGrain) normalStage += `    dHn += vec2(dFdx(cGrain.r), dFdy(cGrain.r)) * (uGrainBump * cGrainFade / max(cFoot * uGrainScale * ${GRAIN_CELLS}.0, 1e-5));\n`;
     if (useTwill) normalStage += `    dHn += vec2(dFdx(cTwill.r), dFdy(cTwill.r)) * (uTwillBump * cTwillFade / max(cFoot * uTwillScale * ${TWILL_THREADS}.0, 1e-5));\n`;
+    if (useKnit) normalStage += `    dHn += vec2(dFdx(cKnit.r), dFdy(cKnit.r)) * (uKnitBump * cKnitFade / max(cFoot * uKnitScale * ${KNIT_COLS}.0, 1e-5));\n`;
     if (usePores) normalStage += `    {
       float ph = triTex(tDetail, vObjPos * uPoreScale, cW).r;
       float pf = 1.0 - smoothstep(0.3, 0.75, cFoot * uPoreScale * 64.0);   // finest fbm cells per pixel
@@ -561,16 +662,48 @@ export function softClothMaterial({ roughness = 0.86, sheenColor = 0x9fb2cc, tie
   return patchCharacterMaterial(m, { detailScale: 30, detailBump: 0.35, detailAlbedo: 0.04, sss: { wrap: 0.25, color: 0x6a86b8 }, rim: { color: 0x9ab6e8, power: 2.6, strength: 0.14 }, detail: detailOf(tier), key: "soft" });
 }
 
+// Knit (chunky wool sweaters): very rough, a fuzzy sheen halo (wool fibres), stitch columns (bump + darker valleys) at close range, faded out by
+// pixel footprint at shop distance so nothing shimmers; the stripes are vertex colours.
+export function knitMaterial({ tier = "high" } = {}) {
+  const m = new THREE.MeshPhysicalMaterial({
+    vertexColors: true, roughness: 0.96, metalness: 0, sheen: 0.55, sheenColor: new THREE.Color(0xc8ccd8), sheenRoughness: 0.82, specularIntensity: 0.35, name: "knit"
+  });
+  return patchCharacterMaterial(m, {
+    detail: detailOf(tier), detailBump: 0, knit: { scale: 40, bump: 0.22, tone: 0.45 }, sss: { wrap: 0.3, color: 0xb8c4e0 }, sheenTint: 0.6,
+    env: { spec: 0.5 }, key: "knit"
+  });
+}
+// Wool cloth (the flat cap): felted, matte, a soft sheen at grazing angles, a fine fibre bump at close range.
+export function woolMaterial({ tier = "high" } = {}) {
+  const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.94, metalness: 0, sheen: 0.45, sheenColor: new THREE.Color(0xb8c2d8), sheenRoughness: 0.8, specularIntensity: 0.4, name: "wool" });
+  return patchCharacterMaterial(m, { detailScale: 150, detailBump: 0.5, detailAlbedo: 0.06, detail: detailOf(tier), sheenTint: 0.5, env: { spec: 0.6 }, key: "wool" });
+}
+// Printed cotton lining (customer A's rolled cuffs): plain cloth with a small dot print drawn in the shader (a vertex-colour print aliased),
+// faded to the print's average tint by pixel footprint.
+export function liningMaterial({ tier = "high", color = 0x8a3a2e } = {}) {
+  const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, sheen: 0.15, sheenColor: new THREE.Color(0xa0a0a0), sheenRoughness: 0.9, name: "lining" });
+  return patchCharacterMaterial(m, { detailScale: 120, detailBump: 0.6, detail: detailOf(tier), print: { scale: 80, color, amount: 0.85 }, key: "lining" });
+}
+
+// Gingham cotton shirt: the check is drawn in the shader over a plain pale vertex colour (faded to its average tint by pixel footprint).
+export function ginghamMaterial({ tier = "high", color = 0x5a7ee0 } = {}) {
+  const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.86, metalness: 0, sheen: 0.2, sheenColor: new THREE.Color(0xb0c0e0), sheenRoughness: 0.85, name: "gingham" });
+  return patchCharacterMaterial(m, { detailScale: 120, detailBump: 0.5, detail: detailOf(tier), print: { scale: 40, color, amount: 0.62, pattern: "check" }, key: "gingham" });
+}
+
 // Every factory takes ({ tier, skinMatte }) and returns a fresh material (materials are never shared between parts).
 export const MATERIAL_FACTORY = {
   soft: (opts) => softClothMaterial({ tier: opts?.tier }),
   skin: (opts) => skinMaterial({ matte: opts?.skinMatte ?? 0, tier: opts?.tier, depth: opts?.skinDepth ?? 1, rimRef: opts?.skinRimRef ?? 0, lips: opts?.lips ?? null }),
   cloth: (opts) => clothMaterial({ tier: opts?.tier }),
-  knit: (opts) => clothMaterial({ roughness: 0.95, detailScale: 90, bump: 2.0, sheen: 0.18, tier: opts?.tier }),
+  knit: (opts) => knitMaterial({ tier: opts?.tier }),
+  wool: (opts) => woolMaterial({ tier: opts?.tier }),
+  lining: (opts) => liningMaterial({ tier: opts?.tier }),
+  gingham: (opts) => ginghamMaterial({ tier: opts?.tier }),
   denim: (opts) => denimMaterial({ tier: opts?.tier }),
   nylon: (opts) => nylonMaterial({ tier: opts?.tier }),
   metal: (opts) => metalMaterial({ tier: opts?.tier }),
-  hair: (opts) => hairMaterial({ tier: opts?.tier }),
+  hair: (opts) => hairMaterial({ tier: opts?.tier, clearcoat: 0.28 * (opts?.hairGloss ?? 1), roughness: 0.45 + 0.25 * (1 - (opts?.hairGloss ?? 1)) }),
   fur: (opts) => hairMaterial({ roughness: 0.7, clearcoat: 0.03, tier: opts?.tier }),
   plain: (opts) => plainMaterial({ tier: opts?.tier }),
   shoe: (opts) => plainMaterial({ roughness: 0.46, clearcoat: 0.14, tier: opts?.tier }),

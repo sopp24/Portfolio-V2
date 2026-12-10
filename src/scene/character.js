@@ -365,7 +365,7 @@ export class Character {
       const geometries = parts.map((part) => buildGeometry(manifest, part, buffer));
       const geometry = geometries.length === 1 ? geometries[0] : mergeGeometries(geometries);
       // unknown material names fall back to cloth inside createCharacterMaterial (never undefined, never invisible)
-      const mat = createCharacterMaterial(parts[0].material, { tier: this.tier, skinMatte: this.skinMatte, skinDepth: this.skinDepth, skinRimRef: this.skinRimRef, lips: this.lips });
+      const mat = createCharacterMaterial(parts[0].material, { tier: this.tier, skinMatte: this.skinMatte, skinDepth: this.skinDepth, skinRimRef: this.skinRimRef, lips: this.lips, hairGloss: manifest.style?.hairGloss ?? 1 });
       const mesh = new THREE.SkinnedMesh(geometry, mat);
       mesh.name = parts.map((part) => part.name).join("+");
       mesh.bind(this.skeleton);

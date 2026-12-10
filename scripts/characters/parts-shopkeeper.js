@@ -1,127 +1,27 @@
-// Parts of the boss (scripts/characters/defs/shopkeeper.js): short dense black curls, red leather jacket with black V-bands, quilted
-// stand-up collar, pushed-up sleeves with forearm straps, slim red trousers, white socks, black loafers, small metal trims.
-// Everything is an SDF sculpt in character space (metres, feet at y = 0, facing +z, the character's LEFT is +x), baked by bake.mjs.
-// Shared helpers (sdf.js, parts.js, rig.js, util.js) are imported read-only; everything specific to this character lives here.
-import {
-  ellipsoid, ellipsoidAxes, ellipsoidRot, capsule, torus, roundBox, strand, union, subtract, fromFn,
-  smoothstep, mix, clamp, noise3, len3, smin, smax
-} from "./sdf.js";
-import { hairShell, scalpPoint, withAO, boundsFrom, BODY_BONES, bodyWeights } from "./parts.js";
-import { scatterRoots, coilLock, waveLock, hairPart } from "./realism.js";
-import { surfaceZ } from "./head.js";
+// Parts of the shopkeeper (scripts/characters/defs/shopkeeper.js), phase-5 cast: a blue wool flat cap with a short brim, short black curls
+// showing under it (a few loose curls on the forehead), a chunky striped knit sweater (navy, mid-blue, grey-blue and cream stripes, blue
+// sleeves with stripes, ribbed crew neck, cuffs and hem), a white shirt collar at the neck, patterned suspenders with metal clips and
+// sliders, high-waisted jeans, dark brown shoes.
+// Everything is an SDF sculpt in character space (metres, feet at y = 0, facing +z, the character's LEFT is +x), baked by bake.mjs; the
+// cap and the hair are built head-local and placed with ctx.place (rigid on the head bone).
+import { ellipsoid, ellipsoidAxes, ellipsoidRot, capsule, torus, roundBox, union, subtract, fromFn, smoothstep, mix, clamp, noise3, len3, smin, smax } from "./sdf.js";
+import { hairShell, withAO, boundsFrom } from "./parts.js";
+import { rng, v3, tintC, shade, scatterRoots, coilLock, waveLock, hairPart, polyTube } from "./realism.js";
+import { fbm, frac, line1, zoneWeights, jeansParts, T, isHi, mulc } from "./garments.js";
 import { proximityWeights } from "./rig.js";
 
 // ---------------------------------------------------------------------------------------------
-// small utilities
+// CAP LINE (head-local): the lower edge of the cap band by azimuth around the head (0 = front): low on the upper forehead, above the ears,
+// down to the occiput at the back. Hair only grows below it.
 // ---------------------------------------------------------------------------------------------
-export function rng(seed) { // mulberry32
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-const v3 = {
-  add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
-  sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
-  mul: (a, k) => [a[0] * k, a[1] * k, a[2] * k],
-  dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
-  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
-  len: (a) => Math.hypot(a[0], a[1], a[2]),
-  norm: (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; },
-  lerp: (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
-};
-const tintC = (a, b, k) => [mix(a[0], b[0], k), mix(a[1], b[1], k), mix(a[2], b[2], k)];
-const shade = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
-
-// polyline with a radius per point: nearest-point distance (min over capsules). Cheap enough for ~20 points.
-export function polyTube(pts, radii) {
-  const n = pts.length - 1;
-  let cx = 0, cy = 0, cz = 0;
-  for (const p of pts) { cx += p[0]; cy += p[1]; cz += p[2]; }
-  cx /= pts.length; cy /= pts.length; cz /= pts.length;
-  let R = 0;
-  for (const p of pts) R = Math.max(R, len3(p[0] - cx, p[1] - cy, p[2] - cz));
-  const rmax = Math.max(...radii);
-  return {
-    c: [cx, cy, cz], r: R + rmax,
-    d: (x, y, z) => {
-      let best = Infinity;
-      for (let i = 0; i < n; i++) {
-        const a = pts[i], b = pts[i + 1];
-        const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
-        const l2 = abx * abx + aby * aby + abz * abz || 1e-9;
-        const t = clamp(((x - a[0]) * abx + (y - a[1]) * aby + (z - a[2]) * abz) / l2, 0, 1);
-        const dx = x - a[0] - abx * t, dy = y - a[1] - aby * t, dz = z - a[2] - abz * t;
-        const d = Math.sqrt(dx * dx + dy * dy + dz * dz) - (radii[i] + (radii[i + 1] - radii[i]) * t);
-        if (d < best) best = d;
-      }
-      return best;
-    }
-  };
-}
-
-// Many small shapes with a uniform grid: only the shapes whose bounding sphere is near the query point are evaluated, and they are
-// merged with a smooth minimum. Used for the hundreds of hair curls.
-export function shapeCloud(shapes, { k = 0.003, cell = 0.03 } = {}) {
-  let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
-  for (const s of shapes) for (let a = 0; a < 3; a++) { mn[a] = Math.min(mn[a], s.c[a] - s.r); mx[a] = Math.max(mx[a], s.c[a] + s.r); }
-  const dim = [0, 1, 2].map((a) => Math.max(1, Math.ceil((mx[a] - mn[a]) / cell)));
-  const grid = new Array(dim[0] * dim[1] * dim[2]);
-  const idx = (i, j, l) => i + dim[0] * (j + dim[1] * l);
-  const margin = k + 0.004;
-  shapes.forEach((s, id) => {
-    const lo = [0, 1, 2].map((a) => Math.max(0, Math.floor((s.c[a] - s.r - margin - mn[a]) / cell)));
-    const hi = [0, 1, 2].map((a) => Math.min(dim[a] - 1, Math.floor((s.c[a] + s.r + margin - mn[a]) / cell)));
-    for (let l = lo[2]; l <= hi[2]; l++) for (let j = lo[1]; j <= hi[1]; j++) for (let i = lo[0]; i <= hi[0]; i++) {
-      const gi = idx(i, j, l);
-      (grid[gi] || (grid[gi] = [])).push(id);
-    }
-  });
-  const cx = (mn[0] + mx[0]) / 2, cy = (mn[1] + mx[1]) / 2, cz = (mn[2] + mx[2]) / 2;
-  const R = len3(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]) / 2;
-  const nearest = (x, y, z) => { // id of the closest shape (for colours)
-    const i = Math.floor((x - mn[0]) / cell), j = Math.floor((y - mn[1]) / cell), l = Math.floor((z - mn[2]) / cell);
-    if (i < 0 || j < 0 || l < 0 || i >= dim[0] || j >= dim[1] || l >= dim[2]) return -1;
-    const list = grid[idx(i, j, l)];
-    if (!list) return -1;
-    let best = Infinity, bi = -1;
-    for (const id of list) { const d = shapes[id].d(x, y, z); if (d < best) { best = d; bi = id; } }
-    return bi;
-  };
-  return {
-    c: [cx, cy, cz], r: R + k, nearest,
-    d: (x, y, z) => {
-      const i = Math.floor((x - mn[0]) / cell), j = Math.floor((y - mn[1]) / cell), l = Math.floor((z - mn[2]) / cell);
-      if (i < 0 || j < 0 || l < 0 || i >= dim[0] || j >= dim[1] || l >= dim[2]) return 1;
-      const list = grid[idx(i, j, l)];
-      if (!list) return 1;
-      let cur = Infinity;
-      for (let q = 0; q < list.length; q++) {
-        const s = list[q];
-        const sh = shapes[s];
-        const lower = len3(x - sh.c[0], y - sh.c[1], z - sh.c[2]) - sh.r;
-        if (cur < Infinity && lower > cur + k) continue;
-        const v = sh.d(x, y, z);
-        cur = cur === Infinity ? v : smin(cur, v, k);
-      }
-      return cur === Infinity ? 1 : cur;
-    }
-  };
-}
+const azOf = (x, z) => Math.atan2(Math.abs(x), z + 0.012);
+export const capBandY = (x, z) => 0.079 - 0.04 * Math.pow((1 - Math.cos(azOf(x, z))) / 2, 0.8);
 
 // ---------------------------------------------------------------------------------------------
-// HAIR (realism pass): short, dense, tight black curls. A root layer (the cap: a shell over the scalp, darker, with a fine coiled relief,
-// thinning to under a millimetre at an irregular hairline whose colour fades into the skin, so there is no helmet edge) + several hundred
-// small coils crawling over it, flowing away from the crown (hi ~650 fine coils, lo ~240 chunkier ones), short sparse coils along the
-// hairline, a few silhouette breakers on top, and loose wavy curls falling on the forehead. Built with the realism kit
-// (scatterRoots, coilLock, waveLock, hairPart). HEAD-LOCAL coordinates.
+// HAIR: short, dense, tight black curls under the cap. The root layer (a thin shell over the scalp with a fine coiled relief, thinning to
+// under a millimetre at an irregular hairline whose colour fades into the skin) + small coils crawling over it below the cap band (temples,
+// above the ears, the back and the nape), and loose curls falling on the forehead from under the band. Built with the realism kit.
 // ---------------------------------------------------------------------------------------------
-// the hairline by azimuth around the skull (0 = straight ahead, 90 = above the ear, 180 = nape) -> y: high on the forehead, receding at
-// the temples, a short sideburn in front of the ear, clear above the ear, down behind it to the nape. Irregular (two wobbles + noise).
 const BOSS_HAIRLINE = [[0, 0.084], [25, 0.079], [45, 0.061], [58, 0.042], [67, 0.03], [75, 0.006], [81, 0.0], [86, 0.036], [100, 0.044], [114, 0.036], [128, 0.002], [150, -0.04], [180, -0.062]];
 export function bossHairline(x, z) {
   const a = (Math.atan2(Math.abs(x), z + 0.012) * 180) / Math.PI;
@@ -131,7 +31,11 @@ export function bossHairline(x, z) {
   const t = smoothstep(K[i][0], K[i + 1][0], a);
   return mix(K[i][1], K[i + 1][1], t) + 0.0014 * Math.sin(x * 210 + z * 40) + 0.0016 * Math.sin(x * 97 + 1.3) + 0.0022 * (noise3(a * 0.35, x * 30, 4.1) - 0.5);
 }
-
+function hairFrontZ(sk, x, y) {
+  let z = 0.14;
+  while (z > 0.0 && sk.d(x, y, z) > 0) z -= 0.002;
+  return z;
+}
 export function curlyHair(ctx, opt = {}) {
   const { q, head } = ctx;
   const HAIR = opt.color || [0.04, 0.034, 0.032];
@@ -139,28 +43,25 @@ export function curlyHair(ctx, opt = {}) {
   const hi = q.hair.h < 0.0022;
   const line = bossHairline;
   const g3 = (x, y, z, c, sx, sy, sz) => Math.exp(-(((x - c[0]) / sx) ** 2 + ((y - c[1]) / sy) ** 2 + ((z - c[2]) / sz) ** 2));
-  // thickness fields (metres): volume on top and front-top, fuller sides above the ears, a soft pad at the back
-  const extra = (x, y, z) =>
-    0.026 * g3(x, y, z, [0, 0.108, 0.015], 0.066, 0.05, 0.08) +
-    0.011 * g3(x, y, z, [0, 0.094, 0.058], 0.052, 0.03, 0.038) +
-    0.015 * g3(x, y, z, [-0.072, 0.064, -0.01], 0.034, 0.05, 0.075) + 0.015 * g3(x, y, z, [0.072, 0.064, -0.01], 0.034, 0.05, 0.075) +
-    0.006 * g3(x, y, z, [0, 0.05, -0.09], 0.07, 0.06, 0.04);
-  const shell = hairShell(sk, line, { thick: 0.0092, thin: 0.0007, feather: 0.026, extra });
-  // fine coiled relief of the root layer (tight curls packed together), fading out at the hairline
+  // under the cap the hair is pressed flat; it puffs out a little below the band over the ears and at the back
+  const extra = (x, y, z) => 0.009 * g3(x, y, z, [-0.07, 0.045, -0.02], 0.03, 0.03, 0.07) + 0.009 * g3(x, y, z, [0.07, 0.045, -0.02], 0.03, 0.03, 0.07) + 0.006 * g3(x, y, z, [0, 0.03, -0.095], 0.07, 0.04, 0.04);
+  const shell = hairShell(sk, line, { thick: 0.0085, thin: 0.0007, feather: 0.022, extra });
   const relief = (x, y, z) => {
     const n1 = noise3(x * 260, y * 260, z * 260), n2 = noise3(x * 120 + 3.1, y * 120, z * 120 + 1.7);
     return (hi ? 0.0011 : 0.0016) * (1.3 * n1 * n1 + 0.7 * n2 - 0.75) * smoothstep(0.0, 0.012, y - line(x, z));
   };
+  // the part of the root layer under the cap is cut away (hidden; it would only cost triangles)
   const cap = fromFn((x, y, z) => {
-    const d = shell.d(x, y, z);
+    let d = shell.d(x, y, z);
+    d = smax(d, y - (capBandY(x, z) + 0.012), 0.004);
     if (d > 0.006 || d < -0.006) return d;
     return d - relief(x, y, z);
   }, shell.c, shell.r);
   const surf = shell.solid;
-  const C = [0, 0.03, -0.015];             // rays are cast from here
-  const crown = [0.004, 0.118, -0.035];    // the whorl: hair flows away from it
-  const S = hi ? 1 : 1.5;                  // scale of the coils per level of detail (lo cannot carry the fine ones)
-  const r0 = hi ? 0.0021 : 0.0033;
+  const C = [0, 0.03, -0.015];
+  const crown = [0.004, 0.118, -0.035];
+  const S = hi ? 1 : 1.45;
+  const r0 = hi ? 0.0021 : 0.0032;
   const locks = [];
   let seed = opt.seed ?? 11;
   const rand = rng(seed + 1);
@@ -174,45 +75,42 @@ export function curlyHair(ctx, opt = {}) {
     dir = v3.add(dir, v3.mul(n, (o.lift ?? 0.25) * (0.5 + rand())));
     const k = 0.85 + 0.35 * rand();
     locks.push(coilLock(surf, v3.sub(p, v3.mul(n, 0.003)), dir, {
-      len: (o.len ?? 0.034) * (0.8 + 0.5 * rand()) * (hi ? 1 : 1.15), grav: o.grav ?? 0.3, hover: (o.hover ?? 0.003) * S * (0.9 + 0.3 * rand()), step: hi ? 0.0024 : 0.0032,
+      len: (o.len ?? 0.016) * (0.8 + 0.5 * rand()) * (hi ? 1 : 1.1), grav: o.grav ?? 0.1, hover: (o.hover ?? 0.003) * S * (0.9 + 0.3 * rand()), step: hi ? 0.0024 : 0.0032,
       A: 0.0026 * S * k * (rand() < 0.25 ? 0.5 : 1) * (o.amp ?? 1), wl: 0.0088 * S * (0.85 + 0.35 * rand()), phase: rand() * 6.28,
       r: r0 * (o.r ?? 1) * (0.88 + 0.25 * rand()), tipCurl: rand() < 0.45 ? 0.6 : 0, lift: o.liftEnd ?? 0, seed: seed++
     }));
   };
-  // 1) the mass: roots spread evenly over the scalp
-  const above = (m) => ({ p }) => p[1] > line(p[0], p[2]) + m;
-  const mass = scatterRoots(surf, { count: Math.round((opt.count ?? 640) / (S * S)), minDist: (hi ? 0.0074 : 0.0118) * (opt.spacing ?? 1), seed: seed + 3, C, accept: above(0.004) });
+  // 1) the mass below the cap band (temples, over and behind the ears, the back, the nape)
+  const below = (m) => ({ p }) => p[1] > line(p[0], p[2]) + m && p[1] < capBandY(p[0], p[2]) - 0.002;
+  const mass = scatterRoots(surf, { count: Math.round(520 / (S * S)), minDist: (hi ? 0.0066 : 0.0104), seed: seed + 3, C, accept: below(0.004), sample: (r) => [(r() * 2 - 1) * 180, -40 + r() * 75] });
   mass.forEach((r) => grow(r));
-  const taken = mass.map((r) => r.p);
-  // 2) along the hairline (temples, sideburns, behind the ears, nape): short, thinner, sparser coils hugging the edge
+  // 2) along the hairline: short, thinner coils hugging the edge
   const edge = scatterRoots(surf, {
-    count: Math.round(150 / S), minDist: hi ? 0.0062 : 0.0098, seed: seed + 5, C, existing: taken,
-    sample: (r) => [(r() * 2 - 1) * 180, -48 + r() * 78],
-    accept: ({ p }) => { const h = p[1] - line(p[0], p[2]); return h > -0.0005 && h < 0.012; }
+    count: Math.round(130 / S), minDist: hi ? 0.0062 : 0.0098, seed: seed + 5, C, existing: mass.map((r) => r.p),
+    sample: (r) => [(r() * 2 - 1) * 180, -48 + r() * 70],
+    accept: ({ p }) => { const h = p[1] - line(p[0], p[2]); return h > -0.0005 && h < 0.012 && p[1] < capBandY(p[0], p[2]) - 0.002; }
   });
-  edge.forEach((r) => grow(r, { len: 0.017, grav: 0.65, lift: 0.1, spread: 0.6, r: 0.8, amp: 0.8, hover: 0.0022 }));
-  // 3) silhouette breakers: a few springier coils standing off the top and the sides
-  const top = scatterRoots(surf, { count: Math.round(70 / S), minDist: 0.016, seed: seed + 7, C, existing: [], sample: (r) => [(r() * 2 - 1) * 180, 10 + r() * 76], accept: above(0.025) });
-  top.forEach((r) => grow(r, { len: 0.04, lift: 1.0, grav: 0.1, spread: 1.4, liftEnd: 0.6 }));
-  // 4) loose curls falling on the forehead (and two at the temples)
-  const fringe = [
-    [-0.044, 0.079, 0.8, 0.036], [-0.029, 0.083, 0.3, 0.042], [-0.013, 0.085, -0.1, 0.034], [0.001, 0.086, 0.2, 0.044], [0.014, 0.085, -0.3, 0.036],
-    [0.028, 0.083, 0.1, 0.04], [0.043, 0.079, -0.4, 0.033]
-  ];
-  const rF = hi ? 0.0019 : 0.0029;
-  fringe.forEach(([x, y, bend, L], i) => {
+  edge.forEach((r) => grow(r, { len: 0.012, grav: 0.3, lift: 0.1, spread: 0.8, r: 0.8, amp: 0.8, hover: 0.0022 }));
+  // 3) a few springier coils escaping from under the band at the sides and the back (breaks the cap's edge)
+  const escape = scatterRoots(surf, { count: Math.round(40 / S), minDist: 0.014, seed: seed + 7, C, sample: (r) => [(r() * 2 - 1) * 180, 5 + r() * 40], accept: ({ p }) => Math.abs(p[1] - (capBandY(p[0], p[2]) - 0.006)) < 0.006 && Math.abs(azOf(p[0], p[2])) > 0.75 });
+  escape.forEach((r) => grow(r, { len: 0.02, lift: 0.45, grav: 0.3, spread: 1.2, liftEnd: 0.25 }));
+  // 4) loose curls falling on the forehead from under the band (and two at the temples)
+  const fringe = [[-0.05, 0.5, 0.028], [-0.034, 0.2, 0.034], [-0.017, -0.1, 0.03], [0.0, 0.25, 0.036], [0.018, -0.25, 0.03], [0.035, 0.1, 0.033], [0.05, -0.4, 0.027]];
+  const rF = hi ? 0.0019 : 0.0028;
+  fringe.forEach(([x, bend, L], i) => {
+    const y = capBandY(x, 0.08) + 0.004;
     const z = hairFrontZ(sk, x, y);
     locks.push(waveLock({
-      p: [x, y + 0.002, z - 0.003], dir: [bend * 0.016 + (rand() - 0.5) * 0.01, -0.03 - 0.008 * rand(), 0.012 + 0.006 * rand()], len: L * (0.9 + 0.3 * rand()),
-      amp: 0.0045 + 0.0018 * rand(), waves: 2.2 + rand() * 1.2, r: rF * (0.92 + 0.2 * rand()), droop: 0.003, side: i % 2 ? 1 : -1
+      p: [x, y, z + 0.001], dir: [bend * 0.016 + (rand() - 0.5) * 0.008, -0.03 - 0.008 * rand(), 0.014 + 0.006 * rand()], len: L * (0.9 + 0.3 * rand()),
+      amp: 0.0042 + 0.0016 * rand(), waves: 2.0 + rand() * 1.1, r: rF * (0.92 + 0.2 * rand()), droop: 0.003, side: i % 2 ? 1 : -1
     }));
   });
   const skinEdge = (opt.skin || [0.3, 0.205, 0.17]).map((v) => v * 0.62);
   const part = hairPart(ctx, {
     name: "hair", cap, locks, k: hi ? 0.0016 : 0.0026, capK: hi ? 0.0024 : 0.0034,
     color: { root: [HAIR[0] * 0.5, HAIR[1] * 0.5, HAIR[2] * 0.52], base: HAIR, tip: [HAIR[0] * 1.45, HAIR[1] * 1.35, HAIR[2] * 1.3], var: 0.4 },
-    h: q.hair.h, tris: q.hair.tris, error: hi ? 0.004 : 0.012,
-    bounds: { min: [-0.135, -0.075, -0.17], max: [0.135, 0.19, 0.145] },
+    h: q.hair.h, tris: q.hair.tris, error: hi ? 0.012 : 0.02,
+    bounds: { min: [-0.125, -0.075, -0.16], max: [0.125, 0.1, 0.14] },
     hairline: (lp) => 1 - smoothstep(0.0, 0.009, lp[1] - line(lp[0], lp[2])), skinEdge,
     ao: { small: 0.004, large: 0.02, strength: 0.65 }
   });
@@ -220,79 +118,113 @@ export function curlyHair(ctx, opt = {}) {
   return [part];
 }
 
-
-// z of the hair surface in front of the forehead at (x, y) (head-local): just in front of the skull
-function hairFrontZ(sk, x, y) {
-  let z = 0.14;
-  while (z > 0.0 && sk.d(x, y, z) > 0) z -= 0.002;
-  return z;
+// ---------------------------------------------------------------------------------------------
+// FLAT CAP (head-local): a soft, puffy blue wool crown pulled a little forward, eight panels with stitched seams radiating from a covered
+// button, a band hugging the head over the hair, and a short stiff brim that dips slightly. Material: wool (cloth with a fuzzy sheen).
+// ---------------------------------------------------------------------------------------------
+const CAP_C = { base: [0.2, 0.31, 0.5], dark: [0.12, 0.19, 0.33], light: [0.3, 0.42, 0.62] };
+export function capPart(ctx) {
+  const { head, q } = ctx;
+  const sk = head.raw;
+  const hi = q.hair.h < 0.0022;
+  const top = [0, 0.152, 0.016];                                     // the button
+  const cushion = ellipsoidRot(0, 0.103, 0.03, 0.1, 0.05, 0.123, 0.16, 0, 0);
+  const brimTopY = (x, z) => 0.0835 - Math.max(0, z - 0.07) * 0.3 - 3 * x * x;
+  const brim = fromFn((x, y, z) => {
+    const plan = (Math.hypot(x / 0.083, (z - 0.06) / 0.094) - 1) * 0.08;
+    const slab = Math.abs(y - (brimTopY(x, z) - 0.0032)) - 0.0032;
+    return smax(smax(slab, plan, 0.003), 0.045 - z, 0.004);
+  }, [0, 0.08, 0.11], 0.1);
+  // panel seams: 8 meridians through the button (shallow grooves), + the seam where the crown meets the band
+  const seams = (x, y, z) => {
+    const a = Math.atan2(x - top[0], z - top[2]);
+    const k = Math.abs(((a / (Math.PI / 4)) % 1 + 1) % 1 - 0.5) * 2;   // 1 on a seam
+    const dist = (1 - k) * Math.hypot(x - top[0], z - top[2]) * (Math.PI / 8);
+    return 0.0009 * Math.exp(-((dist / 0.0016) ** 2)) * smoothstep(0.007, 0.02, Math.hypot(x - top[0], z - top[2]));
+  };
+  const body = fromFn((x, y, z) => {
+    const band = sk.d(x, y, z) - 0.0175;
+    let d = smin(band, cushion.d(x, y, z), 0.028);
+    d = smax(d, capBandY(x, z) - y, 0.004);
+    if (Math.abs(d) < 0.01) {
+      d += seams(x, y, z);
+      d -= 0.0016 * (noise3(x * 30, y * 30, z * 30) - 0.5) + 0.0008 * (noise3(x * 70 + 2, y * 70, z * 70) - 0.5); // soft wool lumps
+    }
+    return d;
+  }, [0, 0.09, 0.0], 0.2);
+  const button = ellipsoid(top[0], top[1] - 0.001, top[2], 0.0075, 0.0038, 0.0075);
+  const shape = union(0.0045, union(0.002, body, button), brim);
+  const world = ctx.place(shape);
+  const colorFn = (p) => {
+    const [x, y, z] = ctx.local(p);
+    const n = fbm(x + 3.1, y, z, 60);
+    let c = tintC(CAP_C.base, n > 0.5 ? CAP_C.light : CAP_C.dark, Math.abs(n - 0.5) * 0.9);   // heathered wool
+    c = mulc(c, 0.95 + 0.1 * noise3(x * 400, y * 400, z * 400));
+    const s = seams(x, y, z) / 0.0009;
+    c = tintC(c, CAP_C.dark, s * 0.45);
+    if (brim.d(x, y, z) < 0.001 && body.d(x, y, z) > 0.001) c = tintC(c, CAP_C.dark, y < brimTopY(x, z) - 0.003 ? 0.5 : 0.15);   // brim (darker underside)
+    if (button.d(x, y, z) < 0.0008) c = tintC(c, CAP_C.dark, 0.3);
+    return c;
+  };
+  const hs = ctx.HS, hc = ctx.hc;
+  const b = { min: [-0.12, 0.02, -0.15], max: [0.12, 0.17, 0.175] };
+  return {
+    name: "cap", material: "wool", shape: world, min: b.min.map((v, i) => v * hs + hc[i]), max: b.max.map((v, i) => v * hs + hc[i]),
+    h: hi ? 0.0022 : 0.0034, tris: hi ? 7000 : 2300, lipschitz: 1.5, error: hi ? 0.006 : 0.02,
+    color: withAO(colorFn, world, { small: 0.006, large: 0.025, strength: 0.5 }), rigid: "head", lockBorder: false
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
-// BODY GEOMETRY (character space)
+// body helpers
 // ---------------------------------------------------------------------------------------------
-// hi / lo budget picker (the character builder gives hi bodies a 5.5 mm voxel, lo bodies 8 mm)
-const isHi = (q) => q.body.h < 0.007;
 export const armOf = (s) => ({ sh: [s * 0.185, 1.425, 0], el: [s * 0.24, 1.145, 0], wr: [s * 0.285, 0.89, 0.02] });
-const gradOf = (sdf, p, e = 0.0015) => {
-  const g = [sdf.d(p[0] + e, p[1], p[2]) - sdf.d(p[0] - e, p[1], p[2]), sdf.d(p[0], p[1] + e, p[2]) - sdf.d(p[0], p[1] - e, p[2]), sdf.d(p[0], p[1], p[2] + e) - sdf.d(p[0], p[1], p[2] - e)];
-  return v3.norm(g);
-};
-// Newton-project a point onto the zero level set of an SDF
+const gradOf = (sdf, p, e = 0.0015) => v3.norm([sdf.d(p[0] + e, p[1], p[2]) - sdf.d(p[0] - e, p[1], p[2]), sdf.d(p[0], p[1] + e, p[2]) - sdf.d(p[0], p[1] - e, p[2]), sdf.d(p[0], p[1], p[2] + e) - sdf.d(p[0], p[1], p[2] - e)]);
 export function snapToSurface(sdf, p, iters = 7) {
   let q = p.slice();
-  for (let i = 0; i < iters; i++) {
-    const d = sdf.d(q[0], q[1], q[2]);
-    const g = gradOf(sdf, q);
-    q = [q[0] - g[0] * d, q[1] - g[1] * d, q[2] - g[2] * d];
-  }
+  for (let i = 0; i < iters; i++) { const d = sdf.d(q[0], q[1], q[2]); const g = gradOf(sdf, q); q = [q[0] - g[0] * d, q[1] - g[1] * d, q[2] - g[2] * d]; }
   return q;
 }
-// Catmull-Rom through control points, `per` samples per span
 function spline3(pts, per = 8) {
   const out = [];
   const P = (i) => pts[Math.max(0, Math.min(pts.length - 1, i))];
   for (let i = 0; i < pts.length - 1; i++) {
     for (let k = 0; k < per; k++) {
       const t = k / per;
-      const q = [0, 1, 2].map((a) => 0.5 * ((2 * P(i)[a]) + (-P(i - 1)[a] + P(i + 1)[a]) * t + (2 * P(i - 1)[a] - 5 * P(i)[a] + 4 * P(i + 1)[a] - P(i + 2)[a]) * t * t + (-P(i - 1)[a] + 3 * P(i)[a] - 3 * P(i + 1)[a] + P(i + 2)[a]) * t * t * t));
-      out.push(q);
+      out.push([0, 1, 2].map((a) => 0.5 * ((2 * P(i)[a]) + (-P(i - 1)[a] + P(i + 1)[a]) * t + (2 * P(i - 1)[a] - 5 * P(i)[a] + 4 * P(i + 1)[a] - P(i + 2)[a]) * t * t + (-P(i - 1)[a] + 3 * P(i)[a] - 3 * P(i + 1)[a] + P(i + 2)[a]) * t * t * t)));
     }
   }
   out.push(pts[pts.length - 1].slice());
   return out;
 }
-// A band lying on a surface: control points [x, y, z, width] (z is only a starting guess), snapped on `surf`. Returns f(x, y, z) -> signed
-// "inside" distance in metres (positive inside the band; the band half-width varies along the path).
-export function surfaceBand(surf, ctrl, per = 7) {
-  const dense = spline3(ctrl.map((c) => [c[0], c[1], c[2], c[3]].slice(0, 4)).map((c) => c), per);
-  // spline3 works on 3 axes: interpolate the width separately
-  const w = spline3(ctrl.map((c) => [c[3], 0, 0]), per).map((c) => c[0]);
-  const pts = dense.map((c) => snapToSurface(surf, [c[0], c[1], c[2]]));
+// A band lying on a surface along control points [x, y, z] (z is only a starting guess; snapped onto `surf`), half-width w.
+// Returns at(p) -> { inside (metres, > 0 inside the band), along (metres from the start), across (0 centre .. 1 edge) } or null far away.
+function surfaceStrap(surf, ctrl, w, per = 7) {
+  const pts = spline3(ctrl, per).map((c) => snapToSurface(surf, c));
   const segs = [];
+  let acc = 0;
   for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i], b = pts[i + 1];
-    const ab = v3.sub(b, a);
-    segs.push({ a, ab, l2: v3.dot(ab, ab) || 1e-9, w0: w[i], w1: w[i + 1] });
+    const a = pts[i], ab = v3.sub(pts[i + 1], a), l = v3.len(ab);
+    segs.push({ a, ab, l2: l * l || 1e-9, s0: acc, l });
+    acc += l;
   }
   let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
-  const wmax = Math.max(...w);
-  for (const p of pts) for (let a = 0; a < 3; a++) { mn[a] = Math.min(mn[a], p[a] - wmax - 0.01); mx[a] = Math.max(mx[a], p[a] + wmax + 0.01); }
-  return (x, y, z) => {
-    if (x < mn[0] || x > mx[0] || y < mn[1] || y > mx[1] || z < mn[2] || z > mx[2]) return -1;
-    let best = -1;
-    for (let i = 0; i < segs.length; i++) {
-      const sg = segs[i];
+  for (const p of pts) for (let a = 0; a < 3; a++) { mn[a] = Math.min(mn[a], p[a] - w - 0.02); mx[a] = Math.max(mx[a], p[a] + w + 0.02); }
+  const at = (x, y, z) => {
+    if (x < mn[0] || x > mx[0] || y < mn[1] || y > mx[1] || z < mn[2] || z > mx[2]) return null;
+    let best = Infinity, along = 0;
+    for (const sg of segs) {
       const t = clamp(((x - sg.a[0]) * sg.ab[0] + (y - sg.a[1]) * sg.ab[1] + (z - sg.a[2]) * sg.ab[2]) / sg.l2, 0, 1);
       const dx = x - sg.a[0] - sg.ab[0] * t, dy = y - sg.a[1] - sg.ab[1] * t, dz = z - sg.a[2] - sg.ab[2] * t;
-      const v = sg.w0 + (sg.w1 - sg.w0) * t - Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (v > best) best = v;
+      const d = dx * dx + dy * dy + dz * dz;
+      if (d < best) { best = d; along = sg.s0 + t * sg.l; }
     }
-    return best;
+    const dist = Math.sqrt(best);
+    return { inside: w - dist, along, across: dist / w };
   };
+  return { at, pts, length: acc, end: pts[pts.length - 1], start: pts[0] };
 }
-
-// elliptic loft (hem -> chest) used for the jacket body: knots [y, a (half width), b (half depth), zc]
+// elliptic loft: knots [y, a (half width), b (half depth), zc]
 function loft(knots, k = 0.004) {
   const ys = knots.map((q) => q[0]);
   const at = (y) => {
@@ -307,14 +239,10 @@ function loft(knots, k = 0.004) {
   const y0 = ys[0], y1 = ys[ys.length - 1];
   return fromFn((x, y, z) => {
     const kn = at(y);
-    const px = x / kn[1], pz = (z - kn[3]) / kn[2];
-    const rho = Math.sqrt(px * px + pz * pz);
-    const dr = (rho - 1) * Math.min(kn[1], kn[2]) * 0.92;
-    return smax(dr, smax(y0 - y, y - y1, k), k);
+    const rho = Math.hypot(x / kn[1], (z - kn[3]) / kn[2]);
+    return smax((rho - 1) * Math.min(kn[1], kn[2]) * 0.92, smax(y0 - y, y - y1, k), k);
   }, [0, (y0 + y1) / 2, 0], 0.5);
 }
-
-// distance along / around an arm axis a -> b : { t (0..1 along), r (radial distance), ang }
 function axisFrame(a, b) {
   const ab = v3.sub(b, a), l = v3.len(ab), u = v3.mul(ab, 1 / l);
   let e1 = v3.cross(u, [0, 0, 1]);
@@ -324,561 +252,304 @@ function axisFrame(a, b) {
   return (x, y, z) => {
     const d = [x - a[0], y - a[1], z - a[2]];
     const s = v3.dot(d, u);
-    const p1 = v3.dot(d, e1), p2 = v3.dot(d, e2);
-    return { s, t: s / l, r: Math.hypot(p1, p2), ang: Math.atan2(p2, p1), len: l };
+    return { s, t: s / l, r: Math.hypot(v3.dot(d, e1), v3.dot(d, e2)), ang: Math.atan2(v3.dot(d, e2), v3.dot(d, e1)), len: l };
   };
 }
 
 // ---------------------------------------------------------------------------------------------
-// LEATHER FOLDS: soft, glossy, large-scale undulations + a few pinch creases. Returns metres (+ = outwards).
+// CHUNKY STRIPED KNIT SWEATER: loose body tucked into the jeans (bloused over the waistband), dropped shoulders, full sleeves bunching above
+// ribbed cuffs, ribbed crew neck. Stripes are vertex colours (heathered yarns: each stripe mixes two tones); the knit stitch itself is the
+// runtime `knit` material (stitch columns + rows at close range).
 // ---------------------------------------------------------------------------------------------
-// Smooth drape wrinkles: domain-warped directional waves in patches (soft pinched valleys, wide glossy ridges) + big lumps. No ridged noise:
-// sharp ridge lines turned into stair-steps at the voxel scale.
-let FOLD_FINE = 1; // set per level of detail by jacketParts (the lo voxel cannot carry the fine crinkles)
-function leatherFolds(x, y, z, amp = 1) {
-  const w1 = noise3(x * 5 + 2, y * 5, z * 5 + 7) - 0.5;
-  const w2 = noise3(x * 5 + 9, y * 5 + 3, z * 5) - 0.5;
-  const lump = noise3(x * 6.5 + 3.1, y * 5.0, z * 6.5 + 1.7) - 0.5;
-  const e1 = 0.15 + 0.85 * smoothstep(0.3, 0.7, noise3(x * 4 + 1, y * 4, z * 4 + 5));
-  const e2 = 0.15 + 0.85 * smoothstep(0.3, 0.7, noise3(x * 4 + 6, y * 4 + 2, z * 4));
-  const s1 = Math.sin((x * 0.35 - y * 0.9 + z * 0.2) * 66 + w1 * 8);
-  const s2 = Math.sin((-x * 0.6 - y * 0.7 + z * 0.3) * 50 + w2 * 8 + 1.7);
-  const sH = Math.sin(y * 108 + w1 * 10 + x * 12);
-  const waist = smoothstep(1.2, 1.1, y);
-  const sharp = (v) => Math.pow(0.5 + 0.5 * v, 1.8) - 0.33;
-  // second octave: crinkles about 16 mm apart, in patches, anisotropic (they run across the chest and above the belt, diagonally from the
-  // armholes), about 2.5 mm deep
-  let fine = 0;
-  if (FOLD_FINE > 0) {
-    // meandering creases: the direction rotates slowly over the surface and the phase is strongly warped, so they never read as ribbing
-    const pe = smoothstep(0.42, 0.74, noise3(x * 6 + 11, y * 6 + 2, z * 6 + 3));
-    const pe2 = smoothstep(0.44, 0.76, noise3(x * 5.5 + 4, y * 5.5 + 8, z * 5.5 + 13));
-    const w3 = noise3(x * 8 + 5, y * 8 + 1, z * 8) - 0.5;
-    const w4 = noise3(x * 13 + 2, y * 13 + 9, z * 13 + 6) - 0.5;
-    const a1 = 6.28 * noise3(x * 2.6 + 7, y * 2.6, z * 2.6 + 1), a2 = 6.28 * noise3(x * 2.4 + 3, y * 2.4 + 5, z * 2.4);
-    const c1 = Math.sin((x * Math.cos(a1) * 0.8 + y * Math.sin(a1) + z * 0.25 * Math.cos(a1 * 2)) * 300 + w3 * 9 + w4 * 4);
-    const c2 = Math.sin((x * Math.cos(a2) + y * Math.sin(a2) * 0.7 + z * 0.2) * 260 + w3 * 8 + w4 * 5 + 2.1);
-    const belt = smoothstep(1.2, 1.04, y) * smoothstep(0.96, 1.0, y);
-    // the sleeves have their own bunching: keep the crinkles to the torso (fading out over the shoulder / upper arm)
-    const torso = 1 - smoothstep(0.1, 0.17, Math.abs(x));
-    fine = FOLD_FINE * 0.0024 * torso * (pe * (0.7 + 0.6 * belt) * sharp(c1) + pe2 * 0.8 * sharp(c2));
-  }
-  return amp * (0.0104 * lump + 0.0046 * e1 * sharp(s1) + 0.0034 * e2 * sharp(s2) + 0.0038 * waist * sharp(sH) + fine);
-}
-
-// ---------------------------------------------------------------------------------------------
-// COLOURS
-// ---------------------------------------------------------------------------------------------
-export const RED = [0.64, 0.04, 0.05];
-export const RED_RIM = [0.68, 0.075, 0.045];
-export const BLACK_LEATHER = [0.05, 0.05, 0.056];
-const SILVER = [0.62, 0.63, 0.66];
-const GUNMETAL = [0.2, 0.2, 0.22];
-const WHITE_SOCK = [0.86, 0.86, 0.84];
-
-// ---------------------------------------------------------------------------------------------
-// RED LEATHER JACKET: body + sleeves (pushed up, bunched), black V-bands, shoulder / outer-sleeve bands, placket, snap flap pocket,
-// slanted zip pocket, quilted stand-up collar, ribbed waistband, belt, forearm straps, metal trims.
-// Returns a list of part specs (character space).
-// ---------------------------------------------------------------------------------------------
-const STRAP_S = 0.097; // forearm strap position along the sleeve (from the elbow)
-export function jacketParts(q, { skin }) {
+export const KNIT = {
+  navy: [0.075, 0.095, 0.18], navy2: [0.11, 0.14, 0.24], blue: [0.14, 0.26, 0.56], blue2: [0.2, 0.33, 0.62],
+  grey: [0.33, 0.39, 0.5], grey2: [0.46, 0.52, 0.61], cream: [0.84, 0.8, 0.7], rib: [0.08, 0.1, 0.19]
+};
+// torso stripes, top to bottom: [y from, y to, colour A, colour B (heather), heather amount]
+const TORSO_STRIPES = [
+  [1.425, 9, "grey2", "grey", 0.5], [1.408, 1.425, "cream", "grey2", 0.25], [1.372, 1.408, "navy", "navy2", 0.3], [1.364, 1.372, "grey", "grey2", 0.3],
+  [1.33, 1.364, "navy", "navy2", 0.3], [1.321, 1.33, "cream", "cream", 0.1], [1.288, 1.321, "grey", "blue2", 0.4], [1.252, 1.288, "navy", "navy2", 0.35],
+  [1.243, 1.252, "grey2", "grey", 0.3], [1.2, 1.243, "navy", "navy2", 0.3], [1.191, 1.2, "cream", "grey2", 0.2], [1.16, 1.191, "blue", "blue2", 0.35], [-9, 1.16, "navy", "navy2", 0.3]
+];
+// sleeve stripes by distance from the shoulder point along the arm (metres): the upper arm striped like the yoke, the forearm plain blue
+const SLEEVE_STRIPES = [
+  [-9, 0.05, "grey2", "grey", 0.5], [0.05, 0.062, "cream", "grey2", 0.25], [0.062, 0.1, "navy", "navy2", 0.3], [0.1, 0.11, "grey", "grey2", 0.3],
+  [0.11, 0.15, "blue", "blue2", 0.35], [0.15, 0.158, "cream", "cream", 0.1], [0.158, 0.2, "grey", "blue2", 0.45], [0.2, 0.27, "blue", "blue2", 0.35],
+  [0.27, 0.278, "cream", "grey2", 0.2], [0.278, 0.29, "grey", "grey2", 0.3], [0.29, 9, "blue", "blue2", 0.35]
+];
+const stripeAt = (list, v) => { for (const s of list) if (v >= s[0] && v < s[1]) return s; return list[list.length - 1]; };
+const CUFF_L = 0.055; // rib cuff length
+export function sweaterParts(q) {
   const parts = [];
-  const CUFF_T = 0.5; // the sleeve ends half way down the forearm
   const sleeves = [1, -1].map((s) => {
     const { sh, el, wr } = armOf(s);
-    const cuff = v3.lerp(el, wr, CUFF_T);
     const u = v3.norm(v3.sub(wr, el));
-    const frame = axisFrame(el, wr);
-    const sC = v3.len(v3.sub(cuff, el));
-    // bunched, compressed sleeve below the elbow: ring folds with an irregular phase
+    const end = v3.add(wr, v3.mul(u, 0.004));                          // the cuff covers the wrist bone
+    const cuffA = v3.sub(end, v3.mul(u, CUFF_L));
+    const frame = axisFrame(el, end);
+    const upFrame = axisFrame(sh, el);
+    // bunching above the cuff and in the elbow: irregular ring folds
     const bunch = (x, y, z) => {
       const f = frame(x, y, z);
-      if (f.s < -0.02 || f.s > sC + 0.03) return 0;
-      const env = smoothstep(0.004, 0.034, f.s) * (1 - 0.5 * smoothstep(sC - 0.02, sC, f.s)) * (1 - 0.8 * smoothstep(0.024, 0.012, Math.abs(f.s - STRAP_S)));
-      const warp = noise3(x * 24, y * 24, z * 24) - 0.5;
-      const lump = noise3(x * 11 + 3 * s, y * 11, z * 11) - 0.5;
-      const amp = 0.5 + 1.0 * noise3(f.ang * 1.3 + 4 * s, f.s * 20, 3.3);
-      const sh = f.s + 0.011 * Math.cos(f.ang + 0.8 * s) + 0.012 * lump; // tilted, irregular rings
-      const r1 = Math.pow(Math.abs(Math.sin((sh / 0.0265) * Math.PI + 3.0 * warp)), 0.7);
-      const r2 = Math.pow(Math.abs(Math.sin((sh / 0.0132) * Math.PI + 0.8 + 2.0 * warp)), 0.8);
-      return env * (amp * (0.0044 * r1 - 0.0027) + 0.0016 * (r2 - 0.62) + 0.0034 * lump);
+      if (f.s < -0.06 || f.s > f.len + 0.01) return 0;
+      const cuffS = f.len - CUFF_L;
+      const env = Math.exp(-(((f.s - (cuffS - 0.035)) / 0.04) ** 2)) * 1.1 + Math.exp(-((f.s / 0.05) ** 2)) * 0.7;
+      const warp = noise3(x * 20, y * 20, z * 20) - 0.5;
+      const sh2 = f.s + 0.01 * Math.cos(f.ang + 0.8 * s) + 0.01 * warp;
+      return env * (0.0042 * (Math.pow(Math.abs(Math.sin((sh2 / 0.024) * Math.PI + 2 * warp)), 0.7) - 0.55));
     };
-    const upper = capsule(sh, el, 0.0405, 0.0392);
-    const delt = ellipsoid(sh[0] + s * 0.004, sh[1] - 0.002, sh[2], 0.0415, 0.043, 0.041);
-    const elbow = ellipsoid(el[0] + s * 0.004, el[1] - 0.004, el[2] - 0.012, 0.0432, 0.049, 0.0425);
-    const lowerRaw = capsule(el, v3.add(cuff, v3.mul(u, 0.03)), 0.0432, 0.0495);
+    const upper = capsule(sh, el, 0.058, 0.0505);
+    const delt = ellipsoid(sh[0] + s * 0.006, sh[1] - 0.006, sh[2], 0.06, 0.058, 0.058);
+    const elbow = ellipsoid(el[0] + s * 0.004, el[1] - 0.004, el[2] - 0.012, 0.051, 0.054, 0.05);
+    const lowerRaw = capsule(el, cuffA, 0.0505, 0.046);
     const lower = { c: lowerRaw.c, r: lowerRaw.r + 0.01, d: (x, y, z) => lowerRaw.d(x, y, z) - bunch(x, y, z) };
-    let sl = union(0.026, upper, delt, elbow, lower);
-    const slFull = sl; // flat end at the cuff (the rolled rim is added below)
-    sl = { c: slFull.c, r: slFull.r, d: (x, y, z) => smax(slFull.d(x, y, z), (x - cuff[0]) * u[0] + (y - cuff[1]) * u[1] + (z - cuff[2]) * u[2], 0.002) };
-    const rim = torus(v3.add(cuff, v3.mul(u, 0.0015)), u, 0.0462, 0.0064);
-    sl = union(0.006, sl, rim);
-    const hole = capsule(v3.sub(cuff, v3.mul(u, 0.04)), v3.add(cuff, v3.mul(u, 0.12)), 0.0338, 0.0338);
-    sl = subtract(sl, hole, 0.003);
-    return { s, sh, el, wr, cuff, u, shape: sl, sC, frame };
-  });
-
-  // torso
-  const body = loft([
-    [0.985, 0.1395, 0.0925, 0.0], [1.04, 0.145, 0.096, 0.0], [1.12, 0.143, 0.095, 0.0], [1.21, 0.144, 0.097, 0.002],
-    [1.30, 0.143, 0.1, 0.004], [1.38, 0.152, 0.097, 0.002], [1.43, 0.15, 0.09, -0.002]
-  ], 0.008);
-  const upperChest = ellipsoid(0, 1.402, 0.0, 0.146, 0.07, 0.09);
-  const trap = ellipsoid(0, 1.468, -0.018, 0.078, 0.036, 0.066);
-  const shoulders = [-1, 1].map((s) => capsule([s * 0.05, 1.456, -0.012], [s * 0.19, 1.418, 0], 0.041, 0.0475));
-  // the body without the arms: what the torso bones own (used by jacketWeights)
-  const torsoCore = union(0.04, body, upperChest, trap, ...[-1, 1].map((s) => capsule([s * 0.05, 1.456, -0.012], [s * 0.115, 1.44, -0.006], 0.041, 0.043)));
-  // the torso masses blend softly; the sleeves join with a tight blend so no web forms between the arm and the body (the arms hang 5 cm away)
-  let base = union(0.022, union(0.06, body, upperChest, trap, ...shoulders), ...sleeves.map((sl) => sl.shape));
-  base = subtract(base, capsule([0, 1.4, -0.012], [0, 1.72, -0.012], 0.05, 0.05), 0.01);
-  const baseJ = { c: base.c, r: base.r, d: base.d };
-
-  // black bands, laid on the base surface
-  const bandCtrl = (s) => [
-    // V-band: shoulder -> apex low centre (wide at the shoulder, narrow at the apex)
-    [[s * 0.152, 1.452, 0.01, 0.031], [s * 0.132, 1.41, 0.07, 0.0275], [s * 0.1, 1.325, 0.1, 0.021], [s * 0.066, 1.215, 0.105, 0.0175], [s * 0.034, 1.118, 0.098, 0.014], [s * 0.01, 1.062, 0.095, 0.0115]],
-    // shoulder band: neck base -> outer shoulder, then down the outer sleeve to the cuff
-    [[s * 0.07, 1.492, -0.012, 0.0135], [s * 0.12, 1.485, -0.01, 0.0135], [s * 0.17, 1.468, -0.008, 0.0135], [s * 0.226, 1.41, -0.006, 0.0135], [s * 0.246, 1.30, -0.004, 0.0135], [s * 0.262, 1.19, -0.004, 0.0135], [s * 0.275, 1.1, -0.006, 0.0135], [s * 0.285, 1.04, -0.008, 0.0135]]
-  ];
-  const bands = [1, -1].flatMap((s) => bandCtrl(s)).map((c) => surfaceBand(baseJ, c));
-  const bandVal = (x, y, z) => {
-    let b = -1;
-    for (let i = 0; i < bands.length; i++) { const v = bands[i](x, y, z); if (v > b) b = v; }
-    return b;
-  };
-  FOLD_FINE = isHi(q) ? 1 : 0.55;
-  const upperFrames = [1, -1].map((s) => axisFrame(armOf(s).sh, armOf(s).el));
-  const gate = (z, z0 = 0.02) => smoothstep(z0, z0 + 0.025, z);
-  // emboss field (metres, + = outwards): bands, placket, snap flap pocket, zip pocket + creases
-  const decor = (x, y, z) => {
-    let e = 0;
-    const bv = bandVal(x, y, z);
-    if (bv > -0.003) e += 0.0036 * smoothstep(-0.0006, 0.0022, bv);
-    const ax = Math.abs(x);
-    // placket (front centre) with stitch grooves and the centre slit
-    if (ax < 0.03 && z > 0.02 && y > 1.03 && y < 1.472) {
-      const g = gate(z) * smoothstep(1.03, 1.06, y) * smoothstep(1.472, 1.45, y);
-      e += g * (0.0022 * smoothstep(0.0195, 0.0165, ax) - 0.0011 * Math.exp(-(((ax - 0.0215) / 0.0014) ** 2)) - 0.0016 * Math.exp(-((x / 0.0011) ** 2)));
-    }
-    // snap flap pocket (wearer's right chest)
-    if (x < -0.04 && x > -0.14 && y > 1.19 && y < 1.3 && z > 0.02) {
-      const cx = -0.09, cy = 1.247, hw = 0.032, hh = 0.034, r = 0.012;
-      const qx = Math.abs(x - cx) - hw + r, qy = Math.abs(y - cy) - hh + r;
-      const d2 = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
-      e += gate(z) * (0.0032 * smoothstep(0.0008, -0.0016, d2) - 0.0011 * Math.exp(-(((d2 + 0.0042) / 0.0011) ** 2)) - 0.0012 * Math.exp(-((d2 / 0.0011) ** 2)));
-    }
-    // slanted zip pocket (wearer's left, lower front)
-    if (x > 0.05 && x < 0.15 && y > 1.0 && y < 1.16 && z > 0.02) {
-      const A = [0.07, 1.137], B = [0.119, 1.041];
-      const abx = B[0] - A[0], aby = B[1] - A[1], l2 = abx * abx + aby * aby;
-      const t = clamp(((x - A[0]) * abx + (y - A[1]) * aby) / l2, 0, 1);
-      const dd = Math.hypot(x - A[0] - abx * t, y - A[1] - aby * t);
-      e += gate(z) * (-0.0024 * Math.exp(-((dd / 0.0028) ** 2)) + 0.0019 * Math.exp(-(((dd - 0.0095) / 0.0048) ** 2)));
-    }
-    // back yoke seam (a stitched horizontal seam across the shoulder blades) and the set-in sleeve seams around the arm holes
-    if (z < -0.02 && ax < 0.17 && y > 1.3 && y < 1.44) {
-      const yS = 1.376 - 0.03 * (ax / 0.15) ** 2;
-      const g = smoothstep(-0.02, -0.05, z);
-      e -= g * (0.0016 * Math.exp(-(((y - yS) / 0.0016) ** 2)) + 0.0006 * Math.exp(-(((y - yS + 0.0085) / 0.0013) ** 2)));
-    }
-    for (let i = 0; i < 2; i++) {
-      const f = upperFrames[i](x, y, z);
-      if (f.r < 0.075 && f.r > 0.03 && Math.abs(f.s + 0.016) < 0.006) {
-        e -= 0.0014 * Math.exp(-(((f.s + 0.016) / 0.0017) ** 2)) * smoothstep(0.075, 0.06, f.r) * smoothstep(0.03, 0.04, f.r);
-      }
-    }
-    return e;
-  };
-  const folds = (x, y, z) => {
-    const nearPlacket = 1 - 0.5 * smoothstep(0.04, 0.0, Math.abs(x)) * (z > 0 ? 1 : 0);
-    const sleeveCalm = 1;
-    return leatherFolds(x, y, z, 1.0) * nearPlacket * sleeveCalm;
-  };
-  const jacketShape = fromFn((x, y, z) => {
-    const d = baseJ.d(x, y, z);
-    if (d > 0.03 || d < -0.03) return d;
-    return d - decor(x, y, z) - folds(x, y, z);
-  }, base.c, base.r + 0.04);
-
-  const colorJ = (p) => {
-    const bv = bandVal(p[0], p[1], p[2]);
-    const g = (noise3(p[0] * 3 + 2, p[1] * 3, p[2] * 3) - 0.5) * 0.06;
-    let c = [RED[0] + g, RED[1] + g * 0.2, RED[2] + g * 0.2];
-    const f = leatherFolds(p[0], p[1], p[2], 1.0);
-    c = shade(c, 1 + clamp(f * 38, -0.28, 0.14));
-    // rim at the cuffs
-    for (const sl of sleeves) {
-      const dd = Math.hypot(p[0] - sl.cuff[0], p[1] - sl.cuff[1], p[2] - sl.cuff[2]);
-      c = tintC(c, RED_RIM, 1 - smoothstep(0.052, 0.07, dd));
-    }
-    if (bv > -0.001) c = tintC(c, BLACK_LEATHER, smoothstep(-0.0008, 0.0006, bv));
-    return c;
-  };
-  parts.push({
-    name: "jacket", material: "leather", shape: jacketShape, ...boundsFrom([[-0.36, 0.95, -0.17], [0.36, 1.64, 0.17]], 0.02),
-    h: q.body.h * 0.66, tris: isHi(q) ? 26500 : 7600, lipschitz: 2.0, error: 0.02,
-    color: withAO(colorJ, jacketShape, { small: 0.012, large: 0.06, strength: 0.38 }),
-    weights: jacketWeights(sleeves, torsoCore), lockBorder: true
-  });
-  return { parts, jacketShape, baseJ, sleeves, bandVal };
-}
-
-// Skin weights of the jacket (and everything that lives in its shape, V-bands included). Plain proximity skinning pulled the torso side
-// into the raised arm (a torn cape under the armpit in the greeting wave), so the weights are decided by WHICH volume a vertex belongs to:
-// the sleeve tube follows the arm bones, the torso follows hips / spine / chest, and the two only blend inside a narrow band (about 2 cm)
-// at the armpit. `sleeves[i].shape` is the sleeve SDF, `torsoCore` the SDF of the body without the arms.
-const armWeights = (p) => proximityWeights(p, ["upperArm.L", "foreArm.L", "upperArm.R", "foreArm.R"], { power: 4, soft: 0.02 });
-const TORSO_BONES = ["hips", "spine", "chest", "neck"];
-function jacketWeights(sleeves, torsoCore, { lo = -0.006, hi = 0.012 } = {}) {
-  const arms = [["upperArm.L", "foreArm.L"], ["upperArm.R", "foreArm.R"]];
-  return (p) => {
-    const i = p[0] >= 0 ? 0 : 1;
-    const dA = sleeves[i].shape.d(p[0], p[1], p[2]);
-    const dT = torsoCore.d(p[0], p[1], p[2]);
-    const k = smoothstep(lo, hi, dT - dA); // 0 = torso, 1 = arm
-    const acc = new Map();
-    if (k < 0.999) {
-      const w = proximityWeights(p, TORSO_BONES, { power: 4, soft: 0.02 });
-      w.index.forEach((bi, j) => { if (w.weight[j] > 0) acc.set(bi, (acc.get(bi) || 0) + w.weight[j] * (1 - k)); });
-    }
-    if (k > 0.001) {
-      const w = proximityWeights(p, arms[i], { power: 4, soft: 0.02 });
-      w.index.forEach((bi, j) => { if (w.weight[j] > 0) acc.set(bi, (acc.get(bi) || 0) + w.weight[j] * k); });
-    }
-    const top = [...acc.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
-    const sum = top.reduce((t, e) => t + e[1], 0) || 1;
-    const index = [0, 0, 0, 0], weight = [0, 0, 0, 0];
-    top.forEach((e, j) => { index[j] = e[0]; weight[j] = e[1] / sum; });
-    return { index, weight };
-  };
-}
-
-// ---------------------------------------------------------------------------------------------
-// QUILTED STAND-UP COLLAR: a thick ring around the neck, horizontal stitched channels, open and flared at the front, tall at the sides.
-// ---------------------------------------------------------------------------------------------
-export function collarPart(q) {
-  const yb = 1.45;
-  const zN = (y) => -0.015 + (y - 1.46) * 0.09; // the axis leans slightly forward going up
-  const deg = Math.PI / 180;
-  const shell = fromFn((x, y, z) => {
-    const dx = x, dz = z - zN(y);
-    const rho = Math.hypot(dx, dz);
-    const th = Math.abs(Math.atan2(dx, dz)); // 0 at the front
-    const hy = clamp((y - 1.47) / 0.13, 0, 1);
-    const flare = smoothstep(80 * deg, 12 * deg, th) * 0.036 * Math.pow(hy, 1.25);
-    const R = 0.0615 + 0.006 * hy + flare;
-    const yTop = 1.598 - 0.054 * smoothstep(100 * deg, 22 * deg, th);
-    const T = 0.0125 + 0.0032 * smoothstep(yTop - 0.016, yTop, y);
-    let d = Math.abs(rho - R) - T / 2;
-    // stitched quilting channels: rounded pillows, sharp grooves
-    const ph = (y - 1.452) / 0.0122;
-    const pillow = Math.pow(Math.abs(Math.sin(Math.PI * ph)), 0.55);
-    const a = 0.0017 * smoothstep(1.456, 1.472, y);
-    d += a * (0.62 - pillow);
-    // front opening (a V that widens upwards), bottom, rounded top edge
-    const thCut = (4 + 40 * smoothstep(1.462, 1.565, y)) * deg;
-    d = smax(d, (thCut - th) * Math.max(rho, 0.03), 0.004);
-    d = smax(d, yb - y, 0.004);
-    d = smax(d, y - yTop, 0.0045);
-    return d;
-  }, [0, 1.53, 0], 0.2);
-  const colorC = (p) => {
-    const g = (noise3(p[0] * 3 + 9, p[1] * 3, p[2] * 3) - 0.5) * 0.05;
-    let c = [RED[0] + g, RED[1] + g * 0.2, RED[2] + g * 0.2];
-    // darker, stitched grooves
-    const ph = (p[1] - 1.452) / 0.0122;
-    const pillow = Math.pow(Math.abs(Math.sin(Math.PI * ph)), 0.55);
-    c = shade(c, 0.78 + 0.22 * pillow);
-    return c;
-  };
-  return {
-    name: "collar", material: "leather", shape: shell, ...boundsFrom([[-0.13, 1.44, -0.1], [0.13, 1.61, 0.14]], 0.01),
-    h: q.small.h * 0.78, tris: isHi(q) ? 4000 : 1900, lipschitz: 2.2, error: 0.015,
-    color: withAO(colorC, shell, { small: 0.006, large: 0.03, strength: 0.6 }), rigid: "chest", lockBorder: false
-  };
-}
-
-// ---------------------------------------------------------------------------------------------
-// WAISTBAND (red rib), BELT STRAP + BUCKLE, FOREARM STRAPS + BUCKLES, METAL TRIMS
-// ---------------------------------------------------------------------------------------------
-const WAIST = { y: 0.99, a: 0.1425, b: 0.0955, zc: 0.0 }; // the jacket's waist ellipse (matches the loft knots at y ~ 1.0)
-const ellipseRho = (x, z, a, b, zc) => Math.hypot(x / a, (z - zc) / b);
-const ellipseRadial = (x, z, a, b, zc) => (ellipseRho(x, z, a, b, zc) - 1) * Math.min(a, b) * 0.92;
-
-export function waistParts(q) {
-  const parts = [];
-  // ribbed waistband (about 5 cm): vertical ribs, slightly flared under the belt, rounded lower edge, tucked under the jacket hem
-  const band = fromFn((x, y, z) => {
-    const fl = 0.003 * smoothstep(0.985, 0.95, y);
-    const a = WAIST.a - 0.0005 + fl, b = WAIST.b + 0.0015 + fl;
-    const ang = Math.atan2(x / a, (z - WAIST.zc) / b);
-    let d = ellipseRadial(x, z, a, b, WAIST.zc);
-    d -= 0.0007 * (Math.abs(Math.sin(ang * 46)) - 0.6) * smoothstep(0.952, 0.975, y);
-    d = smax(d, smax(0.943 - y, y - 1.03, 0.007), 0.006);
-    return d;
-  }, [0, 0.99, 0], 0.3);
-  parts.push({
-    name: "waistband", material: "leather", shape: band, ...boundsFrom([[-0.17, 0.93, -0.12], [0.17, 1.06, 0.12]], 0.01),
-    h: q.small.h * 0.8, tris: isHi(q) ? 2600 : 900, lipschitz: 1.8, error: 0.004,
-    color: withAO((p) => shade(RED_RIM, 0.94 + 0.1 * (noise3(p[0] * 40, p[1] * 40, p[2] * 40) - 0.5)), band, { small: 0.006, large: 0.03, strength: 0.4 }),
-    weights: bodyWeights(["hips", "spine", "chest"]), lockBorder: false
-  });
-  // belt strap: flat black band round the waist over the rib, with a doubled tail near the buckle (wearer's left hip)
-  const BY = WAIST.y, BW = 0.0145, BT = 0.0026, bA = WAIST.a + 0.0, bB = WAIST.b + 0.0;
-  const th0 = 62 * Math.PI / 180; // buckle azimuth from the front towards +x
-  const belt = fromFn((x, y, z) => {
-    const ang = Math.atan2(x / bA, (z - WAIST.zc) / bB);
-    const tail = smoothstep(th0 - 0.12, th0 + 0.06, ang) * smoothstep(th0 + 0.62, th0 + 0.42, ang) * 0.0042;
-    const r = ellipseRadial(x, z, bA, bB, WAIST.zc) - (0.0036 + tail);
-    const qx = Math.abs(y - BY) - BW + 0.0012, qy = Math.abs(r) - BT + 0.0012;
-    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - 0.0012;
-  }, [0, BY, 0], 0.3);
-  parts.push({
-    name: "belt", material: "leather", shape: belt, ...boundsFrom([[-0.17, 0.96, -0.12], [0.17, 1.04, 0.12]], 0.01),
-    h: q.small.h * 0.8, tris: isHi(q) ? 1100 : 440, lipschitz: 1.5, error: 0.015,
-    color: withAO(() => BLACK_LEATHER, belt, { small: 0.005, large: 0.02, strength: 0.4 }), weights: bodyWeights(["hips", "spine", "chest"]), lockBorder: false
-  });
-  return parts;
-}
-
-export function strapParts(q, J) {
-  const parts = [];
-  // forearm straps (black leather ring around the bunched sleeve + a tail) — skinned like the sleeve
-  const shapes = J.sleeves.map((sl) => {
-    const frame = sl.frame;
-    const A = v3.add(sl.el, v3.mul(sl.u, STRAP_S));
-    const out = v3.norm(v3.sub([sl.s * 0.85, 0, 0.5], v3.mul(sl.u, v3.dot([sl.s * 0.85, 0, 0.5], sl.u))));
-    const tang = v3.norm(v3.cross(sl.u, out));
-    const R0 = 0.0528, HT = 0.0027, HW = 0.0118;
-    const ring = fromFn((x, y, z) => {
+    // rib cuff: a slightly narrower tube with vertical ribs, a rounded end
+    const cuffRaw = capsule(v3.sub(cuffA, v3.mul(u, 0.006)), end, 0.0385, 0.0362);
+    const cuff = { c: cuffRaw.c, r: cuffRaw.r + 0.004, d: (x, y, z) => {
       const f = frame(x, y, z);
-      const ds = f.s - STRAP_S;
-      if (Math.abs(ds) > 0.05) return 0.05;
-      // angle relative to the buckle direction
-      const rel = [x - A[0], y - A[1], z - A[2]];
-      const phi = Math.atan2(v3.dot(rel, tang), v3.dot(rel, out));
-      const tail = smoothstep(-0.02, 0.1, phi) * smoothstep(0.85, 0.7, phi) * 0.0036;
-      const qx = Math.abs(ds) - HW + 0.0012, qy = Math.abs(f.r - R0 - tail) - HT + 0.0012;
-      return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - 0.0012;
-    }, A, 0.1);
-    return { ring, A, out, tang, u: sl.u };
+      return cuffRaw.d(x, y, z) - 0.0009 * (Math.abs(Math.sin(f.ang * 14)) - 0.55);
+    } };
+    let sl = union(0.03, upper, delt, elbow, lower);
+    sl = smaxShape(sl, (x, y, z) => (x - cuffA[0]) * u[0] + (y - cuffA[1]) * u[1] + (z - cuffA[2]) * u[2] - 0.004, 0.006);
+    sl = union(0.008, sl, cuff);
+    sl = subtract(sl, capsule(v3.sub(end, v3.mul(u, 0.09)), v3.add(end, v3.mul(u, 0.1)), 0.029, 0.029), 0.003);
+    return { s, sh, el, wr, end, cuffA, u, frame, upFrame, shape: sl };
   });
-  const straps = union(0.001, ...shapes.map((s) => s.ring));
-  parts.push({
-    name: "straps", material: "leather", shape: straps, ...boundsFrom([[-0.34, 1.0, -0.1], [0.34, 1.1, 0.1]], 0.01),
-    h: q.small.h * 0.8, tris: isHi(q) ? 1400 : 440, lipschitz: 1.5, error: 0.015,
-    color: withAO(() => BLACK_LEATHER, straps, { small: 0.005, large: 0.02, strength: 0.4 }),
-    weights: armWeights, lockBorder: false
-  });
-  return { parts, strapInfo: shapes };
-}
-
-// a rectangular buckle frame lying on a surface: centre c, normal n (outward), tangent t, up axis
-function buckleFrame(c, n, t, up, hx, hy, bar, thick, tongue = true) {
-  const outer = roundBox(c, t, up, n, hx, hy, thick, thick * 0.6);
-  const inner = roundBox(c, t, up, n, hx - bar, hy - bar, thick * 2, 0.001);
-  let frame = subtract(outer, inner, 0.001);
-  if (tongue) frame = union(0.0008, frame, capsule(v3.sub(c, v3.mul(t, hx - bar * 0.5)), v3.add(c, v3.mul(t, hx * 0.1)), bar * 0.42, bar * 0.36));
-  return frame;
-}
-
-export function trimParts(q, J) {
-  const parts = [];
-  const S = J.jacketShape;
-  const zAt = (x, y) => surfaceZ(S, x, y, 0.2, 0.0);
-  const items = [];
-  // snaps on the placket and the flap pocket, zip pull
-  for (const y of [1.438, 1.38, 1.32, 1.26, 1.2]) items.push(ellipsoid(0.0, y, zAt(0, y) - 0.0004, 0.0056, 0.0056, 0.0042));
-  items.push(ellipsoid(-0.09, 1.225, zAt(-0.09, 1.225) - 0.0004, 0.0056, 0.0056, 0.0042));
-  const zp = [0.073, 1.131];
-  items.push(union(0.001, ellipsoid(zp[0], zp[1], zAt(zp[0], zp[1]) + 0.0015, 0.0042, 0.0058, 0.0032), capsule([zp[0], zp[1] - 0.004, zAt(zp[0], zp[1]) + 0.002], [zp[0] + 0.004, zp[1] - 0.014, zAt(zp[0] + 0.004, zp[1] - 0.014) + 0.002], 0.002, 0.0026)));
-  // belt buckle at the wearer's left hip
-  const th0 = 62 * Math.PI / 180;
-  const bx = WAIST.a * Math.sin(th0) * 1.0, bz = WAIST.zc + WAIST.b * Math.cos(th0) * 1.0;
-  const nrm = v3.norm([bx / (WAIST.a * WAIST.a), 0, (bz - WAIST.zc) / (WAIST.b * WAIST.b)]);
-  const tan = v3.norm(v3.cross([0, 1, 0], nrm));
-  const bc = [bx + nrm[0] * 0.0112, WAIST.y, bz + nrm[2] * 0.0112];
-  items.push(buckleFrame(bc, nrm, tan, [0, 1, 0], 0.0185, 0.0185, 0.0044, 0.0026));
-  const metal = union(0.0008, ...items);
-  const metalColor = (p) => {
-    // buckle frames silver, snaps gunmetal-dark
-    return p[1] < 1.03 && p[1] > 0.96 ? SILVER : GUNMETAL;
+  // torso: tucked into the jeans (the waistband grips it at y ~1.1), bloused above it
+  const body = loft([
+    [1.04, 0.142, 0.1, 0.0], [1.1, 0.145, 0.102, 0.0], [1.15, 0.163, 0.114, 0.004], [1.21, 0.166, 0.117, 0.007],
+    [1.3, 0.163, 0.118, 0.007], [1.38, 0.168, 0.112, 0.003], [1.43, 0.163, 0.1, -0.003]
+  ], 0.008);
+  const upperChest = ellipsoid(0, 1.405, 0.0, 0.162, 0.072, 0.1);
+  const trap = ellipsoid(0, 1.47, -0.018, 0.088, 0.042, 0.074);
+  const shoulders = [-1, 1].map((s) => capsule([s * 0.05, 1.458, -0.012], [s * 0.198, 1.418, 0], 0.048, 0.056));
+  const torsoCore = union(0.04, body, upperChest, trap, ...[-1, 1].map((s) => capsule([s * 0.05, 1.458, -0.012], [s * 0.118, 1.442, -0.006], 0.048, 0.05)));
+  // crew neck rib collar: a ribbed band wall standing around the neck (rounded top, a little higher at the back), rooted in the body
+  const nN = v3.norm([0, 0.95, 0.3]);
+  const neckC = [0, 1.5, -0.014];
+  const collar = fromFn((x, y, z) => {
+    const rho = Math.hypot(x / 1.04, z - neckC[2]);
+    const a = Math.atan2(x, z - neckC[2]), th = Math.abs(a);
+    const top = 1.506 + 0.022 * smoothstep(0.4, 2.7, th);
+    let d = Math.abs(rho - 0.0628) - 0.0078;
+    d = smax(d, y - top, 0.0065);
+    d = smax(d, 1.43 - y, 0.004);
+    return d - 0.0007 * (Math.abs(Math.sin(a * 34)) - 0.55) * smoothstep(1.45, 1.47, y);
+  }, [0, 1.48, -0.014], 0.12);
+  let base = union(0.022, union(0.06, body, upperChest, trap, ...shoulders), ...sleeves.map((sl) => sl.shape));
+  base = subtract(base, ellipsoidRot(0, 1.54, -0.012, 0.07, 0.05, 0.084, 0.3, 0, 0), 0.01);
+  base = union(0.008, base, collar);
+  base = subtract(base, capsule([0, 1.43, -0.016], [0, 1.72, -0.016], 0.0515, 0.0515), 0.004);
+  const folds = (x, y, z) => {
+    const big = noise3(x * 7 + 3.1, y * 7, z * 7 + 1.7) - 0.5, mid = noise3(x * 15, y * 15 + 5.2, z * 15) - 0.5;
+    // blousing over the waistband: soft vertical drape folds
+    const blouse = smoothstep(1.2, 1.13, y) * smoothstep(1.09, 1.12, y) * Math.sin(Math.atan2(x, z) * 11 + big * 4) * 0.0035;
+    return 0.0042 * big + 0.0018 * mid + blouse;
   };
-  parts.push({
-    name: "trims", material: "metal", shape: metal, ...boundsFrom([[-0.17, 0.95, -0.12], [0.17, 1.46, 0.14]], 0.01),
-    h: 0.0016, tris: isHi(q) ? 1500 : 800, color: withAO(metalColor, metal, { small: 0.003, large: 0.012, strength: 0.25 }), weights: bodyWeights(["hips", "spine", "chest"]), lockBorder: false
-  });
-  // forearm strap buckles (their own part: skinned to the arm bones)
-  const armItems = J.strapInfo.map((si) => {
-    const c = v3.add(si.A, v3.mul(si.out, 0.0578));
-    return buckleFrame(c, si.out, si.tang, si.u, 0.0135, 0.0158, 0.0038, 0.0024);
-  });
-  const armMetal = union(0.0008, ...armItems);
-  parts.push({
-    name: "armTrims", material: "metal", shape: armMetal, ...boundsFrom([[-0.34, 1.0, -0.1], [0.34, 1.12, 0.1]], 0.01),
-    h: 0.0016, tris: isHi(q) ? 900 : 460, color: withAO(() => SILVER, armMetal, { small: 0.003, large: 0.012, strength: 0.25 }), weights: armWeights, lockBorder: false
-  });
-  return parts;
-}
-
-// ---------------------------------------------------------------------------------------------
-// BARE FOREARMS (matte brown skin) from inside the sleeve to the wrist (the hands are built by character-builder.js)
-// ---------------------------------------------------------------------------------------------
-export function forearmParts(q, skin) {
-  const parts = [];
-  for (const [name, s, fore, hand, up] of [["armL", 1, "foreArm.L", "hand.L", "upperArm.L"], ["armR", -1, "foreArm.R", "hand.R", "upperArm.R"]]) {
-    const { el, wr } = armOf(s);
-    const m1 = v3.lerp(el, wr, 0.3), m2 = v3.lerp(el, wr, 0.72);
-    const arm = union(0.03,
-      capsule(v3.sub(el, [0, 0.02, 0]), m1, 0.032, 0.0305),
-      capsule(m1, m2, 0.0305, 0.0272),
-      capsule(m2, v3.add(wr, v3.mul(v3.norm(v3.sub(wr, el)), 0.012)), 0.0272, 0.0262),
-      ellipsoidAxes(v3.lerp(el, wr, 0.2), [s, 0, 0], v3.norm(v3.sub(wr, el)), [0, 0, 1], 0.0215, 0.07, 0.0215) // the forearm muscle belly
-    );
-    parts.push({
-      name, material: "skin", shape: arm, ...boundsFrom([el, wr, [s * 0.3, 0.86, 0.04], [s * 0.2, 1.17, -0.04]], 0.04),
-      h: isHi(q) ? 0.0023 : 0.0036, tris: isHi(q) ? 1500 : 460,
-      color: withAO((p) => tintC(skin, shade(skin, 0.92), clamp((p[1] - 0.95) * 4, 0, 0.6)), arm, { small: 0.008, large: 0.03, strength: 0.3 }),
-      weights: (p) => proximityWeights(p, [up, fore, hand], { power: 4, soft: 0.015 }), lockBorder: false
-    });
-  }
-  return parts;
-}
-
-// ---------------------------------------------------------------------------------------------
-// SLENDER HANDS: long, thin, separate fingers (the shared hand is a compact, chunky one). Built in the same wrist frame as the shared hand
-// (which the definition shrinks to a hidden stub inside the wrist), skinned to the forearm / hand bones.
-// ---------------------------------------------------------------------------------------------
-export function slenderHandParts(q, skin) {
-  const parts = [];
-  const fat = isHi(q) ? 1 : 1.3; // the lo voxel needs thicker fingers
-  for (const [name, s, bone, fore] of [["palmL", 1, "hand.L", "foreArm.L"], ["palmR", -1, "hand.R", "foreArm.R"]]) {
-    const W = [s * 0.285, 0.89, 0.02];
-    const F = v3.norm(v3.sub(W, [s * 0.24, 1.145, 0]));
-    const N = v3.norm(v3.sub([-s, 0, 0], v3.mul(F, v3.dot([-s, 0, 0], F))));
-    let T = [0, 0, 1];
-    T = v3.norm(v3.sub(v3.sub(T, v3.mul(F, v3.dot(T, F))), v3.mul(N, v3.dot(T, N))));
-    const at = (f, t, n) => v3.add(W, v3.add(v3.mul(F, f), v3.add(v3.mul(T, t), v3.mul(N, n))));
-    const toward = (dir, to, ang) => v3.norm(v3.add(v3.mul(dir, Math.cos(ang)), v3.mul(to, Math.sin(ang))));
-    const palm = ellipsoidAxes(at(0.043, 0, 0), T, F, N, 0.032, 0.044, 0.0142);
-    const wrist = capsule(at(-0.03, 0, 0), at(0.012, 0, 0), 0.0228, 0.0248);
-    const thenar = ellipsoidAxes(at(0.033, 0.027, 0.004), T, F, N, 0.016, 0.025, 0.0135);
-    const body = union(0.006, palm, wrist, thenar);
-    const offs = [0.0245, 0.0082, -0.0082, -0.0245], lens = [0.084, 0.096, 0.09, 0.07], curl = 0.95;
-    const tips = [];
-    const fingers = offs.map((off, i) => {
-      const base = at(0.082, off, 0.0);
-      const c = curl * (0.3 + i * 0.08);
-      const d0 = v3.norm(v3.add(F, v3.mul(T, off * 1.6)));
-      const dirs = [toward(d0, N, c * 0.5), toward(d0, N, c * 1.3), toward(d0, N, c * 2.0)];
-      const p1 = v3.add(base, v3.mul(dirs[0], lens[i] * 0.43)), p2 = v3.add(p1, v3.mul(dirs[1], lens[i] * 0.33)), p3 = v3.add(p2, v3.mul(dirs[2], lens[i] * 0.24));
-      tips.push({ p: p3, d: dirs[2] });
-      const k = i === 3 ? 0.88 : 1;
-      return strand([base, p1, p2, p3], [0.0072 * k * fat, 0.0067 * k * fat, 0.006 * k * fat, 0.0049 * k * fat], 0.002);
-    });
-    const tb = at(0.03, 0.03, 0.006);
-    const d1 = v3.norm(v3.add(v3.add(v3.mul(F, 0.7), v3.mul(T, 0.62)), v3.mul(N, 0.1)));
-    const d2 = v3.norm(v3.add(v3.add(v3.mul(F, 0.8), v3.mul(T, 0.3)), v3.mul(N, 0.4)));
-    const d3 = v3.norm(v3.add(v3.add(v3.mul(F, 0.7), v3.mul(T, 0.15)), v3.mul(N, 0.65)));
-    const t1 = v3.add(tb, v3.mul(d1, 0.037)), t2 = v3.add(t1, v3.mul(d2, 0.031)), t3 = v3.add(t2, v3.mul(d3, 0.027));
-    const thumb = strand([tb, t1, t2, t3], [0.0112 * fat, 0.0096 * fat, 0.0082 * fat, 0.0069 * fat], 0.002);
-    tips.push({ p: t3, d: d3 });
-    const shape = union(0.0032, body, ...fingers, thumb);
-    const b = boundsFrom([W, at(0.22, 0, 0), at(0.1, 0.07, 0.05), at(0.1, -0.07, -0.05)], 0.03);
-    const color = withAO((p) => {
-      let c = tintC(skin, [skin[0] * 0.92, skin[1] * 0.85, skin[2] * 0.85], clamp(0.5 - (p[1] - 0.72) * 2.2, 0, 0.6));
-      for (const t of tips) { // light nails on the back of each fingertip
-        const dx = p[0] - t.p[0], dy = p[1] - t.p[1], dz = p[2] - t.p[2];
-        if (dx * dx + dy * dy + dz * dz < 0.0085 * 0.0085 && dx * N[0] + dy * N[1] + dz * N[2] < -0.0008) c = tintC(c, [0.5, 0.33, 0.28], 0.55);
-      }
-      return c;
-    }, shape, { strength: 0.35 });
-    parts.push({
-      name, material: "skin", shape, min: b.min, max: b.max, h: isHi(q) ? 0.0026 : 0.0036, tris: isHi(q) ? 3000 : 1100, color,
-      weights: (p) => proximityWeights(p, [fore, bone], { power: 4, soft: 0.015 }), lockBorder: false
-    });
-  }
-  return parts;
-}
-
-// ---------------------------------------------------------------------------------------------
-// SLIM STRAIGHT RED TROUSERS (satin-matte, pressed creases, slightly short), WHITE SOCKS, BLACK LOAFERS
-// ---------------------------------------------------------------------------------------------
-const PANTS = [0.57, 0.035, 0.045];
-export function legParts(q) {
-  const parts = [];
-  const HEM = 0.128;
-  const hip = (s) => [s * 0.088, 0.905, 0.0], knee = (s) => [s * 0.099, 0.52, 0.012], ank = (s) => [s * 0.1, HEM - 0.01, -0.006];
-  const pelvis = loft([[0.8, 0.07, 0.078, 0.0], [0.86, 0.118, 0.088, 0.0], [0.94, 0.134, 0.094, 0.0], [1.02, 0.134, 0.09, 0.0]], 0.01);
-  let shape = union(0.04, pelvis, ...[-1, 1].flatMap((s) => [capsule(hip(s), knee(s), 0.066, 0.051), capsule(knee(s), ank(s), 0.051, 0.0435)]));
-  // calves / knees: a little shape
-  const sockHole = [-1, 1].map((s) => capsule([ank(s)[0], 0.04, ank(s)[2] + 0.002], [ank(s)[0], 0.2, ank(s)[2] + 0.002], 0.0315, 0.0315));
-  const creases = (x, y, z) => {
-    let e = 0;
-    for (const s of [-1, 1]) {
-      const cx = s * (0.092 + (0.1 - 0.092) * clamp((0.93 - y) / 0.41, 0, 1) * 1.0);
-      const cz = 0.0;
-      const dxn = x - (y > 0.52 ? mix(s * 0.09, s * 0.099, (0.93 - y) / 0.41) : mix(s * 0.099, s * 0.1, (0.52 - y) / 0.4));
-      if (Math.abs(dxn) < 0.02 && z > 0.02 && y < 0.92 && y > HEM) e += 0.0016 * Math.exp(-((dxn / 0.0024) ** 2)) * smoothstep(0.92, 0.84, y) * smoothstep(HEM, HEM + 0.03, y);
+  // knit rows: a very shallow horizontal rib every 9 mm on the body (chunky yarn), stronger at stripe joins
+  const rows = (x, y, z, onSleeve) => (onSleeve ? 0 : 0.00035 * Math.sin((y / 0.009) * Math.PI * 2));
+  const sleeveK = (x, y, z) => {
+    const i = x >= 0 ? 0 : 1;
+    return smoothstep(-0.006, 0.014, torsoCore.d(x, y, z) - sleeves[i].shape.d(x, y, z));
+  };
+  const shape = fromFn((x, y, z) => {
+    const d = base.d(x, y, z);
+    if (d > 0.03 || d < -0.03) return d;
+    const k = sleeveK(x, y, z);
+    // the rib bands (collar, cuffs) keep their own relief
+    const dc = collar.d(x, y, z);
+    const calm = smoothstep(0.004, 0.012, dc);
+    return d - (folds(x, y, z) * (1 - 0.6 * k) + rows(x, y, z, k > 0.5)) * calm;
+  }, base.c, base.r + 0.04);
+  const tone = (st, x, y, z) => {
+    const a = KNIT[st[2]], b = KNIT[st[3]];
+    const fleck = noise3(x * 260, y * 260, z * 260);
+    return tintC(a, b, st[4] * smoothstep(0.35, 0.75, fleck));
+  };
+  const color = (p) => {
+    const [x, y, z] = p;
+    const i = x >= 0 ? 0 : 1;
+    const sl = sleeves[i];
+    const k = sleeveK(x, y, z);
+    let c;
+    // stripes follow the knit rows (a little wobble, as hand-knitted)
+    const wob = 0.0012 * Math.sin(x * 40 + z * 30);
+    const ct = tone(stripeAt(TORSO_STRIPES, y + wob), x, y, z);
+    const f = sl.upFrame(x, y, z), f2 = sl.frame(x, y, z);
+    const sAlong = f.s < f.len ? f.s : f.len + f2.s;
+    const cs = tone(stripeAt(SLEEVE_STRIPES, sAlong + wob), x, y, z);
+    c = tintC(ct, cs, k);
+    // rib bands: cuffs and collar in the rib colour with a lighter grey-blue edge on the collar
+    if (k > 0.5 && f2.s > f2.len - CUFF_L - 0.004) c = tintC(tone(["", "", "blue", "navy", 0.35], x, y, z), KNIT.rib, 0.35);
+    const dc = collar.d(x, y, z);
+    if (dc < 0.0045) {
+      const rim = smoothstep(1.5, 1.51, y - (z < 0 ? 0.016 : 0));
+      c = tintC(c, tintC(KNIT.rib, KNIT.grey, rim * 0.7), 1 - smoothstep(0.001, 0.0045, dc));
     }
-    const w = (noise3(x * 12 + 1, y * 8, z * 12) - 0.5) * 0.0045 + (noise3(x * 26, y * 20 + 3, z * 26) - 0.5) * 0.0022;
-    // soft breaks at the knees and above the hem
-    const brk = Math.sin(y * 150 + noise3(x * 10, y * 10, z * 10) * 5) * 0.0013 * (Math.exp(-(((y - 0.5) / 0.05) ** 2)) + Math.exp(-(((y - HEM - 0.05) / 0.035) ** 2)));
-    return e + w + brk;
+    // yarn variation: a soft low-frequency value change
+    c = mulc(c, 0.94 + 0.12 * fbm(x, y, z, 18));
+    return c;
   };
-  const trousersRaw = fromFn((x, y, z) => {
-    let d = shape.d(x, y, z);
-    for (let i = 0; i < 2; i++) d = smax(d, -sockHole[i].d(x, y, z), 0.003);
-    d = smax(d, HEM - y, 0.0025);
-    d = smax(d, y - 1.0, 0.01);
-    if (Math.abs(d) < 0.02) d -= creases(x, y, z);
-    return d;
-  }, shape.c, shape.r + 0.05);
   parts.push({
-    name: "trousers", material: "cloth", shape: trousersRaw, ...boundsFrom([[-0.24, HEM - 0.01, -0.16], [0.24, 1.04, 0.15]], 0.02),
-    h: q.legs.h * 0.8, tris: isHi(q) ? 2400 : 1500, lipschitz: 1.5, error: 0.02,
-    color: withAO((p) => shade(PANTS, 1 + (noise3(p[0] * 9, p[1] * 9, p[2] * 9) - 0.5) * 0.18), trousersRaw, { small: 0.01, large: 0.05, strength: 0.55 }),
-    weights: bodyWeights(LEG_BONES_), lockBorder: false
+    name: "sweater", material: "knit", shape, ...boundsFrom([[-0.37, 0.84, -0.18], [0.37, 1.6, 0.18]], 0.02),
+    h: q.body.h * 0.64, tris: T(q, 25000, 9600), lipschitz: 1.8, error: 0.02,
+    color: withAO(color, shape, { small: 0.012, large: 0.06, strength: 0.42 }),
+    weights: zoneWeights(sleeves.map((sl) => sl.shape), torsoCore), lockBorder: true
   });
-  for (const [side, bone, lowBone] of [[1, "foot.L", "lowLeg.L"], [-1, "foot.R", "lowLeg.R"]]) {
-    const a = ank(side);
-    // white sock: a tube from the loafer opening up inside the trouser leg
-    const sock = capsule([a[0], 0.055, a[2] + 0.003], [a[0], HEM + 0.045, a[2] + 0.003], 0.0322, 0.0312);
-    const sockEnd = { c: sock.c, r: sock.r, d: (x, y, z) => smax(sock.d(x, y, z), 0.045 - y, 0.004) };
-    parts.push({
-      name: side > 0 ? "socksL" : "socksR", material: "cloth", shape: sockEnd, ...boundsFrom([[a[0] - 0.05, 0.04, -0.06], [a[0] + 0.05, HEM + 0.05, 0.06]], 0.01),
-      h: 0.0024, tris: isHi(q) ? 600 : 300, color: withAO((p) => WHITE_SOCK.map((v) => v * (0.97 + 0.06 * (noise3(p[0] * 60, p[1] * 60, p[2] * 60) - 0.5))), sockEnd, { small: 0.004, large: 0.02, strength: 0.35 }),
-      rigid: bone, lockBorder: false
-    });
-    const L = loafer(side);
-    parts.push({
-      name: side > 0 ? "shoeL" : "shoeR", material: "shoe", shape: L, ...boundsFrom([[side * 0.1 - 0.06, 0.0, -0.09], [side * 0.1 + 0.06, 0.14, 0.2]], 0.012),
-      h: q.shoe.h * 0.8, tris: isHi(q) ? 1000 : 460, lipschitz: 1.6, error: 0.015,
-      color: withAO((p) => (p[1] < 0.024 ? [0.07, 0.06, 0.058] : [0.035, 0.032, 0.036]), L, { small: 0.006, large: 0.025, strength: 0.5 }), rigid: bone, lockBorder: false
-    });
+  return { parts, shape, base, torsoCore, sleeves, collar, neckC, nN };
+}
+function smaxShape(a, plane, k) { return { c: a.c, r: a.r, d: (x, y, z) => smax(a.d(x, y, z), plane(x, y, z), k) }; }
+
+// ---------------------------------------------------------------------------------------------
+// WHITE SHIRT COLLAR at the neck: the collar band inside the crew neck and two points lying out over the rib.
+// ---------------------------------------------------------------------------------------------
+export function shirtCollarPart(q, S) {
+  const nN = S.nN;
+  // the collar stand: a white band showing just above the rib all around the neck (higher at the back, open at the front)
+  const stand = fromFn((x, y, z) => {
+    const c = [0, 1.5, -0.016];
+    const rho = Math.hypot(x, z - c[2]);
+    const a = Math.abs(Math.atan2(x, z - c[2]));                       // 0 at the front
+    const top = 1.517 + 0.02 * smoothstep(0.6, 2.6, a) - 0.004 * smoothstep(0.5, 0.0, a);
+    let d = Math.abs(rho - 0.0532) - 0.0022;
+    d = smax(d, smax(1.495 - y, y - top, 0.002), 0.002);
+    return smax(d, 0.16 - a, 0.002);                                    // a small gap at the throat
+  }, [0, 1.52, -0.016], 0.1);
+  // the two points: thin triangular sheets lying over the rib collar and the chest, from the fold line down to the tip
+  const wing = (s) => {
+    const A = [s * 0.006, 1.517], B = [s * 0.047, 1.513], Cp = [s * 0.033, 1.466];
+    const edge = (P, Q, x, y) => { const ex = Q[0] - P[0], ey = Q[1] - P[1], l = Math.hypot(ex, ey); return ((x - P[0]) * ey - (y - P[1]) * ex) / l * s; };
+    return fromFn((x, y, z) => {
+      if (z < 0.0) return 0.02;
+      const inside = Math.max(edge(A, B, x, y) * -1, edge(B, Cp, x, y) * -1, edge(Cp, A, x, y) * -1);
+      const sheet = Math.abs(S.shape.d(x, y, z) - 0.0032) - 0.0014;
+      return smax(sheet, inside - 0.001, 0.0015);
+    }, [s * 0.03, 1.51, 0.06], 0.06);
+  };
+  const shape = union(0.002, stand, wing(1), wing(-1));
+  const WHITE = [0.9, 0.9, 0.88];
+  return {
+    name: "shirt", material: "cloth", shape, ...boundsFrom([[-0.08, 1.46, -0.08], [0.08, 1.56, 0.09]], 0.01),
+    h: isHi(q) ? 0.0013 : 0.0019, tris: T(q, 2600, 900), error: T(q, 0.01, 0.03),
+    color: withAO(() => WHITE, shape, { small: 0.005, large: 0.02, strength: 0.5, occluders: S.shape }),
+    weights: (p) => proximityWeights(p, ["chest", "neck"], { power: 4, soft: 0.02 }), lockBorder: false
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// SUSPENDERS: 3.2 cm woven straps over the sweater (front: straight down from the shoulders to clips on the jeans waistband, with a metal
+// slider on the chest; back: an X crossing between the shoulder blades), a small woven pattern (grey / off-white with dark edges).
+// ---------------------------------------------------------------------------------------------
+const STRAP_W = 0.016;
+export function suspenderParts(q, S, jeansShape) {
+  // taut straps: they ride on the sweater's base surface (without the drape folds) lifted by the fold amplitude, bridging the valleys
+  const lifted = (x, y, z) => S.base.d(x, y, z) - (y < 1.22 ? 0.0072 : 0.0058);
+  const surf = { c: S.shape.c, r: S.shape.r, d: (x, y, z) => (y < 1.13 ? smin(lifted(x, y, z), jeansShape.d(x, y, z), 0.004) : lifted(x, y, z)) };
+  const straps = [];
+  for (const s of [-1, 1]) {
+    straps.push({ kind: "front", s, st: surfaceStrap(surf, [[s * 0.098, 1.49, -0.02], [s * 0.1, 1.462, 0.04], [s * 0.098, 1.41, 0.1], [s * 0.093, 1.32, 0.13], [s * 0.089, 1.22, 0.13], [s * 0.088, 1.13, 0.12], [s * 0.088, 1.105, 0.115]], STRAP_W) });
+    straps.push({ kind: "back", s, st: surfaceStrap(surf, [[s * 0.098, 1.49, -0.02], [s * 0.092, 1.45, -0.08], [s * 0.05, 1.37, -0.115], [0, 1.31, -0.12], [-s * 0.05, 1.23, -0.115], [-s * 0.08, 1.15, -0.105], [-s * 0.085, 1.105, -0.1]], STRAP_W * 0.95) });
   }
+  const shapeD = (x, y, z) => {
+    let best = 1;
+    for (const sp of straps) {
+      const h = sp.st.at(x, y, z);
+      if (!h || h.inside < -0.004) continue;
+      const ds = surf.d(x, y, z);
+      const d = smax(Math.abs(ds - 0.0012) - 0.0017, -h.inside, 0.0008);
+      best = Math.min(best, d);
+    }
+    return best;
+  };
+  const shape = fromFn(shapeD, [0, 1.3, 0], 0.4);
+  const LIGHT = [0.8, 0.77, 0.7], MID = [0.3, 0.3, 0.31], DARK = [0.12, 0.12, 0.13];
+  const hiQ = isHi(q);
+  const color = (p) => {
+    let best = null;
+    for (const sp of straps) { const h = sp.st.at(p[0], p[1], p[2]); if (h && (!best || h.inside > best.inside)) best = h; }
+    if (!best) return LIGHT;
+    const u = best.across, a = best.along;
+    // woven pattern: small diamonds along the strap, dark border lines
+    const dia = Math.abs(frac(a / (hiQ ? 0.008 : 0.012)) - 0.5) * 2 + u * 1.6;
+    let c = tintC(LIGHT, MID, (1 - smoothstep(0.3, 0.45, Math.abs(frac(dia) - 0.5) * 2)) * (hiQ ? 0.75 : 0.45));
+    c = tintC(c, DARK, smoothstep(0.72, 0.8, u) * (1 - smoothstep(0.9, 0.97, u)) * 0.85);
+    return c;
+  };
+  const parts = [{
+    name: "suspenders", material: "cloth", shape, ...boundsFrom([[-0.14, 1.08, -0.15], [0.14, 1.52, 0.16]], 0.01),
+    h: hiQ ? 0.0017 : 0.0023, tris: T(q, 4200, 1500), lipschitz: 1.6, error: T(q, 0.04, 0.05),
+    color: withAO(color, shape, { small: 0.004, large: 0.015, strength: 0.35, occluders: S.shape }), weights: zoneWeights(S.sleeves.map((sl) => sl.shape), S.torsoCore), lockBorder: false
+  }];
+  // metal: clips at the strap ends (a plate with a toothed jaw), sliders on the front straps at the chest
+  const metal = [];
+  const plate = (pt, along, w, h, t) => {
+    const n = gradOf(surf, pt), up = v3.norm(v3.sub(along, v3.mul(n, v3.dot(along, n)))), side = v3.cross(up, n);
+    const c = v3.add(pt, v3.mul(n, 0.0045));
+    return roundBox(c, side, up, n, w, h, t, Math.min(t, 0.0015));
+  };
+  for (const sp of straps) {
+    const P = sp.st.pts, e = P[P.length - 1], d = v3.norm(v3.sub(P[P.length - 4], e));
+    metal.push(plate(v3.add(e, v3.mul(d, 0.012)), d, 0.0135, 0.0125, 0.0022));
+    metal.push(plate(v3.add(e, v3.mul(d, 0.004)), d, 0.0105, 0.004, 0.0034)); // the jaw
+    if (sp.kind === "front") {
+      const k = Math.round(P.length * 0.4), q0 = P[k], dd = v3.norm(v3.sub(P[k - 1], P[k + 1]));
+      metal.push(plate(q0, dd, STRAP_W + 0.0028, 0.0085, 0.0018));
+    }
+  }
+  const mShape = union(0.001, ...metal);
+  parts.push({
+    name: "clips", material: "metal", shape: mShape, ...boundsFrom([[-0.13, 1.08, -0.14], [0.13, 1.45, 0.16]], 0.01),
+    h: hiQ ? 0.0011 : 0.0017, tris: T(q, 1800, 600), error: 0.05,
+    color: withAO(() => [0.78, 0.76, 0.72], mShape, { small: 0.003, large: 0.01, strength: 0.35 }), weights: zoneWeights(S.sleeves.map((sl) => sl.shape), S.torsoCore), lockBorder: false
+  });
   return parts;
 }
-const LEG_BONES_ = ["hips", "spine", "upLeg.L", "lowLeg.L", "foot.L", "upLeg.R", "lowLeg.R", "foot.R"];
 
-// a black leather loafer: low vamp, moc toe, apron seam, heel, thin sole; the opening shows the white sock
-function loafer(side) {
+// ---------------------------------------------------------------------------------------------
+// LEGS: high-waisted mid-blue jeans gripping the sweater, dark socks, dark brown leather shoes
+// ---------------------------------------------------------------------------------------------
+const SHOP_JEANS = { base: [0.21, 0.3, 0.47], fade: [0.42, 0.53, 0.7], deep: [0.13, 0.19, 0.32], thread: [0.8, 0.62, 0.36] };
+export function legParts(q) {
+  const J = jeansParts(q, {
+    colors: SHOP_JEANS, waist: { a: 0.155, b: 0.114, top: 1.128, belt: 1.108 }, hem: 0.062, hole: 0.042, holeZ: 0.005, wash: 0.75,
+    legs: { hip: 0.09, thigh: 0.084, knee: 0.06, calf: 0.059, ankle: 0.056 }, pelvis: [0.15, 0.108], budget: [6500, 3000]
+  });
+  const parts = [...J.parts];
+  for (const [side, bone] of [[1, "foot.L"], [-1, "foot.R"]]) {
+    const x = side * 0.1;
+    const sock = capsule([x, 0.05, -0.004], [x, 0.13, -0.006], 0.0322, 0.0315);
+    parts.push({
+      name: side > 0 ? "socksL" : "socksR", material: "cloth", shape: sock, ...boundsFrom([[x - 0.05, 0.03, -0.06], [x + 0.05, 0.16, 0.06]], 0.01),
+      h: 0.0026, tris: T(q, 400, 160), color: withAO(() => [0.1, 0.1, 0.13], sock, { strength: 0.3 }), rigid: bone, lockBorder: false
+    });
+    const L = shoe(side);
+    parts.push({
+      name: side > 0 ? "shoeL" : "shoeR", material: "shoe", shape: L, ...boundsFrom([[x - 0.06, 0.0, -0.09], [x + 0.06, 0.12, 0.2]], 0.012),
+      h: q.shoe.h * 0.8, tris: T(q, 1400, 500), lipschitz: 1.6, error: 0.015,
+      color: withAO((p) => {
+        if (p[1] < 0.022) return [0.06, 0.05, 0.045];
+        let c = [0.2, 0.11, 0.06];
+        c = mulc(c, 0.9 + 0.2 * noise3(p[0] * 30, p[1] * 30, p[2] * 30));
+        // laces on the instep
+        if (p[2] > 0.0 && p[2] < 0.07 && Math.abs(p[0] - x) < 0.014 && p[1] > 0.055) c = tintC(c, [0.08, 0.05, 0.03], (1 - smoothstep(0.15, 0.3, Math.abs(frac(p[2] / 0.014) - 0.5) * 2)) * 0.8);
+        return c;
+      }, L, { small: 0.006, large: 0.025, strength: 0.5 }), rigid: bone, lockBorder: false
+    });
+  }
+  return { parts, shape: J.shape };
+}
+// a dark brown leather derby: rounded toe, laced instep, low heel, welt
+function shoe(side) {
   const x = side * 0.1;
-  const sole = roundBox([x, 0.0085, 0.038], [1, 0, 0], [0, 1, 0], [0, 0, 1], 0.0325, 0.0085, 0.104, 0.0065);
-  const heel = roundBox([x, 0.0195, -0.03], [1, 0, 0], [0, 1, 0], [0, 0, 1], 0.0285, 0.0115, 0.026, 0.006);
-  const toe = ellipsoid(x, 0.026, 0.1, 0.0335, 0.026, 0.046);
-  const vamp = ellipsoid(x, 0.03, 0.05, 0.0345, 0.036, 0.076);
-  const quarter = ellipsoid(x, 0.036, -0.026, 0.0345, 0.043, 0.05);
-  let up = union(0.014, toe, vamp, quarter);
-  // the foot opening: an oval cut from the top at the ankle (the white sock shows through), the vamp stays over the instep
-  up = subtract(up, ellipsoidRot(x, 0.1, -0.014, 0.0275, 0.046, 0.054, -0.3, 0, 0), 0.006);
-  // moc-toe apron ridge + penny-keeper strap
-  const apron = ellipsoidRot(x, 0.054, 0.088, 0.03, 0.0035, 0.011, -0.55, 0, 0);
-  const strap = capsule([x - 0.026, 0.064, 0.038], [x + 0.026, 0.064, 0.038], 0.0036, 0.0036);
-  let s = union(0.008, up, apron);
-  s = union(0.004, s, strap);
-  s = union(0.006, s, sole);
+  const sole = roundBox([x, 0.0095, 0.038], [1, 0, 0], [0, 1, 0], [0, 0, 1], 0.0345, 0.0095, 0.108, 0.007);
+  const heel = roundBox([x, 0.02, -0.032], [1, 0, 0], [0, 1, 0], [0, 0, 1], 0.03, 0.012, 0.027, 0.006);
+  const toe = ellipsoid(x, 0.03, 0.1, 0.035, 0.027, 0.048);
+  const vamp = ellipsoid(x, 0.038, 0.048, 0.037, 0.04, 0.08);
+  const quarter = ellipsoid(x, 0.045, -0.024, 0.036, 0.05, 0.052);
+  let up = union(0.016, toe, vamp, quarter);
+  up = subtract(up, ellipsoidRot(x, 0.106, -0.012, 0.028, 0.04, 0.05, -0.3, 0, 0), 0.006);   // the opening (the sock shows)
+  let s = union(0.006, up, sole);
   s = union(0.006, s, heel);
   return s;
 }
+export { len3 };

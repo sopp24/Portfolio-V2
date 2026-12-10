@@ -22,6 +22,8 @@ import { createPostFX } from "./postfx.js";
 import { createInteraction } from "./interaction.js";
 import { createFloorReflection } from "./reflection.js";
 import { createLookControls } from "../controls/look.js";
+import { createWalkControls } from "../controls/walk.js";
+import { COUNTER } from "./layout.js";
 import { ensureRecordDetail } from "./records.js";
 import { MUSIC_PROJECTS } from "../data/music.js";
 
@@ -208,8 +210,32 @@ export async function createWorld({ canvas, projects, categories, applications, 
     onPointer: (p) => interaction?.setPointer(p),
     onTap: (p) => interaction?.handleTap(p)
   });
+  // ---- navigation: "fixed" (look.js: the fixed camera, touch and the "Vue fixe" option) or "walk" (walk.js: desktop first-person walking).
+  // The app picks the mode (world.setNavigation); interaction.js talks to whichever is active through `controls`.
+  let nav = "fixed";
+  let navBlend = null;        // a short camera blend when the mode changes inside the shop
+  let apiRef = null;          // the public API (below): the environment exposes its colliders there (getColliders)
+  const walkBlockers = (Array.isArray(customers) ? customers : []).map((c) => c?.char?.root || c?.root).filter(Boolean);
+  const walkTmp = new THREE.Vector3();
+  const walk = createWalkControls({
+    camera, canvas, reducedMotion,
+    getColliders: () => (apiRef && typeof apiRef.getColliders === "function" ? apiRef.getColliders() : null),
+    // the decorative customers stand in the aisles: the visitor walks around them, not through them
+    getDynamicColliders: () => walkBlockers.map((o) => { o.getWorldPosition(walkTmp); return { x0: walkTmp.x - .22, z0: walkTmp.z - .22, x1: walkTmp.x + .22, z1: walkTmp.z + .22 }; }),
+    onInteract: () => interaction?.activateAimed(),
+    onEscape: () => emit("walk-escape", {}),
+    onState: (s) => { if (nav === "walk") interaction?.setAim(s.aim); emit("walk", { ...s, mode: nav }); }
+  });
+  walk.setEnabled(false);
+  const controls = {
+    setPointerLock: (v) => (nav === "walk" ? walk : look).setPointerLock(v),
+    setZoom: (fov) => (nav === "walk" ? walk : look).setZoom(fov),
+    getHome: () => (nav === "walk" ? walk : look).getHome(),
+    getTargetFov: () => (nav === "walk" ? walk : look).getTargetFov()
+  };
   interaction = createInteraction({
-    scene, camera, canvas, pickRoots, records, apps, quality, getLanguage: () => ctx.lang, getPostfx: () => postfx, look, reducedMotion,
+    scene, camera, canvas, pickRoots, records, apps, quality, getLanguage: () => ctx.lang, getPostfx: () => postfx, look: controls, reducedMotion,
+    onEmptyClick: () => { if (nav === "walk") walk.requestLock(); },
     onHover: (info) => emit("hover", info),
     onSelect: (info) => emit("select", info),
     onHeldChange: (info) => emit("held", info),
@@ -324,6 +350,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     interaction.release();
     interaction.setActive(false);
     look.setPointerLock(false);
+    walk.setActive(false); walk.setPointerLock(false); navBlend = null;
     state.open = false;
     cues.length = 0;
     schedule(.1, "doors-close");
@@ -357,6 +384,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
         state.transition = null;
         camera.position.copy(CAMERA.position);
         look.recenter();
+        if (nav === "walk") { walk.place(CAMERA.position.x, CAMERA.position.z, 0, look.getHome().pitch); walk.setActive(true); }
         interaction.setActive(true);
         state.active = true;
         probeAt = state.elapsed + .8;   // capture the lit shop for the floor's box-projected reflections, once the lights have settled
@@ -437,6 +465,47 @@ export async function createWorld({ canvas, projects, categories, applications, 
   let paused = false;
   const camPos = new THREE.Vector3();
 
+  // ---- navigation mode (see `controls` above)
+  const navQuat = new THREE.Quaternion();
+  function updateControls(dt) {
+    if (nav === "walk") walk.update(dt); else look.update(dt);
+    if (navBlend) {
+      navBlend.t = Math.min(1, navBlend.t + dt / (reducedMotion ? .3 : .9));
+      const e = easeIO(navBlend.t);
+      navQuat.copy(camera.quaternion);
+      camera.position.lerpVectors(navBlend.from, camera.position, e);
+      camera.quaternion.slerpQuaternions(navBlend.fromQuat, navQuat, e);
+      if (navBlend.t >= 1) navBlend = null;
+    }
+  }
+  function setNavigation(mode) {
+    const next = mode === "walk" ? "walk" : "fixed";
+    if (next === nav) return nav;
+    const inside = state.open && !state.transition;
+    const from = camera.position.clone(), fromQuat = camera.quaternion.clone();
+    if (next === "walk") {
+      // start walking from the fixed spot, looking where the fixed view looked
+      const s = look.getState();
+      walk.place(CAMERA.position.x, CAMERA.position.z, s.yaw, s.pitch);
+      walk.setZoom(look.getTargetFov());
+    } else {
+      const s = walk.getState();
+      walk.releaseLock();
+      look.setPose(s.yaw, s.pitch);
+    }
+    nav = next;
+    look.setEnabled(nav === "fixed");
+    walk.setEnabled(nav === "walk");
+    walk.setActive(nav === "walk" && inside);
+    const holding = interaction.isHeld();     // a record in hand freezes whichever controls are active
+    look.setPointerLock(nav === "fixed" && holding);
+    walk.setPointerLock(nav === "walk" && holding);
+    interaction.setAim(nav === "walk" ? walk.getAim() : "pointer");
+    if (inside) navBlend = { from, fromQuat, t: 0 };
+    emit("walk", { enabled: nav === "walk", active: nav === "walk" && inside, locked: walk.isLocked(), aim: walk.getAim(), blocked: walk.isBlocked(), mode: nav });
+    return nav;
+  }
+
   function frame() {
     raf = requestAnimationFrame(frame);
     if (document.hidden || disposed || paused) return;
@@ -446,7 +515,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     runCues();
     const transitioning = updateTransition(dt);
     if (!transitioning) {
-      if (state.open) look.update(dt);
+      if (state.open) updateControls(dt);
       else placeCameraExterior(elapsed);
     }
     for (const fn of room.updaters) fn(dt, elapsed);
@@ -533,9 +602,15 @@ export async function createWorld({ canvas, projects, categories, applications, 
     setQuality: (id) => TIERS[id] && setQuality(TIERS[id]),
     setLanguage, openStore, closeStore,
     isOpen: () => state.open && !state.transition,
-    recenter: () => look.recenter(),
+    recenter: () => (nav === "walk" ? walk.recenter() : look.recenter()),
     setPresentShift: (v) => interaction.setScreenShift(v),
-    zoomBy: (delta) => look.setZoom(look.getTargetFov() + delta),
+    zoomBy: (delta) => controls.setZoom(controls.getTargetFov() + delta),
+    // navigation: "walk" (desktop first-person walking, walk.js) or "fixed" (look.js); the app chooses (device + stored preference)
+    setNavigation, getNavigation: () => nav,
+    // the UI has a panel / dialog / menu / chat open: walking pauses and the pointer lock is released (closing resumes)
+    setWalkSuspended: (v) => walk.setBlocked("ui", !!v),
+    requestWalkLock: () => (nav === "walk" ? walk.requestLock() : false),
+    getWalkState: () => ({ mode: nav, locked: walk.isLocked(), aim: walk.getAim(), blocked: walk.isBlocked(), colliders: walk.getColliderSource(), ...walk.getState() }),
     setPaused(v) { paused = !!v; if (!paused) clock.start(); },
     setHints: (v) => interaction.setHints(v),
     enableGyro: () => look.enableGyroscope(),
@@ -546,7 +621,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     releaseHeld: () => interaction.release(),
     getHeld: () => interaction.getHeld(),
     presentProject: (id) => interaction.present(id),
-    setActive: (v) => interaction.setActive(v && state.open && !state.transition),
+    setActive: (v) => { const on = !!v && state.open && !state.transition; interaction.setActive(on); walk.setActive(nav === "walk" && on); },
     // point the camera at something and pulse it (used for the shopkeeper's recommendations and the chat).
     // Framing hints, all optional (the framing is safe when they are absent):
     //   root.userData.focusFov = vertical fov of the framing (default: shopkeeper 27, everything else 40),
@@ -573,7 +648,12 @@ export async function createWorld({ canvas, projects, categories, applications, 
         const panel = shortLandscape ? Math.min(380, w * .46) : Math.min(430, w - 29);
         shift = isKeeper && !sheet ? (panel + 22) / (2 * w) : 0;
       }
-      look.lookAtPoint(point, { fov, hold: isKeeper ? 600 : 4.5, lift, shift });
+      if (nav === "walk") {
+        // walking: step up to the counter when the way is free (and come back when the chat closes), otherwise frame him from here;
+        // the fixed-view fov is rescaled by distance so the framing stays the same
+        const spot = isKeeper ? { x: COUNTER.x - .2, z: COUNTER.z + COUNTER.depth / 2 + .95 } : null;
+        walk.focusOn(point, { fov, reference: CAMERA.position, spot, lift, shift, hold: isKeeper ? 600 : 4.5, restore: isKeeper });
+      } else look.lookAtPoint(point, { fov, hold: isKeeper ? 600 : 4.5, lift, shift });
       interaction.pulse(root.userData.pick.kind, id, 5);
       return true;
     },
@@ -585,7 +665,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
         left: new THREE.Vector3(ROOM.x0, 1.6, (WALL_RUNS.left.z0 + WALL_RUNS.left.z1) / 2), back: new THREE.Vector3((BACK_WINDOW.x0 + BACK_WINDOW.x1) / 2, 1.8, ROOM.zBack)
       };
       const p = regions[name];
-      if (p) look.lookAtPoint(p, { fov: 46, hold: 6 });
+      if (p) (nav === "walk" ? walk : look).lookAtPoint(p, { fov: 46, hold: 6 });
     },
     setShopkeeper({ greeting, talking } = {}) { if (greeting !== undefined) state.greeting = !!greeting; if (talking !== undefined) state.talking = !!talking; },
     greetShopkeeper() { state.greeting = true; schedule(2.2, "greet-end"); },
@@ -594,18 +674,19 @@ export async function createWorld({ canvas, projects, categories, applications, 
     getProjectsInStore: () => gondola.records.map((r) => r.project.id),
     stats() { return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ratio, tier: quality.id, shadowEvery: quality.shadowEvery, budget }; },
     resize: onResize,
-    _debug: { scene, camera, renderer, look, interaction, state, postfx: () => postfx, lighting, room, ctx, reflection },
+    _debug: { scene, camera, renderer, look, walk, interaction, state, postfx: () => postfx, lighting, room, ctx, reflection },
     dispose() {
       disposed = true;
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
       document.removeEventListener("visibilitychange", onVisibility);
       canvas.removeEventListener("webglcontextlost", onContextLost);
-      interaction.destroy(); look.destroy(); postfx.dispose();
+      interaction.destroy(); look.destroy(); walk.destroy(); postfx.dispose();
       disposeObject(scene);
       materials.dispose();
       renderer.dispose();
     }
   };
+  apiRef = api;
   return api;
 }

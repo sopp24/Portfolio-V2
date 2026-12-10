@@ -6,8 +6,9 @@
 //   face skin         faceTone            (vertex-colour tone map of a face: redder ears / nose / cheeks, darker lids and under-eye, ...)
 //   brows             browStrandParts     (hair-like brows: many thin tapered strands in the brow shape, soft feathered edge)
 //   hair              scatterRoots, coilLock, clumpLock, hairPart (coils / feathered clumps on a hair cap, with a darker root layer)
-//   hands             realHand            (five fingers with three phalanges, knuckles, nails, a real thumb, relaxed curl, light palms)
-//   cloth             bendFolds, edgeRoll (compression folds on the inner side of a bending joint, rolled garment edges)
+//   hands             realHandPart        (five fingers with three phalanges, knuckles, nails, a real thumb, relaxed curl, light palms)
+//   facial hair       beardPart           (short trimmed beard + moustache shell over the skin, skinned with the jaw)
+//   volume hair       curlVolumeHair      (big curly hair: a volume with curl clusters and ringlets, see below)
 //
 // Coordinates: head helpers work in HEAD-LOCAL space (origin = skull centre, +z forward, +x = the character's left), body helpers in
 // CHARACTER space (metres, feet at y = 0, facing +z). Every shape is an SDF { d(x, y, z), c, r } like sdf.js.
@@ -354,7 +355,7 @@ export function browStrandParts(head, def, q, HS = 1) {
       return c;
     };
     parts.push({
-      name, material: b.material, shape, min: bb.min, max: bb.max, h, tris: q.brow.tris, lipschitz: 1.3, error: 0.006,
+      name, material: b.material, shape, min: bb.min, max: bb.max, h, tris: q.brow.tris, lipschitz: 1.3, error: hi ? 0.035 : 0.05,
       color: withAO(color, shape, { small: 0.0008, large: 0.003, strength: 0.25 }), rigid: "head", lockBorder: false
     });
   }
@@ -547,5 +548,184 @@ export function hairPart(ctx, { name = "hair", cap = null, locks = [], k = 0.003
   return {
     name, material: "hair", shape: world, min: b.min.map((v, i) => v * hs + hc[i]), max: b.max.map((v, i) => v * hs + hc[i]), h, tris, lipschitz, error,
     color: withAO(colorFn, world, ao), rigid: "head", lockBorder: true, cloud
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// HANDS (character space). realHandPart(): a believable adult hand built in the wrist frame of the skeleton's rest pose (the arms hang at
+// the sides, palms facing the thighs): an elliptic wrist, a palm with thenar / hypothenar pads and a flatter back, the metacarpal heads as
+// knuckle bumps on the back of the hand, four fingers of three phalanges each (joint creases, PIP / DIP knuckles, finger pads, nails) and a
+// thumb (metacarpal + two phalanges, nail) that leaves the palm at the side. Relaxed curl (curl 0 = flat, 1 = relaxed, 1.6 = loose fist).
+// Colours: back of the hand = skin (knuckles a touch darker / redder), palm and the palmar side of the fingers lighter (opts.palm), nails
+// paler with a light free edge, fingertips a little redder. The fingers are rigid on the hand bone (the skeleton has no finger bones).
+// opts = { name, side (+1 left, -1 right), skin, palm, nail, size (1 = ~19 cm long), width (1), curl, spread, thumbOut (0..1), q (LOD),
+//   fore, bone, upper (bone names for the weights), wrist, elbow (rest joints; default: rig.js) }
+// ---------------------------------------------------------------------------------------------
+export function realHandPart(o) {
+  const s = o.side;
+  const size = o.size ?? 1, wid = (o.width ?? 1) * size;
+  const curl = o.curl ?? 1, spread = o.spread ?? 1;
+  const hi = o.q.hand.h < 0.003;
+  const fat = (hi ? 1 : 1.14) * (o.fat ?? 1);
+  const Wr = o.wrist || [s * 0.285, 0.89, 0.02], El = o.elbow || [s * 0.24, 1.145, 0];
+  const F = v3.norm(v3.sub(Wr, El));
+  const N = v3.norm(v3.sub([-s, 0, 0], v3.mul(F, v3.dot([-s, 0, 0], F))));   // the way the palm faces
+  let T = [0, 0, 1];
+  T = v3.norm(v3.sub(v3.sub(T, v3.mul(F, v3.dot(T, F))), v3.mul(N, v3.dot(T, N))));  // thumb side
+  const at = (f, t, n) => v3.add(Wr, v3.add(v3.mul(F, f * size), v3.add(v3.mul(T, t * wid), v3.mul(N, n * size))));
+  const turn = (dir, to, ang) => v3.turn(dir, to, ang);
+  const E = (c, rt, rf, rn) => ellipsoidAxes(c, T, F, N, rt * wid, rf * size, rn * size);
+  // wrist, palm (a flatter back, a fuller palm), thenar and hypothenar pads
+  const wrist = union(0.01, E(at(-0.035, 0, 0.0), 0.027, 0.05, 0.0185), E(at(0.004, 0, 0.001), 0.0295, 0.03, 0.0175));
+  const palm = E(at(0.05, 0.0, 0.0), 0.04, 0.05, 0.0128);
+  const palmPad = E(at(0.06, -0.004, 0.0055), 0.036, 0.04, 0.0105);
+  const thenar = E(at(0.034, 0.022, 0.009), 0.019, 0.032, 0.0145);
+  const web = E(at(0.064, 0.028, 0.004), 0.009, 0.022, 0.008);
+  const hypo = E(at(0.045, -0.026, 0.006), 0.012, 0.032, 0.011);
+  let shape = union(0.012, wrist, palm, palmPad, thenar, hypo, web);
+  // fingers: [lateral offset (+ = thumb side), MCP f, lengths of the 3 phalanges, radius scale, curl scale]
+  const FING = [[0.0255, 0.093, [0.043, 0.025, 0.02], 0.99, 0.85], [0.0085, 0.096, [0.047, 0.029, 0.021], 1.0, 1.0], [-0.0092, 0.093, [0.044, 0.027, 0.021], 0.95, 1.08], [-0.0262, 0.085, [0.034, 0.02, 0.018], 0.84, 1.2]];
+  const nails = [], knuckles = [], tips = [];
+  const fingers = FING.map(([off, f0, L, rk, ck], i) => {
+    const base = at(f0, off, -0.0015);
+    const c = curl * ck;
+    let d = turn(F, T, (off / 0.026) * 0.1 * spread);                   // a little fan
+    const d1 = turn(d, N, c * 0.32), d2 = turn(d1, N, c * 0.62), d3 = turn(d2, N, c * 0.42);
+    const p1 = v3.add(base, v3.mul(d1, L[0] * size)), p2 = v3.add(p1, v3.mul(d2, L[1] * size)), p3 = v3.add(p2, v3.mul(d3, L[2] * size));
+    const r = [0.0098, 0.0089, 0.0079, 0.0068].map((v) => v * rk * fat * size);
+    const tube = polyTube([base, v3.lerp(base, p1, 0.5), p1, v3.lerp(p1, p2, 0.5), p2, v3.lerp(p2, p3, 0.6), p3],
+      [r[0], r[0] * 0.93, r[1] * 1.02, r[1] * 0.92, r[2] * 1.02, r[2] * 0.95, r[3]]);
+    // joints: slightly wider knuckles on the back (-N), finger pads on the palm side (+N)
+    const back = (p, d0, k) => v3.add(p, v3.mul(N, -k));
+    const parts = [tube];
+    parts.push(ellipsoidAxes(back(p1, d1, r[1] * 0.28), T, d1, N, r[1] * 1.04, r[1] * 0.95, r[1] * 0.8));
+    parts.push(ellipsoidAxes(back(p2, d2, r[2] * 0.25), T, d2, N, r[2] * 1.02, r[2] * 0.9, r[2] * 0.78));
+    const pad = v3.add(v3.lerp(p2, p3, 0.55), v3.mul(N, r[3] * 0.3));
+    parts.push(ellipsoidAxes(pad, T, d3, N, r[3] * 1.02, L[2] * size * 0.42, r[3] * 0.85));
+    knuckles.push(back(base, d1, 0.004), back(p1, d1, r[1] * 0.6), back(p2, d2, r[2] * 0.6));
+    nails.push({ a: v3.lerp(p2, p3, 0.35), b: p3, d: d3, r: r[3] });
+    tips.push(p3);
+    return union(0.0022, ...parts);
+  });
+  // metacarpal heads: the knuckle ridge on the back of the hand
+  const mcp = FING.map(([off, f0], i) => E(at(f0 - 0.006, off, -0.0085), 0.0095 * (i === 3 ? 0.85 : 1), 0.0105, 0.0072));
+  shape = union(0.006, shape, ...mcp);
+  shape = union(0.0042, shape, ...fingers);
+  // thumb: leaves the palm at the side, angled forward and towards the palm
+  const cmc = at(0.012, 0.022, 0.006);
+  const t0 = v3.norm(v3.add(v3.add(v3.mul(F, 0.86), v3.mul(T, 0.22 + 0.45 * (o.thumbOut ?? 0.5))), v3.mul(N, 0.42)));
+  const tm = v3.add(cmc, v3.mul(t0, 0.042 * size));
+  const t1d = turn(turn(t0, N, 0.3 * curl), T, -0.15), t2d = turn(t1d, N, 0.38 * curl);
+  const tp1 = v3.add(tm, v3.mul(t1d, 0.032 * size)), tp2 = v3.add(tp1, v3.mul(t2d, 0.028 * size));
+  const tr = [0.0155, 0.0118, 0.0106, 0.0088].map((v) => v * fat * size);
+  const thumb = polyTube([cmc, v3.lerp(cmc, tm, 0.5), tm, v3.lerp(tm, tp1, 0.5), tp1, v3.lerp(tp1, tp2, 0.6), tp2], [tr[0], tr[0] * 0.95, tr[1] * 1.05, tr[1] * 0.95, tr[2] * 1.02, tr[2] * 0.96, tr[3]]);
+  const thumbPad = ellipsoidAxes(v3.add(v3.lerp(tp1, tp2, 0.55), v3.mul(N, tr[3] * 0.3)), T, t2d, N, tr[3] * 1.05, 0.013 * size, tr[3] * 0.85);
+  shape = union(0.007, shape, union(0.003, thumb, thumbPad));
+  nails.push({ a: v3.lerp(tp1, tp2, 0.4), b: tp2, d: t2d, r: tr[3] });
+  knuckles.push(v3.add(tm, v3.mul(N, -0.006)), v3.add(tp1, v3.mul(N, -tr[2] * 0.6)));
+  tips.push(tp2);
+  // nails: a thin raised plate on the back of each distal phalanx
+  const nailShapes = nails.map((n) => {
+    const c = v3.add(v3.lerp(n.a, n.b, 0.55), v3.mul(N, -n.r * 0.72));
+    return ellipsoidAxes(c, T, n.d, N, n.r * 0.72, v3.len(v3.sub(n.b, n.a)) * 0.6, n.r * 0.34);
+  });
+  shape = union(0.0012, shape, ...nailShapes);
+  const skin = o.skin;
+  const palmC = o.palm || tintC(skin, [0.78, 0.58, 0.5], 0.3);
+  const nailC = o.nail || tintC(skin, [0.86, 0.68, 0.64], 0.5);
+  const knC = o.knuckle || [skin[0] * 0.86, skin[1] * 0.8, skin[2] * 0.8];
+  const colorFn = (p, n) => {
+    // palm side: signed distance along N from the hand's mid-plane, and the surface normal
+    const rel = v3.sub(p, Wr);
+    const side = n ? v3.dot(n, N) : v3.dot(rel, N);
+    let c = tintC(skin, palmC, smoothstep(-0.15, 0.55, side) * smoothstep(-0.02, 0.02, v3.dot(rel, F)));
+    let kn = 0;
+    for (const k of knuckles) kn = Math.max(kn, Math.exp(-((v3.len(v3.sub(p, k)) / 0.0055) ** 2)));
+    c = tintC(c, knC, kn * 0.55 * smoothstep(0.2, -0.4, side));
+    let tipR = 0;
+    for (const t of tips) tipR = Math.max(tipR, Math.exp(-((v3.len(v3.sub(p, t)) / 0.011) ** 2)));
+    c = [c[0] * (1 + 0.06 * tipR), c[1] * (1 - 0.03 * tipR), c[2] * (1 - 0.02 * tipR)];
+    for (const ns of nailShapes) {
+      const d = ns.d(p[0], p[1], p[2]);
+      if (d < 0.0008) c = tintC(c, nailC, 1 - smoothstep(-0.0003, 0.0008, d));
+    }
+    // wrist: towards the forearm the colour returns to the plain skin tone
+    return tintC(c, skin, smoothstep(-0.005, -0.04, v3.dot(rel, F)));
+  };
+  const bb = boundsFrom([Wr, at(-0.06, 0, 0), at(0.2, 0, 0), at(0.1, 0.075, 0.05), at(0.1, -0.06, -0.04), at(0.12, 0, 0.09)], 0.02);
+  return {
+    name: o.name, material: "skin", shape, min: bb.min, max: bb.max, h: o.q.hand.h, tris: o.q.hand.tris, error: hi ? 0.006 : 0.012,
+    color: withAO(colorFn, shape, { small: 0.004, large: 0.018, strength: 0.4 }),
+    weights: (p) => proximityWeights(p, [o.fore, o.bone], { power: 4, soft: 0.015 }), lockBorder: false
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// FACIAL HAIR (head-local mask, character-space part). beardPart(): a short, trimmed beard and moustache: a shell 1.5 .. 3.5 mm thick over the
+// skin inside a soft mask (moustache over the upper lip, the chin and the jaw line up to the sideburns), with a fine curly relief, thinning to
+// nothing at the edges so the skin shows through (no slab edge). Skinned with the head's own weights (jaw included), so it follows the jaw
+// while talking. b = { color, thick (m), moustache (m), cheek (y of the cheek line at the face front), neck (y of the neck line), relief, seed }
+// ---------------------------------------------------------------------------------------------
+export function beardPart(head, def, q, HS, weights) {
+  const hc = HEAD_C;
+  const b = { color: [0.03, 0.025, 0.024], thick: 0.0028, moustache: 0.0024, relief: 0.0007, seed: 3, ...(def.beard || {}) };
+  const sk = head.raw;
+  const L = head.landmarks || {};
+  const MY = head.P.mouthY ?? -0.06;
+  const hi = q.brow.h < 0.0013;
+  const line = (pts, x) => { // piecewise-linear y(x) through [[x, y], ...]
+    if (x <= pts[0][0]) return pts[0][1];
+    for (let i = 0; i < pts.length - 1; i++) if (x <= pts[i + 1][0]) return mix(pts[i][1], pts[i + 1][1], smoothstep(pts[i][0], pts[i + 1][0], x));
+    return pts[pts.length - 1][1];
+  };
+  const top = b.top || [[0, -0.0375], [0.016, -0.04], [0.03, -0.047], [0.045, -0.036], [0.056, -0.016], [0.064, 0.006]];
+  const lips = head.lips;
+  const mask = (x, y, z) => {
+    const ax = Math.abs(x);
+    const yt = line(top, ax);
+    let m = smoothstep(yt + 0.002, yt - 0.006, y);                      // under the cheek line
+    // the lower edge: under the chin / jaw, fading on the neck (a trimmed neckline)
+    const yn = mix(b.neck ?? -0.112, -0.085, smoothstep(0.02, 0.06, ax)) + (z < 0 ? 0.03 * smoothstep(0.0, -0.03, z) : 0);
+    m *= smoothstep(yn - 0.008, yn + 0.006, y);
+    m *= smoothstep(-0.04, -0.015, z);                                    // not behind the jaw angle
+    if (ax > 0.058) m *= smoothstep(-0.03, -0.005, z) * (1 - smoothstep(0.004, 0.012, y - yt)); // sideburns stop at the ear
+    // keep the lips clear (a thin bare margin) and thin the moustache at the corners
+    if (lips) { const dl = lips.d(x, y, z); m *= smoothstep(0.0008, 0.0035, dl); }
+    if (y > MY && y < -0.03 && ax < 0.03) m *= 1 - 0.35 * smoothstep(0.016, 0.03, ax);
+    // a little patchiness on the upper cheeks
+    m *= 1 - 0.45 * smoothstep(-0.075, -0.035, y) * smoothstep(0.03, 0.05, ax) * (0.6 + 0.4 * noise3(x * 300 + b.seed, y * 300, z * 300));
+    return clamp(m, 0, 1);
+  };
+  const T = (x, y, z, m) => {
+    const mu = y > MY - 0.002 && y < -0.032 && Math.abs(x) < 0.03 ? b.moustache : b.thick * (y < -0.075 ? 1.15 : 1);
+    const rel = (noise3(x * 520 + b.seed, y * 520, z * 520) - 0.5) * b.relief + (noise3(x * 220, y * 220 + b.seed, z * 220) - 0.5) * b.relief * 0.8;
+    return Math.max(0, (mu + rel) * Math.pow(m, 0.7));
+  };
+  const local = (x, y, z) => [(x - hc[0]) / HS, (y - hc[1]) / HS, (z - hc[2]) / HS];
+  const shape = {
+    c: [hc[0], hc[1] - 0.07 * HS, hc[2] + 0.04 * HS], r: 0.12 * HS,
+    d: (x, y, z) => {
+      const [lx, ly, lz] = local(x, y, z);
+      if (ly > 0.02 || ly < -0.15 || lz < -0.06) return 0.01;
+      const ds = sk.d(lx, ly, lz);
+      if (ds > 0.008 || ds < -0.006) return Math.abs(ds) * HS;
+      const m = mask(lx, ly, lz);
+      if (m < 0.03) return Math.max(0.0015, Math.abs(ds)) * HS;
+      const t = T(lx, ly, lz, m);
+      return Math.max(ds - 0.00012 - t, -(ds + 0.0006), (0.05 - m) * 0.004) * HS;
+    }
+  };
+  const skinC = def.skin;
+  const color = (p) => {
+    const [lx, ly, lz] = local(p[0], p[1], p[2]);
+    const m = mask(lx, ly, lz);
+    const g = 0.85 + 0.3 * noise3(lx * 400, ly * 400 + 1.3, lz * 400);
+    return tintC(shade(skinC, 0.7), shade(b.color, g), smoothstep(0.02, 0.32, m) * 0.97);
+  };
+  return {
+    name: "beard", material: b.material || "skin", shape,
+    min: [-0.075 * HS + hc[0], -0.135 * HS + hc[1], -0.045 * HS + hc[2]], max: [0.075 * HS + hc[0], 0.015 * HS + hc[1], 0.115 * HS + hc[2]],
+    h: hi ? 0.0009 : 0.0013, tris: hi ? (b.tris?.[0] ?? 5000) : (b.tris?.[1] ?? 1300), lipschitz: 1.4, error: hi ? 0.03 : 0.05,
+    color: withAO(color, shape, { small: 0.0015, large: 0.006, strength: 0.25 }), weights, lockBorder: false
   };
 }

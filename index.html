@@ -117,6 +117,9 @@
     <div id="perf-notice" class="perf-notice" role="status" aria-live="polite"></div>
     <div id="hud-hint" class="hud-hint" hidden></div>
     <div id="hover-label" class="hover-label" hidden role="presentation"></div>
+    <!-- walking (desktop): centre crosshair, and the "click to look with the mouse" prompt while the pointer is not locked -->
+    <div id="crosshair" class="crosshair" hidden aria-hidden="true"></div>
+    <p id="walk-prompt" class="walk-prompt" hidden aria-hidden="true"></p>
     <div id="mobile-controls" class="mobile-controls" hidden>
       <button type="button" id="mc-recenter" data-i18n-aria="hud.recenter" aria-label="Recentrer"><span class="ico ico-target" aria-hidden="true"></span></button>
       <button type="button" id="mc-zoom-in" data-i18n-aria="hud.zoomIn" aria-label="Zoom +"><span class="ico ico-plus" aria-hidden="true"></span></button>
@@ -160,6 +163,13 @@
           <h2 id="mg-view" data-i18n="menu.view">Vue</h2>
           <button type="button" id="opt-recenter" class="btn btn-small" data-i18n="menu.recenter">RECENTRER</button>
           <label class="switch"><input type="checkbox" id="opt-hints"><span class="switch-ui"></span><span data-i18n="menu.hints">Repérer les objets interactifs</span></label>
+          <div class="menu-field" id="opt-nav-row" hidden>
+            <span class="menu-field-label" id="opt-nav-label" data-i18n="menu.nav">Déplacement</span>
+            <div class="lang-switch seg-switch" role="group" aria-labelledby="opt-nav-label">
+              <button type="button" data-nav="walk" aria-pressed="true" data-i18n="menu.nav.walk">Se balader</button>
+              <button type="button" data-nav="fixed" aria-pressed="false" data-i18n="menu.nav.fixed">Vue fixe</button>
+            </div>
+          </div>
           <label class="switch" id="opt-gyro-row" hidden><input type="checkbox" id="opt-gyro"><span class="switch-ui"></span><span data-i18n="menu.gyro">Gyroscope</span></label>
           <label class="select"><span data-i18n="menu.quality">Qualité 3D</span>
             <select id="opt-quality"><option value="auto" data-i18n="menu.quality.auto">Auto</option><option value="high" data-i18n="menu.quality.high">Élevée</option><option value="medium" data-i18n="menu.quality.medium">Moyenne</option><option value="low" data-i18n="menu.quality.low">Légère</option></select>

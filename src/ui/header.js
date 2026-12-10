@@ -3,7 +3,7 @@ import { $, $$, trapFocus, syncRange } from "./dom.js";
 import { t } from "../core/i18n.js";
 import { getPref, setPref } from "../core/storage.js";
 
-export function createMenu({ world, audio, radio, isTouch, onGo, onLanguage, ensureAudio, toast }) {
+export function createMenu({ world, audio, radio, isTouch, onGo, onLanguage, ensureAudio, toast, canWalk = false, getNav = () => "fixed", onNav = () => {} }) {
   const menu = $("#site-header");
   const button = $("#menu-button");
   let open = false;
@@ -15,6 +15,11 @@ export function createMenu({ world, audio, radio, isTouch, onGo, onLanguage, ens
 
   // Gyroscope control only where the sensor API exists and the device is touch-first.
   opt.gyroRow.hidden = !(isTouch && "DeviceOrientationEvent" in window);
+  // "Se balader" / "Vue fixe": desktop only (fine pointer + keyboard); touch keeps the fixed camera
+  const navRow = $("#opt-nav-row");
+  const navButtons = $$("[data-nav]", menu);
+  navRow.hidden = !canWalk;
+  function syncNav() { for (const b of navButtons) b.setAttribute("aria-pressed", String(b.dataset.nav === getNav())); }
 
   function sync() {
     const state = audio.getState();
@@ -26,11 +31,14 @@ export function createMenu({ world, audio, radio, isTouch, onGo, onLanguage, ens
     opt.gyro.checked = world.isGyroEnabled();
     const stored = getPref("quality");
     opt.quality.value = stored && ["high", "medium", "low"].includes(stored) ? stored : "auto";
+    syncNav();
   }
 
   let opener = null; // focus goes back to what opened the menu (WCAG 2.4.3)
+  let openedAt = 0;
   function show() {
     if (open) return;
+    openedAt = performance.now();
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     open = true; menu.hidden = false; button.setAttribute("aria-expanded", "true"); sync();
     $("#menu-close").focus({ preventScroll: true });
@@ -46,7 +54,8 @@ export function createMenu({ world, audio, radio, isTouch, onGo, onLanguage, ens
 
   button.addEventListener("click", toggle);
   $("#menu-close").addEventListener("click", hide);
-  menu.addEventListener("keydown", (event) => { trapFocus(menu, event); if (event.key === "Escape") { event.stopPropagation(); hide(); } });
+  // (an Esc that released the walking pointer lock opens the menu: the same key press must not close it again)
+  menu.addEventListener("keydown", (event) => { trapFocus(menu, event); if (event.key === "Escape") { event.stopPropagation(); if (performance.now() - openedAt > 300) hide(); } });
 
   // audio ------------------------------------------------------------------
   opt.music.addEventListener("change", async () => {
@@ -67,6 +76,7 @@ export function createMenu({ world, audio, radio, isTouch, onGo, onLanguage, ens
   // view -------------------------------------------------------------------
   $("#opt-recenter").addEventListener("click", () => { world.recenter(); hide(); });
   opt.hints.addEventListener("change", () => world.setHints(opt.hints.checked));
+  for (const b of navButtons) b.addEventListener("click", () => { onNav(b.dataset.nav); syncNav(); });
   opt.gyro.addEventListener("change", async () => {
     if (opt.gyro.checked) {
       const ok = await world.enableGyro();
@@ -84,5 +94,5 @@ export function createMenu({ world, audio, radio, isTouch, onGo, onLanguage, ens
   $("#opt-leave").addEventListener("click", () => { hide(); onGo("leave"); });
   for (const el of $$("[data-lang]", menu)) el.addEventListener("click", () => onLanguage(el.dataset.lang));
 
-  return { show, hide, toggle, isOpen: () => open, sync };
+  return { show, hide, toggle, isOpen: () => open, sync, openedAt: () => openedAt };
 }

@@ -4,7 +4,7 @@ import { HEAD_C, proximityWeights, boneManifest, BONE_INDEX } from "./rig.js";
 import { translate, placeHead, sub3, add3, scale3, norm3 } from "./util.js";
 import { strand, ribbon, smoothstep, clamp, mix, union } from "./sdf.js";
 import { buildHand, withAO, boundsFrom, tint } from "./parts.js";
-import { browStrandParts } from "./realism.js";
+import { browStrandParts, realHandPart, beardPart } from "./realism.js";
 
 export const LODS = {
   hi: { head: { h: 0.0016, tris: 20000 }, brow: { h: 0.0011, tris: 900 }, hair: { h: 0.003, tris: 13000 }, hand: { h: 0.0026, tris: 3200 }, body: { h: 0.0055, tris: 22000 }, legs: { h: 0.0055, tris: 12000 }, shoe: { h: 0.0038, tris: 2200 }, small: { h: 0.002, tris: 900 } },
@@ -71,6 +71,14 @@ export function browParts(head, def, q, HS = 1) {
 
 export function handParts(def, q) {
   const parts = [];
+  // realism kit: def.hands = { real: true, size, width, curl, spread, thumbOut, palm, nail, fat } -> realism.js realHandPart (five fingers with
+  // three phalanges, knuckles, nails, lighter palms)
+  if (def.hands && def.hands.real) {
+    for (const [name, s, bone, fore] of [["handL", 1, "hand.L", "foreArm.L"], ["handR", -1, "hand.R", "foreArm.R"]]) {
+      parts.push(realHandPart({ ...def.hands, name, side: s, bone, fore, skin: def.skin, q }));
+    }
+    return parts;
+  }
   const sleeveDir = (s) => norm3(sub3([s * 0.285, 0.89, 0.02], [s * 0.24, 1.145, 0.0]));
   for (const [name, s, bone, fore] of [["handL", 1, "hand.L", "foreArm.L"], ["handR", -1, "hand.R", "foreArm.R"]]) {
     const F = sleeveDir(s);
@@ -107,6 +115,8 @@ export function buildCharacter(def, lod = "hi") {
     }
   });
   parts.push(...browParts(head, def, q, HS));
+  // realism kit: def.beard -> a short trimmed beard and moustache, skinned like the face (it follows the jaw)
+  if (def.beard) parts.push(beardPart(head, def, q, HS, headWeights(head, HS)));
   parts.push(...handParts(def, q));
   const ctx = { head, hc, q, def, headShape, HS, local, place: (shape) => placeHead(shape, hc, HS) };
   if (def.hair) parts.push(...def.hair(ctx));

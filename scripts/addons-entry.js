@@ -12,3 +12,6 @@ export { BokehPass } from "../node_modules/three/examples/jsm/postprocessing/Bok
 export { mergeGeometries } from "../node_modules/three/examples/jsm/utils/BufferGeometryUtils.js";
 export { RectAreaLightUniformsLib } from "../node_modules/three/examples/jsm/lights/RectAreaLightUniformsLib.js";
 export { RoundedBoxGeometry } from "../node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js";
+// baked shop (assets/shop/shop.glb, docs/ARCHITECTURE.md): glTF loader + the meshopt decoder (EXT_meshopt_compression, written by gltfpack)
+export { GLTFLoader } from "../node_modules/three/examples/jsm/loaders/GLTFLoader.js";
+export { MeshoptDecoder } from "../node_modules/three/examples/jsm/libs/meshopt_decoder.module.js";

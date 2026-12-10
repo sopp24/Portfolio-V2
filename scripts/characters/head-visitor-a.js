@@ -324,11 +324,13 @@ export function paintSkin(head, look) {
 }
 
 // Customer A: fair, slightly ruddy skin, a light stubble shadow over the jaw, chin and upper lip, a few faint freckles over the nose.
-export const VA_SKIN = [0.8, 0.65, 0.59];
+export const VA_SKIN = [0.78, 0.6, 0.5];
 export function buildHeadVisitorA(opts = {}) {
   return sculptRealHead({
-    // customer A's own face: a slightly long oval with a defined jaw, straight nose with a faint hump, medium lips, deep-ish set eyes
-    jaw: 1.0, jawX: 0.0475, chinW: 1.0, masseter: 0.9, brow: 1.05, nose: 1.0, noseW: 0.96, hump: 1, mouthW: 0.0228, lipU: 1.0, lipD: 0.95, fold: 0.8,
+    // customer A's own face: a slightly long oval with a defined jaw and a firm chin, a straight, medium nose, a wide mouth with medium lips,
+    // deep-ish set eyes (phase 5: shorter, less projecting nose; wider mouth; stronger chin; a narrower lower face)
+    W: 0.97, jaw: 0.97, jawX: 0.0472, chinW: 1.02, chinZ: 0.0925, chinY: -0.1025, masseter: 0.85, brow: 1.05, nose: 0.9, noseW: 0.9, hump: 0.35,
+    tipZ: 0.111, tipY: -0.0235, mouthW: 0.0262, mouthY: -0.0558, lipU: 1.08, lipD: 1.1, fold: 0.8, cheekPad: 0.9,
     ...opts
   }, (head) => {
     const { P, features: F } = head;

@@ -278,6 +278,7 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
   }
 
   const taaQ = new THREE.Quaternion(), taaPrevQ = new THREE.Quaternion(), taaSize = new THREE.Vector2();
+  const taaP = new THREE.Vector3(), taaPrevP = new THREE.Vector3();
   let taaPrevFov = camera.fov, taaStill = 0, taaFrames = 0;
 
   return {
@@ -290,14 +291,15 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
         state.bokeh.uniforms.aperture.value = .0017 * amount;
       }
       if (!taa) { composer.render(dt); return; }
-      // image motion since the last frame, in pixels (rotation dominates: the camera never travels)
+      // image motion since the last frame, in pixels: rotation, zoom and (walking mode) travel, as the parallax of a surface ~1.5 m away
       camera.updateMatrixWorld();
       camera.getWorldQuaternion(taaQ);
+      camera.getWorldPosition(taaP);
       const size = renderer.getDrawingBufferSize(taaSize);
       const angle = 2 * Math.acos(Math.min(1, Math.abs(taaQ.dot(taaPrevQ))));
       const pxPerRad = size.y / THREE.MathUtils.degToRad(camera.fov);
-      const motion = angle * pxPerRad + Math.abs(camera.fov - taaPrevFov) * 40;
-      taaPrevQ.copy(taaQ); taaPrevFov = camera.fov;
+      const motion = angle * pxPerRad + Math.abs(camera.fov - taaPrevFov) * 40 + (taaP.distanceTo(taaPrevP) / 1.5) * pxPerRad;
+      taaPrevQ.copy(taaQ); taaPrevFov = camera.fov; taaPrevP.copy(taaP);
       taaStill = motion < .08 ? taaStill + 1 : 0;
       taa.active = taaStill >= 2;
       if (taa.active) {

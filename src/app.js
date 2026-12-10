@@ -3,11 +3,11 @@ import { PROJECTS, CATEGORIES } from "./data/projects.js";
 import { APPLICATIONS } from "./data/applications.js";
 import { PROFILE } from "./data/profile.js";
 import { t, L, getLanguage, setLanguage, onLanguage, detectLanguage, applyTranslations } from "./core/i18n.js";
-import { isReturningVisitor, markVisited } from "./core/storage.js";
+import { isReturningVisitor, markVisited, getPref, setPref } from "./core/storage.js";
 import { $, $$, isTouchDevice, trapFocus } from "./ui/dom.js";
 import { toast } from "./ui/toast.js";
 import { createIntro } from "./ui/intro.js";
-import { createHud } from "./ui/hud.js";
+import { createHud, moveKeys } from "./ui/hud.js";
 import { createMenu } from "./ui/header.js";
 import { createRecordDock } from "./ui/record-dock.js";
 import { createAssistant } from "./ui/assistant.js";
@@ -21,6 +21,10 @@ import { MUSIC_PROJECTS } from "./data/music.js";
 
 const params = new URLSearchParams(location.search);
 const isTouch = isTouchDevice();
+// Walking needs a mouse (fine pointer) and a keyboard; touch devices keep the fixed camera and look controls. The visitor can switch
+// on desktop ("Se balader" / "Vue fixe" in the menu); walking is the default there.
+const canWalk = !isTouch && !!window.matchMedia?.("(pointer: fine)").matches && !window.matchMedia?.("(pointer: coarse)").matches;
+let navMode = canWalk && getPref("nav") !== "fixed" ? "walk" : "fixed";
 const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const data = { projects: PROJECTS, categories: CATEGORIES, applications: APPLICATIONS, profile: PROFILE };
 
@@ -167,7 +171,7 @@ export async function boot() {
 
   // ------------------------------------------------------------------ UI pieces that need the world
   let menu = null, assistant = null, dock = null;
-  const hud = createHud({ world: { recenter: () => world?.recenter(), zoomBy: (d) => world?.zoomBy(d) }, findEntity, isTouch });
+  const hud = createHud({ world: { recenter: () => world?.recenter(), zoomBy: (d) => world?.zoomBy(d) }, findEntity, isTouch, getNav: () => navMode });
   const intro = createIntro({
     onEnter: (opts) => enterStore(opts),
     onDirect: () => enterStore({ sound: false, direct: true }),
@@ -213,6 +217,15 @@ export async function boot() {
   });
   menu = createMenu({
     world, audio, radio, isTouch, ensureAudio, toast, onLanguage: changeLanguage,
+    canWalk, getNav: () => navMode,
+    onNav: (mode) => {
+      if (!canWalk || mode === navMode) return;
+      navMode = mode === "walk" ? "walk" : "fixed";
+      setPref("nav", navMode);
+      world.setNavigation(navMode);
+      hud.refresh(); hud.showHint();
+      toast(navMode === "walk" ? t("menu.navWalk", { keys: moveKeys().join("") }) : t("menu.navFixed"), { duration: 4800 });
+    },
     onGo: (target) => {
       if (target === "shopkeeper") assistant.open();
       else if (target === "about") { world.lookAtRegion("about"); showAbout(); }
@@ -223,9 +236,22 @@ export async function boot() {
     }
   });
 
+  world.setNavigation(navMode);
+  world.on("walk", (state) => hud.setWalk(state));
+  // Esc while walking first releases the pointer lock (the browser keeps that key press): open the menu as Esc does in the fixed view
+  world.on("walk-escape", () => { if (inStore && !walkBlocking()) menu.show(); });
+  // Walking pauses (and the pointer lock is released) while a record is in hand or a panel, dialog, chat, menu or the 2D collection is
+  // open; closing it resumes. One observer on the layers' hidden / open state, instead of a call in every open / close path.
+  const walkBlocking = () => !!(world.getHeld() || assistant.isOpen() || menu.isOpen() || info.open || !liner.hidden || directory.isVisible());
+  const syncWalk = () => world.setWalkSuspended(walkBlocking());
+  const layerObserver = new MutationObserver(syncWalk);
+  for (const id of ["site-header", "assistant", "liner-panel", "info-dialog", "mode-2d", "record-dock"]) {
+    const el = document.getElementById(id);
+    if (el) layerObserver.observe(el, { attributes: true, attributeFilter: ["hidden", "open"] });
+  }
   world.on("hover", (h) => hud.onHover(h));
   world.on("sound", (name) => sfx(name));
-  world.on("held", (h) => { dock.update(h); hud.suppressHint(!!h); });
+  world.on("held", (h) => { dock.update(h); hud.suppressHint(!!h); syncWalk(); });
   world.on("select", (sel) => handleSelect(sel));
   world.on("quality", (q) => { if (q.reason === "auto") toast(t("toast.quality", { tier: q.tier || "" })); });
   world.on("context-lost", () => { contextLost = true; toast(t("toast.contextLost")); showDirectory(t("toast.contextLost"), { offerText: true }); });
@@ -294,6 +320,7 @@ export async function boot() {
     const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
     if (e.key === "Escape") {
       if (info.open) return; // the native dialog closes itself (checked first so Esc never also leaves the 2D directory)
+      if (menu && menu.isOpen() && performance.now() - menu.openedAt() < 300) return; // the Esc that released the walking pointer lock just opened it
       if (directory.isVisible()) { if (world && !contextLost) hideDirectory(); return; }
       if (!inStore) return;
       if (assistant.isOpen()) return assistant.close();

@@ -1,0 +1,1087 @@
+"""SIDE A RECORDS: builds the static shop in Blender, bakes its lighting into a lightmap atlas and exports it for the site.
+
+    <venv>/bin/python scripts/blender/build_shop.py [--stage all|textures|scene|bake|export|preview] [--lightmap 2048] [--samples 160]
+
+See scripts/blender/README.md (venv, one-command build with `npm run bake:shop`). Inputs: scripts/blender/.cache/layout.json
+(node scripts/blender/export_layout.mjs) and the Poly Haven textures (python3 scripts/blender/fetch_textures.py). Outputs in assets/shop/:
+shop.glb (geometry, anchors, colliders; compressed by gltfpack in the npm script), lightmap-2k.webp / lightmap-1k.webp, tex/*.jpg,
+shop.json (materials, lightmap scale, anchors, colliders) and CREDITS.md. Deterministic: fixed seeds, no time-dependent input.
+"""
+import argparse
+import json
+import math
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import bpy  # noqa: E402
+import numpy as np  # noqa: E402
+from mathutils import Vector  # noqa: E402
+
+import shoplib as S  # noqa: E402
+
+ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
+CACHE = os.path.join(HERE, ".cache")
+OUT = os.path.join(ROOT, "assets", "shop")
+TEX = os.path.join(OUT, "tex")
+PH = os.path.join(CACHE, "polyhaven")
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--stage", default="all")
+ap.add_argument("--lightmap", type=int, default=2048)
+ap.add_argument("--samples", type=int, default=160)
+ap.add_argument("--preview", default="")          # comma list of preview views to render after building the scene
+ap.add_argument("--preview-samples", type=int, default=48)
+args = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
+
+L = json.load(open(os.path.join(CACHE, "layout.json")))
+ROOM, CRATE, ISL, PLAN = L["ROOM"], L["CRATE"], L["ISLAND"], L["PLAN"]
+H = ROOM["height"]
+LOG = []
+
+
+def log(*a):
+    msg = " ".join(str(x) for x in a)
+    LOG.append(msg)
+    print("[shop]", msg, flush=True)
+
+
+def ph(asset, key):
+    info = json.load(open(os.path.join(PH, asset, "info.json")))
+    return os.path.join(PH, asset, os.path.basename(info["files"][key]))
+
+
+def smooth(e0, e1, x):
+    t = np.clip((x - e0) / (e1 - e0), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+# =================================================================================================== 1. textures
+def make_textures():
+    """Compose the shipped textures (assets/shop/tex/). Albedo maps are sRGB JPEG, normal maps OpenGL convention."""
+    os.makedirs(TEX, exist_ok=True)
+    rng = np.random.default_rng(7)
+    sizes = {}
+
+    def save(name, a, q=84, low=True):
+        sizes[name] = S.save_image(a, os.path.join(TEX, name + ".jpg"), q)
+        if low and a.shape[0] > 512:      # the low tier loads the 512 px versions
+            sizes[name + "-512"] = S.save_image(S.resize(a, 512, int(512 * a.shape[0] / a.shape[1])), os.path.join(TEX, name + "-512.jpg"), q)
+
+    # ---- walls: warm grey-beige plaster with a large-scale patina
+    d = S.load_image(ph("plastered_wall", "Diffuse"))
+    lum = S.luminance(S.srgb_to_linear(d)); lum /= lum.mean()
+    patina = S.fbm(1024, 3, 11, 4)
+    base = S.srgb_to_linear(np.array([0.67, 0.63, 0.565]))
+    lin = base[None, None, :] * (lum ** 0.85)[..., None] * (0.78 + 0.42 * patina)[..., None]
+    save("plaster", S.linear_to_srgb(lin))
+    n = S.load_image(ph("plastered_wall", "nor_gl"))
+    save("plaster-n", S.resize(S.soften_normal(n, .8), 512), 90, low=False)
+
+    # ---- floor: encaustic cement tiles, 2 x 2 tiles per texture repeat (original circle motif over a cement base)
+    N, T = 1024, 512
+    yy, xx = np.mgrid[0:N, 0:N].astype(np.float32)
+    u = (xx % T) / T - .5; v = (yy % T) / T - .5
+    aa = 1.5 / T
+    d0 = np.sqrt(u * u + v * v)
+    dc = np.sqrt((np.abs(u) - .5) ** 2 + (np.abs(v) - .5) ** 2)
+
+    def band(dist, r, w):
+        return smooth(w + aa, w - aa, np.abs(dist - r))
+
+    def disc(dist, r):
+        return smooth(r + aa, r - aa, dist)
+    ink = np.maximum(band(d0, .29, .052), disc(d0, .07))           # the "target": a ring and a dot
+    ink2 = np.maximum(band(dc, .215, .038), disc(dc, .085))         # quarter rings at the corners (full circles across four tiles)
+    edge = np.minimum(np.abs(np.abs(u) - .5), np.abs(np.abs(v) - .5))
+    grout = smooth(2.2 / T, .8 / T, edge)
+    cement = S.load_image(ph("plastered_wall_04", "Diffuse"))
+    cl = S.luminance(S.srgb_to_linear(cement)); cl = (cl - cl.mean()) / (cl.std() + 1e-6)
+    wear = S.fbm(N, 6, 23, 4)
+    c_base = S.srgb_to_linear(np.array([0.74, 0.71, 0.64]))
+    c_ink = S.srgb_to_linear(np.array([0.34, 0.33, 0.32]))
+    c_ink2 = S.srgb_to_linear(np.array([0.52, 0.50, 0.47]))
+    c_grout = S.srgb_to_linear(np.array([0.50, 0.48, 0.44]))
+    tone = np.where((xx // T + yy // T) % 2 == 0, 1.0, .965)[..., None]
+    ink_w = ink * (1 - .28 * smooth(.55, .85, wear))                 # worn ink where feet pass
+    col = c_base[None, None] * (1 - ink_w[..., None]) + c_ink[None, None] * ink_w[..., None]
+    col = col * (1 - ink2[..., None]) + c_ink2[None, None] * ink2[..., None]
+    col = col * (1 + .09 * np.clip(cl, -2.5, 2.5))[..., None] * tone
+    col = col * (1 - grout[..., None]) + c_grout[None, None] * grout[..., None]
+    save("floor", S.linear_to_srgb(col), 86)
+    r = S.load_image(ph("smooth_concrete_floor", "Rough"))[..., 0]
+    rr = .26 + .26 * (r - r.min()) / (np.ptp(r) + 1e-6)
+    rr = rr * (1 - grout) + .85 * grout
+    save("floor-r", np.repeat(S.resize(rr[..., None], 512)[..., :1], 3, 2), 88, low=False)
+    hgt = -grout * 1.0
+    nrm = S.normal_from_height(S.box_blur(hgt, 1, 1), 3.0)
+    det = S.soften_normal(S.load_image(ph("plastered_wall_04", "nor_gl")), .35)
+    save("floor-n", S.resize(S.blend_normals(nrm, det), 512), 90, low=False)
+
+    # ---- ceiling: 0.6 m mineral-fibre tiles in a white T-bar grid (one tile per repeat)
+    st = S.load_image(ph("white_stucco", "Diffuse"))
+    sl = S.luminance(S.srgb_to_linear(st)); sl /= sl.mean()
+    tile = S.srgb_to_linear(np.array([0.86, 0.85, 0.82]))[None, None] * (0.93 + 0.07 * sl)[..., None]
+    M = 1024
+    yy, xx = np.mgrid[0:M, 0:M].astype(np.float32)
+    e = np.minimum(np.minimum(xx, M - 1 - xx), np.minimum(yy, M - 1 - yy))
+    bar = smooth(19, 17, e)
+    gap = smooth(23, 21, e) - bar
+    col = tile * (1 - bar[..., None]) + S.srgb_to_linear(np.array([0.93, 0.93, 0.92]))[None, None] * bar[..., None]
+    col *= (1 - .35 * gap)[..., None]
+    save("ceiling", S.resize(S.linear_to_srgb(col), 512), 84, low=False)
+
+    # ---- woods: worn stained wood (crates, stands, counter), dark-stained timber (beams, trims)
+    w = S.load_image(ph("wood_table_worn", "Diffuse"))
+    wl = S.srgb_to_linear(w) * np.array([1.12, 1.0, .9]) * 1.1
+    save("wood", S.linear_to_srgb(wl))
+    save("wood-n", S.resize(S.load_image(ph("wood_table_worn", "nor_gl")), 512), 90, low=False)
+    wd = S.srgb_to_linear(S.load_image(ph("wood_table_001", "Diffuse")))
+    g = S.luminance(wd)[..., None]
+    wd = (wd * .8 + g * .2) * np.array([.62, .5, .42])
+    save("wood-dark", S.linear_to_srgb(wd))
+
+    # ---- leather sofa
+    le = S.srgb_to_linear(S.load_image(ph("fabric_leather_02", "Diffuse"))) * .78
+    save("leather", S.linear_to_srgb(le))
+    save("leather-n", S.resize(S.load_image(ph("fabric_leather_02", "nor_gl")), 512), 90, low=False)
+
+    # ---- rug: an original medallion rug (red field, navy border, cream lines), pile from the carpet normal map
+    R = 1024
+    yy, xx = np.mgrid[0:R, 0:R].astype(np.float32)
+    x = (xx + .5) / R; y = (yy + .5) / R
+    red = S.srgb_to_linear(np.array([0.50, 0.12, 0.09])); navy = S.srgb_to_linear(np.array([0.11, 0.13, 0.24]))
+    cream = S.srgb_to_linear(np.array([0.80, 0.70, 0.52])); gold = S.srgb_to_linear(np.array([0.70, 0.48, 0.16]))
+    abrash = 1 + .1 * (S.fbm(R, 4, 41, 3) - .5)
+    col = red[None, None] * abrash[..., None]
+    bd = np.minimum(np.minimum(x, 1 - x), np.minimum(y, 1 - y))
+    border = (bd < .11).astype(np.float32)
+    col = col * (1 - border[..., None]) + navy[None, None] * border[..., None]
+    for edge_at in (.025, .1, .118):
+        line = smooth(.0045, .002, np.abs(bd - edge_at))
+        col = col * (1 - line[..., None]) + cream[None, None] * line[..., None]
+    # border motif: small diamonds marching round the band
+    t = np.where(np.minimum(x, 1 - x) < np.minimum(y, 1 - y), y, x)
+    dm = np.abs(((t * 22) % 1) - .5) + np.abs((bd - .062) / .028)
+    motif = smooth(.42, .36, dm) * (bd < .1) * (bd > .03)
+    col = col * (1 - motif[..., None]) + gold[None, None] * motif[..., None]
+    # central medallion and corner spandrels (lozenges)
+    cx, cy = x - .5, y - .5
+    loz = np.abs(cx) / .28 + np.abs(cy) / .36
+    for rad, c in ((1.0, navy), (.82, cream), (.7, red * 1.15), (.45, gold), (.32, navy), (.15, cream)):
+        m = smooth(rad + .012, rad - .012, loz)
+        col = col * (1 - m[..., None]) + c[None, None] * m[..., None]
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            q = np.abs(cx - sx * .39) / .1 + np.abs(cy - sy * .39) / .1
+            m = smooth(1.02, .98, q) * (bd > .12)
+            col = col * (1 - m[..., None]) + navy[None, None] * m[..., None]
+    pile = S.fbm(R, 64, 5, 2)
+    col *= (.9 + .2 * pile)[..., None]
+    save("rug", S.linear_to_srgb(col))
+    save("rug-n", S.resize(S.soften_normal(S.load_image(ph("dirty_carpet", "nor_gl")), .7), 512), 90, low=False)
+
+    # ---- cardboard (storage boxes), pegboard (the hero bay behind the boss)
+    C = 512
+    cb = S.srgb_to_linear(np.array([0.60, 0.46, 0.31]))[None, None] * (0.88 + .22 * S.fbm(C, 6, 3, 4))[..., None]
+    flute = .97 + .03 * np.sin(np.arange(C) / C * 2 * math.pi * 90)[None, :, None]
+    save("cardboard", S.linear_to_srgb(cb * flute), 84, low=False)
+    yy, xx = np.mgrid[0:C, 0:C].astype(np.float32)
+    pb = S.srgb_to_linear(np.array([0.70, 0.55, 0.38]))[None, None] * (0.92 + .14 * S.fbm(C, 8, 9, 3))[..., None]
+    pitch = C / 16
+    hd = np.sqrt(((xx % pitch) - pitch / 2) ** 2 + ((yy % pitch) - pitch / 2) ** 2)
+    hole = smooth(4.2, 3.0, hd)
+    pb = pb * (1 - .85 * hole[..., None])
+    save("pegboard", S.linear_to_srgb(pb), 84, low=False)
+
+    # ---- CD / cassette spines for the cube shelf (two rows of plain spines per cube, original colours, no text)
+    sp = np.zeros((C, C, 3), np.float32) + S.srgb_to_linear(np.array([0.08, 0.07, 0.06]))
+    pal = [S.srgb_to_linear(np.array(c)) for c in [(.85, .82, .74), (.15, .15, .17), (.72, .18, .14), (.16, .32, .55), (.85, .62, .16), (.22, .45, .3), (.55, .55, .58), (.9, .9, .88), (.45, .2, .4), (.82, .4, .2)]]
+    for row, (y0, y1) in enumerate(((int(C * .53), int(C * .94)), (int(C * .07), int(C * .48)))):
+        xpos = 6
+        while xpos < C - 6:
+            wpx = int(rng.integers(9, 15)) if row else int(rng.integers(12, 19))
+            if rng.random() < .04:
+                xpos += wpx * 2
+                continue
+            c = pal[int(rng.integers(0, len(pal)))] * (0.8 + 0.4 * rng.random())
+            top = y0 + int(rng.integers(0, 10))
+            sp[top:y1, xpos:xpos + wpx - 1] = c
+            if rng.random() < .7:
+                ly = top + int((y1 - top) * (.25 + .4 * rng.random()))
+                sp[ly:ly + 18, xpos + 2:xpos + wpx - 3] = np.clip(c * .3 + .55, 0, 1)
+            sp[top:y1, xpos + wpx - 1] *= .5
+            xpos += wpx
+    save("spines", S.linear_to_srgb(sp), 86, low=False)
+
+    # ---- record stacks seen from above (top edges of sleeves in the storage boxes)
+    stk = np.zeros((C, C, 3), np.float32)
+    ypos = 0
+    while ypos < C:
+        hpx = int(rng.integers(3, 7))
+        c = pal[int(rng.integers(0, len(pal)))] * (0.7 + 0.5 * rng.random())
+        stk[ypos:ypos + hpx] = c
+        stk[ypos + hpx - 1:ypos + hpx] *= .45
+        ypos += hpx
+    stk *= (0.9 + 0.2 * S.fbm(C, 8, 77, 2))[..., None]
+    save("stack", S.linear_to_srgb(stk), 86, low=False)
+
+    # ---- the street seen through the back window: an original, defocused daylight street (sky, a facade across, pavement)
+    Wd, Hd = 1024, 768
+    yy, xx = np.mgrid[0:Hd, 0:Wd].astype(np.float32)
+    y = yy / Hd; x = xx / Wd
+    img = np.zeros((Hd, Wd, 3), np.float32)
+    sky = S.srgb_to_linear(np.array([0.80, 0.88, 0.97])); facade = S.srgb_to_linear(np.array([0.86, 0.80, 0.70]))
+    img[:] = sky
+    fac = (y > .12) & (y < .80)
+    img[fac] = facade * (0.95 + .1 * S.fbm(1024, 8, 51, 3)[:Hd, :Wd][fac])[..., None]
+    img[(y > .12) & (y < .145)] = facade * .78                      # cornice
+    for i in range(6):                                              # upper-floor windows: dark glass, white frames, sky reflection
+        for j in range(2):
+            x0, x1 = .06 + i * .155, .06 + i * .155 + .085
+            y0, y1 = .2 + j * .2, .2 + j * .2 + .13
+            m = (x > x0) & (x < x1) & (y > y0) & (y < y1)
+            frame = (x > x0 - .012) & (x < x1 + .012) & (y > y0 - .012) & (y < y1 + .01)
+            img[frame & ~m] = S.srgb_to_linear(np.array([0.95, 0.94, 0.9]))
+            refl = .35 + .4 * np.clip((y1 - y) / (y1 - y0), 0, 1)
+            img[m] = (S.srgb_to_linear(np.array([0.22, 0.27, 0.33])) * (1 - refl[m])[..., None] + sky * refl[m][..., None] * .7)
+    shop = (y > .6) & (y < .8)                                      # a shop front across the street: dark green fascia and lit windows
+    img[shop] = S.srgb_to_linear(np.array([0.10, 0.22, 0.17]))
+    win = shop & (y > .65) & (y < .79) & (((x * 3.2) % 1) > .12)
+    img[win] = S.srgb_to_linear(np.array([0.95, 0.83, 0.62]))
+    img[(y > .8) & (y < .9)] = S.srgb_to_linear(np.array([0.62, 0.62, 0.6]))     # far pavement
+    img[(y >= .9)] = S.srgb_to_linear(np.array([0.38, 0.38, 0.4]))              # road
+    img[(y > .895) & (y < .905)] = S.srgb_to_linear(np.array([0.85, 0.85, 0.82]))
+    tree = ((x - .82) ** 2 / .012 + (y - .42) ** 2 / .05) < 1
+    img[tree] = S.srgb_to_linear(np.array([0.24, 0.36, 0.18])) * (0.8 + .4 * S.fbm(1024, 32, 61, 3)[:Hd, :Wd][tree])[..., None]
+    img[(np.abs(x - .82) < .006) & (y > .55) & (y < .85)] = S.srgb_to_linear(np.array([0.2, 0.15, 0.1]))
+    img = S.box_blur(img, 5, 3, wrap=False)
+    save("street", S.linear_to_srgb(img), 86, low=False)
+    return sizes
+
+
+# =================================================================================================== 2. scene
+def tex(name):
+    return os.path.join(TEX, name + ".jpg")
+
+
+# Runtime material table (written to shop.json; world.js / shop.js turn each name into a MeshStandardMaterial). `tile` is already in
+# the GLB's UV0 (metres / tile), so every repeat is 1.
+MATERIALS = {
+    "plaster":    {"map": "plaster", "normalMap": "plaster-n", "roughness": .92, "normalScale": .55, "color": [1, 1, 1]},
+    "floor":      {"map": "floor", "normalMap": "floor-n", "roughnessMap": "floor-r", "roughness": 1, "normalScale": .6, "color": [1, 1, 1], "reflective": True},
+    "ceiling":    {"map": "ceiling", "roughness": .95, "color": [1, 1, 1]},
+    "wood":       {"map": "wood", "normalMap": "wood-n", "roughness": .62, "normalScale": .5, "color": [1, 1, 1]},
+    "wood_dark":  {"map": "wood-dark", "normalMap": "wood-n", "roughness": .5, "normalScale": .45, "color": [1, 1, 1]},
+    "leather":    {"map": "leather", "normalMap": "leather-n", "roughness": .48, "normalScale": .7, "color": [1, 1, 1]},
+    "rug":        {"map": "rug", "normalMap": "rug-n", "roughness": 1, "normalScale": 1, "color": [1, 1, 1]},
+    "cardboard":  {"map": "cardboard", "roughness": .9, "color": [1, 1, 1]},
+    "pegboard":   {"map": "pegboard", "roughness": .85, "color": [1, 1, 1]},
+    "spines":     {"map": "spines", "roughness": .35, "color": [1, 1, 1]},
+    "stack":      {"map": "stack", "roughness": .55, "color": [1, 1, 1]},
+    "metal_black": {"roughness": .42, "metalness": .55, "color": [.035, .035, .037]},
+    "metal_white": {"roughness": .45, "metalness": .2, "color": [.85, .85, .83]},
+    "plastic_beige": {"roughness": .45, "color": [.66, .62, .54]},
+    "paper":      {"roughness": .9, "color": [.86, .84, .79]},
+    "decor":      {"atlas": "decor", "roughness": .55, "color": [1, 1, 1]},
+    "poster":     {"atlas": "poster", "roughness": .7, "color": [1, 1, 1]},
+    # unlit / emissive (no lightmap)
+    "tube":       {"emissive": [1.0, .96, .9], "intensity": 3.2},
+    "lens":       {"emissive": [1.0, .82, .6], "intensity": 4.0},
+    "street":     {"emissiveMap": "street", "intensity": 1.35},
+    "neon_coral": {"emissive": [1.0, .36, .29], "intensity": 3.2, "neon": True},
+    "neon_cyan":  {"emissive": [.1, .84, .91], "intensity": 3.4, "neon": True},
+}
+LIT = [k for k, v in MATERIALS.items() if "emissive" not in v and "emissiveMap" not in v]
+
+
+def make_materials():
+    m = MATERIALS
+    for name in LIT:
+        d = m[name]
+        S.principled(name, color=tuple(d.get("color", [1, 1, 1])), rough=d.get("roughness", .6), metal=d.get("metalness", 0),
+                     albedo=tex(d["map"]) if "map" in d else None, normal=tex(d["normalMap"]) if "normalMap" in d else None,
+                     normal_strength=d.get("normalScale", .6))
+    # covers and posters bake with a mid, slightly warm albedo (their art is painted at runtime: artwork.js)
+    for name, c in (("decor", (.42, .34, .3)), ("poster", (.55, .48, .42))):
+        S.principled(name, color=c, rough=.6)
+    S.principled("tube", emission=(1.0, .95, .86), emission_strength=13)
+    S.principled("lens", emission=(1.0, .82, .6), emission_strength=30)
+    S.principled("street", emission=(1, 1, 1), emission_strength=2.6, albedo=tex("street"))
+    S.principled("neon_coral", emission=(1.0, .3, .22), emission_strength=40)
+    S.principled("neon_cyan", emission=(.1, .84, .95), emission_strength=40)
+    S.principled("proxy", color=(.32, .27, .24), rough=.7)                       # bake-only stand-ins (record stacks, signs, props)
+    S.principled("neon_proxy", emission=(.62, .3, 1.0), emission_strength=5)       # the SIDE A sign's glow on the back wall
+
+
+def build_scene():
+    for c in list(bpy.data.collections):
+        bpy.data.collections.remove(c)
+    scene = bpy.context.scene
+    cols = {k: bpy.data.collections.new(k) for k in ("LM", "EMIT", "BAKEONLY", "MARKERS")}
+    for c in cols.values():
+        scene.collection.children.link(c)
+    make_materials()
+    B = S.Builder()          # lightmapped static geometry
+    E = S.Builder()          # emissive (exported, unlit)
+    P = S.Builder()          # bake-only stand-ins
+    rng = np.random.default_rng(31)
+    x0, x1, zb, zf = ROOM["x0"], ROOM["x1"], ROOM["zBack"], ROOM["zFront"]
+    W, D = x1 - x0, zf - zb
+    anchors = dict(L["anchors"])
+    colliders = []
+
+    def collider(name, a, b, c, d):
+        colliders.append({"name": name, "x0": round(min(a, c), 3), "z0": round(min(b, d), 3), "x1": round(max(a, c), 3), "z1": round(max(b, d), 3)})
+
+    # ------------------------------------------------------------------------- shell
+    fu, fv = W / 9, D / 13            # floor: 18 x 26 tiles of ~0.4 m (two per texture repeat), aligned wall to wall
+    B.quad("floor", [(x0, 0, zf), (x1, 0, zf), (x1, 0, zb), (x0, 0, zb)], [(0, 0), (W / fu, 0), (W / fu, D / fv), (0, D / fv)])
+    pl = 2.0
+    B.quad("plaster", [(x0, 0, zf), (x0, 0, zb), (x0, H, zb), (x0, H, zf)], [(-zf / pl, 0), (-zb / pl, 0), (-zb / pl, H / pl), (-zf / pl, H / pl)])   # faces +x
+    B.quad("plaster", [(x1, 0, zb), (x1, 0, zf), (x1, H, zf), (x1, H, zb)], [(zb / pl, 0), (zf / pl, 0), (zf / pl, H / pl), (zb / pl, H / pl)])       # faces -x
+    bw = L["BACK_WINDOW"]
+    wx0, wx1, wy0, wy1 = bw["x0"], bw["x1"], bw["y0"], bw["y1"]
+
+    def wall_rect(z, xa, xb, ya, yb, facing):          # a plaster rectangle in a wall plane z = const facing +z (back) or -z (front)
+        if xb - xa < 1e-4 or yb - ya < 1e-4:
+            return
+        if facing > 0:
+            B.quad("plaster", [(xa, ya, z), (xb, ya, z), (xb, yb, z), (xa, yb, z)], [(xa / pl, ya / pl), (xb / pl, ya / pl), (xb / pl, yb / pl), (xa / pl, yb / pl)])
+        else:
+            B.quad("plaster", [(xb, ya, z), (xa, ya, z), (xa, yb, z), (xb, yb, z)], [(-xb / pl, ya / pl), (-xa / pl, ya / pl), (-xa / pl, yb / pl), (-xb / pl, yb / pl)])
+    wall_rect(zb, x0, wx0, 0, H, 1); wall_rect(zb, wx1, x1, 0, H, 1); wall_rect(zb, wx0, wx1, 0, wy0, 1); wall_rect(zb, wx0, wx1, wy1, H, 1)
+    rd = .24                                            # back window reveal
+    for (a, b_, c, d, n) in ((wx0, wy0, wx0, wy1, "px"), (wx1, wy0, wx1, wy1, "nx")):
+        B.box("plaster", (.002, wy1 - wy0, rd), (a, (wy0 + wy1) / 2, zb - rd / 2), faces=[n], tile=pl, grain="z")
+    B.box("plaster", (wx1 - wx0, .002, rd), ((wx0 + wx1) / 2, wy1, zb - rd / 2), faces=["ny"], tile=pl)
+    B.box("wood_dark", (wx1 - wx0 + .12, .045, rd + .14), ((wx0 + wx1) / 2, wy0 - .0225, zb - rd / 2 + .07), tile=1, grain="x")   # sill
+    # front wall (interior face) with the storefront openings; the frames, glass, doors and the facade stay procedural (room.js)
+    F = L["FRONT"]
+    opens = [(F["windowA"]["x0"], F["windowA"]["x1"], F["sill"], F["lintel"]), (F["door"]["x0"], F["door"]["x1"], 0, F["lintel"]), (F["windowB"]["x0"], F["windowB"]["x1"], F["sill"], F["lintel"])]
+    xs = [x0] + [v for o in opens for v in (o[0], o[1])] + [x1]
+    for i in range(0, len(xs), 2):
+        wall_rect(zf, xs[i], xs[i + 1], 0, H, -1)
+    for (oa, ob, ya, yb) in opens:
+        wall_rect(zf, oa, ob, 0, ya, -1); wall_rect(zf, oa, ob, yb, H, -1)
+        T = .3
+        B.box("plaster", (.002, yb - ya, T), (oa, (ya + yb) / 2, zf + T / 2), faces=["px"], tile=pl, grain="z")
+        B.box("plaster", (.002, yb - ya, T), (ob, (ya + yb) / 2, zf + T / 2), faces=["nx"], tile=pl, grain="z")
+        B.box("plaster", (ob - oa, .002, T), ((oa + ob) / 2, yb, zf + T / 2), faces=["ny"], tile=pl)
+    # baseboards (dark timber)
+    bb = .11
+    B.box("wood_dark", (.016, bb, D), (x0 + .008, bb / 2, (zb + zf) / 2), grain="z", faces=["px", "py"])
+    B.box("wood_dark", (.016, bb, D), (x1 - .008, bb / 2, (zb + zf) / 2), grain="z", faces=["nx", "py"])
+    B.box("wood_dark", (W, bb, .016), ((x0 + x1) / 2, bb / 2, zb + .008), faces=["pz", "py"])
+    for i in range(0, len(xs), 2):
+        if xs[i + 1] - xs[i] > .02:
+            B.box("wood_dark", (xs[i + 1] - xs[i], bb, .016), ((xs[i] + xs[i + 1]) / 2, bb / 2, zf - .008), faces=["nz", "py"])
+
+    # ------------------------------------------------------------------------- ceiling: tiles, timber beams, cornice, tubes
+    CE = L["CEILING"]
+    ct = CE["tile"]
+    B.quad("ceiling", [(x0, H, zb), (x1, H, zb), (x1, H, zf), (x0, H, zf)], [(x0 / ct, -zb / ct), (x1 / ct, -zb / ct), (x1 / ct, -zf / ct), (x0 / ct, -zf / ct)])
+    B.groups["ceiling"] = "ceiling"
+    bm, dr, pr = CE["beam"], CE["drop"], CE["perimeter"]
+    yb_ = H - dr / 2
+    hidden_top = ["px", "nx", "ny", "pz", "nz"]
+    for xb in CE["xBeams"]:
+        B.box("wood_dark", (bm, dr, D), (xb, yb_, (zb + zf) / 2), grain="z", faces=["px", "nx", "ny"])
+    spans = [(x0 + pr, CE["xBeams"][0] - bm / 2), (CE["xBeams"][0] + bm / 2, CE["xBeams"][1] - bm / 2), (CE["xBeams"][1] + bm / 2, x1 - pr)]
+    for zb2 in CE["zBeams"]:
+        for (a, b_) in spans:
+            B.box("wood_dark", (b_ - a, dr * .92, bm), ((a + b_) / 2, H - dr * .46, zb2), grain="x", faces=["ny", "pz", "nz"])
+    B.box("wood_dark", (pr, dr, D), (x0 + pr / 2, yb_, (zb + zf) / 2), grain="z", faces=["px", "ny"])
+    B.box("wood_dark", (pr, dr, D), (x1 - pr / 2, yb_, (zb + zf) / 2), grain="z", faces=["nx", "ny"])
+    B.box("wood_dark", (W - 2 * pr, dr, pr), ((x0 + x1) / 2, yb_, zb + pr / 2), grain="x", faces=["pz", "ny"])
+    B.box("wood_dark", (W - 2 * pr, dr, pr), ((x0 + x1) / 2, yb_, zf - pr / 2), grain="x", faces=["nz", "ny"])
+    bays = [zf - pr] + CE["zBeams"] + [zb + pr]
+    tube_x = list(CE["tubes"]["center"]) + [s * v for v in CE["tubes"]["side"] for s in (-1, 1)]
+    for i in range(len(bays) - 1):
+        zc = (bays[i] + bays[i + 1]) / 2
+        for tx in tube_x:
+            ln = CE["tubes"]["length"]
+            B.box("metal_white", (.075, .035, ln + .08), (tx, H - .0175, zc), faces=["ny", "px", "nx", "pz", "nz"])
+            E.cylinder("tube", .016, ln, (tx, H - .055, zc), rot=(math.pi / 2, 0, 0), segments=10, caps=False)
+            for s in (-1, 1):
+                B.box("metal_white", (.03, .03, .02), (tx, H - .05, zc + s * (ln / 2 + .015)), faces=["ny", "px", "nx", "pz", "nz"])
+
+    # ------------------------------------------------------------------------- track rails and spots
+    TR = L["TRACKS"]
+    ty = TR["y"]
+    for r in TR["rails"]:
+        if "x" in r:
+            B.box("metal_black", (.034, .034, abs(r["z1"] - r["z0"])), (r["x"], ty, (r["z0"] + r["z1"]) / 2), grain="z")
+            for zz in np.arange(min(r["z0"], r["z1"]) + .4, max(r["z0"], r["z1"]), 2.0):   # hangers up to the tiles / beams
+                B.box("metal_black", (.012, H - ty - .017, .012), (r["x"], (H + ty) / 2, zz))
+        else:
+            B.box("metal_black", (abs(r["x1"] - r["x0"]), .034, .034), ((r["x0"] + r["x1"]) / 2, ty, r["z"]), grain="x")
+    spot_lights = []
+    for i, sp in enumerate(TR["spots"]):
+        rail = sp["at"]
+        pos = np.array([rail[0], ty - .03, rail[1]])
+        aim = np.array(sp["aim"], dtype=np.float64)
+        dirv = aim - pos
+        dirv /= np.linalg.norm(dirv)
+        B.box("metal_black", (.05, .03, .06), (pos[0], ty - .025, pos[2]))
+        B.box("metal_black", (.014, .06, .014), (pos[0], ty - .06, pos[2]))
+        pivot = pos + np.array([0, -.09, 0])
+        # the can: a cylinder whose axis follows the aim direction
+        ydir = dirv
+        xdir = np.cross([0, 1, 0], ydir); xdir = xdir / (np.linalg.norm(xdir) or 1) if np.linalg.norm(xdir) > 1e-6 else np.array([1, 0, 0])
+        zdir = np.cross(xdir, ydir)
+        Rm = np.stack([xdir, ydir, zdir], 1)
+        center = pivot + ydir * .05
+        p = B.part("metal_black")
+        seg = 14
+        for kind, (r0, r1, h0, h1) in (("side", (.042, .046, -.08, .08)),):
+            for s in range(seg):
+                a0, a1 = 2 * math.pi * s / seg, 2 * math.pi * (s + 1) / seg
+                q = [Rm @ np.array(v) + center for v in [(math.cos(a0) * r0, h0, math.sin(a0) * r0), (math.cos(a0) * r1, h1, math.sin(a0) * r1), (math.cos(a1) * r1, h1, math.sin(a1) * r1), (math.cos(a1) * r0, h0, math.sin(a1) * r0)]]
+                p.add_face(q, [(s / seg, 0), (s / seg, 1), ((s + 1) / seg, 1), ((s + 1) / seg, 0)])
+        back = [Rm @ np.array((math.cos(a) * .042, -.08, math.sin(a) * .042)) + center for a in np.linspace(0, 2 * math.pi, seg, endpoint=False)]
+        p.add_face(back, [(0, 0)] * seg)
+        lens = [Rm @ np.array((math.cos(a) * .038, .075, math.sin(a) * .038)) + center for a in np.linspace(0, 2 * math.pi, seg, endpoint=False)][::-1]
+        E.part("lens").add_face(lens, [(0, 0)] * seg)
+        spot_lights.append((center + ydir * .08, ydir, sp))
+
+    # ------------------------------------------------------------------------- crates and stands
+    WOOD, STAND = "wood", "wood_dark"
+
+    def crate(x, y, z, width, depth, front, side, back, mat=WOOD):
+        t, fl = CRATE["wall"], CRATE["floor"]
+        B.box(mat, (width, fl, depth), (x, y + fl / 2, z), grain="x", faces=["py", "pz", "nz", "px", "nx"])
+        B.box(mat, (width, front, t), (x, y + front / 2, z + depth / 2 - t / 2), grain="x")
+        B.box(mat, (width, back, t), (x, y + back / 2, z - depth / 2 + t / 2), grain="x")
+        fr = min(1, (front + .05) / side)
+        prof = [(-(depth - 2 * t) / 2, 0), ((depth - 2 * t) / 2, 0), ((depth - 2 * t) / 2, side * fr), (-(depth - 2 * t) / 2, side)]
+        for sx in (-1, 1):
+            # profile in the (z, y) plane, extruded along x: rotate the prism so its depth axis is x
+            B.prism(mat, prof, t, (x + sx * (width / 2 - t / 2), y, z), rot=(0, -math.pi / 2, 0), grain="z")
+
+    def stand(xa, xb, za, zb2, top, lower=.12, every=1.2, along="x"):
+        lx, lz = xb - xa, zb2 - za
+        cx, cz = (xa + xb) / 2, (za + zb2) / 2
+        u, ah = .05, .06
+        length = lx if along == "x" else lz
+        n = max(1, round(length / every))
+        for i in range(n + 1):
+            t = i / n
+            if along == "x":
+                px_ = xa + u / 2 + (lx - u) * t
+                for pz_ in (za + u / 2, zb2 - u / 2):
+                    B.box(STAND, (u, top, u), (px_, top / 2, pz_), grain="y")
+            else:
+                pz_ = za + u / 2 + (lz - u) * t
+                for px_ in (xa + u / 2, xb - u / 2):
+                    B.box(STAND, (u, top, u), (px_, top / 2, pz_), grain="y")
+        for yy_ in (top - ah / 2, lower + ah / 2):
+            B.box(STAND, (lx, ah, .022), (cx, yy_, za + .011), grain="x")
+            B.box(STAND, (lx, ah, .022), (cx, yy_, zb2 - .011), grain="x")
+            B.box(STAND, (.022, ah, lz - .044), (xa + .011, yy_, cz), grain="z")
+            B.box(STAND, (.022, ah, lz - .044), (xb - .011, yy_, cz), grain="z")
+        B.box(WOOD, (lx - .03, .018, lz - .03), (cx, lower + .009, cz), grain="x" if along == "x" else "z", faces=["py", "pz", "nz", "px", "nx"])
+        B.box(STAND, (lx - .03, .018, lz - .03), (cx, top - .009, cz), grain="x" if along == "x" else "z", faces=["py", "ny"])
+
+    def storage_boxes(xa, xb, za, zb2, y, along="x", seed=1):
+        r = np.random.default_rng(seed)
+        length = (xb - xa) if along == "x" else (zb2 - za)
+        across = (zb2 - za) if along == "x" else (xb - xa)
+        n = max(1, round(length / .5))
+        for i in range(n):
+            if r.random() < .12:
+                continue
+            c = (xa if along == "x" else za) + (i + .5) * length / n
+            w = length / n - .03
+            dd = across - .05
+            h = .2 + r.random() * .04
+            bx, bz = (c, (za + zb2) / 2) if along == "x" else ((xa + xb) / 2, c)
+            sx, sz = (w, dd) if along == "x" else (dd, w)
+            t = .006
+            B.box("cardboard", (sx, h, t), (bx, y + h / 2, bz + sz / 2 - t / 2), faces=["pz", "nz", "py"])
+            B.box("cardboard", (sx, h, t), (bx, y + h / 2, bz - sz / 2 + t / 2), faces=["pz", "nz", "py"])
+            B.box("cardboard", (t, h, sz - 2 * t), (bx - sx / 2 + t / 2, y + h / 2, bz), faces=["px", "nx", "py"])
+            B.box("cardboard", (t, h, sz - 2 * t), (bx + sx / 2 - t / 2, y + h / 2, bz), faces=["px", "nx", "py"])
+            top = y + h - .035 - r.random() * .03
+            B.quad("stack", [(bx - sx / 2 + t, top, bz + sz / 2 - t), (bx + sx / 2 - t, top, bz + sz / 2 - t), (bx + sx / 2 - t, top, bz - sz / 2 + t), (bx - sx / 2 + t, top, bz - sz / 2 + t)],
+                   [(0, 0), (sx * 2, 0), (sx * 2, sz * 2), (0, sz * 2)] if along == "x" else [(0, 0), (sz * 2, 0), (sz * 2, sx * 2), (0, sx * 2)])
+
+    def stack_proxy(x, floor_y, front_z, depth, width=.31, height=.3):
+        P.box("proxy", (width, height, depth), (x, floor_y + height / 2, front_z - depth / 2))
+
+    # ---- island head: category crates (the project records stand in them: dynamic)
+    span = PLAN["span"]
+    for r, row in enumerate(PLAN["rows"]):
+        d = ISL["head"][r]
+        za, zb2 = d["frontZ"] - d["depth"], d["frontZ"]
+        stand(-span / 2 - .02, span / 2 + .02, za, zb2, d["rackTop"], ISL["lowerShelf"])
+        storage_boxes(-span / 2 + .03, span / 2 - .03, za + .03, zb2 - .03, ISL["lowerShelf"] + .018, "x", 5 + r)
+        for i, c in enumerate(row):
+            bx, width = PLAN["xs"][i], PLAN["widths"][i]
+            front = r == 0
+            crate(bx, d["rackTop"], (za + zb2) / 2, width, d["depth"], CRATE["front"], .2 if front else CRATE["side"], .2 if front else CRATE["back"])
+            B.box(WOOD, (width - 2 * CRATE["wall"] - .004, CRATE["riser"], d["depth"] - 2 * CRATE["wall"] - .01), (bx, d["rackTop"] + CRATE["floor"] + CRATE["riser"] / 2, (za + zb2) / 2), faces=["py", "pz"])
+            floor_y = d["rackTop"] + CRATE["floor"] + CRATE["riser"]
+            for ci in range(c["cols"]):
+                colx = bx - width / 2 + CRATE["wall"] + (ci + .5) * CRATE["col"]
+                stack_proxy(colx, floor_y, zb2 - CRATE["wall"] - .03, .38)
+    # ---- island tail: filler crates
+    T_ = ISL["tail"]
+    for r in range(T_["rows"]):
+        zb2 = T_["frontZ"] - r * (T_["depth"] + T_["rowGap"])
+        za = zb2 - T_["depth"]
+        stand(-span / 2 - .02, span / 2 + .02, za, zb2, T_["rackTop"], ISL["lowerShelf"])
+        storage_boxes(-span / 2 + .03, span / 2 - .03, za + .03, zb2 - .03, ISL["lowerShelf"] + .018, "x", 11 + r)
+        for i, width in enumerate(PLAN["widths"]):
+            bx = PLAN["xs"][i]
+            crate(bx, T_["rackTop"], (za + zb2) / 2, width, T_["depth"], CRATE["frontFiller"], CRATE["side"], CRATE["back"])
+            for ci in range(PLAN["pattern"][i]):
+                stack_proxy(bx - width / 2 + CRATE["wall"] + (ci + .5) * CRATE["col"], T_["rackTop"] + CRATE["floor"], zb2 - CRATE["wall"] - .025, .45)
+    collider("island", ISL["x0"] - .03, ISL["backZ"] - .03, ISL["x1"] + .03, ISL["head"][0]["frontZ"] + .03)
+
+    # ---- wall runs: crates on stands, LP ledges with face-out covers
+    WU, LE = L["WALL_UNIT"], L["LEDGE"]
+    cells = L["ATLAS"]["decorCells"]
+
+    def decor_quad(corners, cell, flip=False):
+        us = [.002, .998, .998, .002] if not flip else [.998, .002, .002, .998]
+        vs = [.002, .002, .998, .998]
+        B.quad("decor", corners, [(cell + u_, v_) for u_, v_ in zip(us, vs)])
+
+    for side_name in ("left", "right"):
+        run = L["WALL_RUNS"][side_name]
+        s = run["side"]
+        nx = -s
+        wallx = x0 if s < 0 else x1
+        ux0 = wallx + .012 if s < 0 else wallx - .012 - WU["depth"]
+        ux1 = ux0 + WU["depth"]
+        ux = (ux0 + ux1) / 2
+        stand(ux0, ux1, run["z0"], run["z1"], WU["rackTop"], WU["lowerShelf"], along="z")
+        storage_boxes(ux0 + .03, ux1 - .03, run["z0"] + .03, run["z1"] - .03, WU["lowerShelf"] + .018, "z", 3 if s < 0 else 4)
+        step = WU["crateDepth"] + WU["crateGap"]
+        n = int((run["z1"] - run["z0"] + WU["crateGap"]) // step)
+        used = n * step - WU["crateGap"]
+        start = run["z1"] - (run["z1"] - run["z0"] - used) / 2
+        width = WU["depth"] - .03
+        for i in range(n):
+            z1_ = start - i * step
+            cz = z1_ - WU["crateDepth"] / 2
+            crate(ux, WU["rackTop"], cz, width, WU["crateDepth"], CRATE["frontFiller"], CRATE["side"], CRATE["back"])
+            for ci in range(2):
+                stack_proxy(ux - width / 2 + CRATE["wall"] + (ci + .5) * CRATE["col"], WU["rackTop"] + CRATE["floor"], z1_ - CRATE["wall"] - .025, .42)
+        collider("wall-run-" + side_name, x0 if s < 0 else ux0 - .03, run["z0"] - .02, ux1 + .03 if s < 0 else x1, run["z1"] + .02)
+        ln = run["z1"] - run["z0"]
+        czr = (run["z0"] + run["z1"]) / 2
+        for y in run["ledges"]:
+            B.box(WOOD, (LE["depth"], .022, ln), (wallx + nx * LE["depth"] / 2, y, czr), grain="z")
+            B.box(WOOD, (.012, LE["lip"], ln), (wallx + nx * (LE["depth"] - .006), y + LE["lip"] / 2, czr), grain="z")
+            for zz in np.arange(run["z0"] + .2, run["z1"], 1.15):
+                B.box("metal_black", (.05, .045, .012), (wallx + nx * .026, y - .033, zz))
+            count = int(ln // .335)
+            pitch = ln / count
+            tilt = .09
+            gap = False
+            for k in range(count):
+                if not gap and k > 0 and rng.random() < .05:
+                    gap = True
+                    continue
+                gap = False
+                zc = run["z0"] + (k + .5) * pitch + (rng.random() - .5) * .01
+                sz = L["SLEEVE"]["size"]
+                bot = wallx + nx * (LE["depth"] - .02)
+                topx = bot - nx * sz * math.sin(tilt)
+                y0_, y1_ = y + .012, y + .012 + sz * math.cos(tilt)
+                # the cover faces the room (normal ~ +nx)
+                za_, zb_ = (zc + sz / 2, zc - sz / 2) if nx > 0 else (zc - sz / 2, zc + sz / 2)
+                decor_quad([(bot, y0_, za_), (bot, y0_, zb_), (topx, y1_, zb_), (topx, y1_, za_)], int(rng.integers(0, cells)), rng.random() < .2)
+
+    # ------------------------------------------------------------------------- CD / cassette cube shelf (right wall)
+    CD = L["CD_RACK"]
+    cx1 = x1 - .01
+    cx0 = cx1 - CD["depth"]
+    cza, czb = CD["z0"], CD["z1"]
+    ch = CD["height"]
+    t = .022
+    B.box(WOOD, (CD["depth"], ch, t), ((cx0 + cx1) / 2, ch / 2, cza + t / 2), grain="y")
+    B.box(WOOD, (CD["depth"], ch, t), ((cx0 + cx1) / 2, ch / 2, czb - t / 2), grain="y")
+    B.box(WOOD, (CD["depth"], t, czb - cza), ((cx0 + cx1) / 2, ch - t / 2, (cza + czb) / 2), grain="z")
+    B.box(WOOD, (.012, ch, czb - cza), (cx1 - .006, ch / 2, (cza + czb) / 2), grain="y", faces=["nx"])
+    rows_y = np.linspace(.06, ch - t, CD["rows"] + 1)
+    for yy_ in rows_y:
+        B.box(WOOD, (CD["depth"], t, czb - cza - 2 * t), ((cx0 + cx1) / 2, yy_, (cza + czb) / 2), grain="z")
+    cw = (czb - cza - 2 * t) / CD["cols"]
+    for k in range(1, CD["cols"]):
+        zz = cza + t + k * cw
+        B.box(WOOD, (CD["depth"], ch - .06, t * .8), ((cx0 + cx1) / 2, (ch + .06) / 2, zz), grain="y")
+    B.box(STAND, (CD["depth"] - .02, .06, czb - cza), ((cx0 + cx1) / 2 + .01, .03, (cza + czb) / 2), grain="z", faces=["nx", "py"])
+    for ri in range(CD["rows"]):
+        for k in range(CD["cols"]):
+            ya, yb2 = rows_y[ri] + t / 2, rows_y[ri + 1] - t / 2
+            za, zb2 = cza + t + k * cw + .01, cza + t + (k + 1) * cw - .01
+            if (ri * 3 + k) % 7 == 3:          # a cube showing a record face-out
+                decor_quad([(cx0 + .1, ya, za + .02), (cx0 + .1, ya, zb2 - .02), (cx0 + .14, yb2 - .01, zb2 - .02), (cx0 + .14, yb2 - .01, za + .02)], int(rng.integers(0, cells)))
+                continue
+            xx_ = cx0 + .14 + rng.random() * .03
+            hh = min(yb2 - ya - .01, .3)
+            v0 = 0 if ri % 2 else .5
+            B.quad("spines", [(xx_, ya, za), (xx_, ya, zb2), (xx_, ya + hh, zb2), (xx_, ya + hh, za)], [(0, v0), (1, v0), (1, v0 + .5), (0, v0 + .5)])
+    collider("cd-shelf", cx0 - .02, cza - .02, x1, czb + .02)
+
+    # ------------------------------------------------------------------------- counter, cash register, back unit (staff picks + pegboard bay)
+    C = L["COUNTER"]
+    cxm, czm, cw_, cd_, chh = C["x"], C["z"], C["width"], C["depth"], C["height"]
+    B.box(WOOD, (cw_, chh - .1, cd_), (cxm, (chh - .1) / 2 + .05, czm), grain="y", faces=["px", "nx", "pz", "nz"])
+    B.box("metal_black", (cw_ - .04, .05, cd_ - .04), (cxm, .025, czm), faces=["px", "nx", "pz", "nz"])
+    for k in range(9):                                           # front panel battens
+        B.box(STAND, (.035, chh - .16, .014), (cxm - cw_ / 2 + .12 + k * (cw_ - .24) / 8, chh / 2, czm + cd_ / 2 + .007), grain="y")
+    B.box(STAND, (cw_ + .08, .05, cd_ + .08), (cxm, chh - .025, czm), grain="x")
+    B.box(STAND, (cw_ + .02, .03, .02), (cxm, .065, czm + cd_ / 2 + .01), grain="x")
+    # cash register (vintage beige body, dark key bed and display) at the left end of the counter
+    rx, rz = cxm - cw_ / 2 + .32, czm + .02
+    B.box("plastic_beige", (.36, .14, .4), (rx, chh + .07, rz))
+    B.prism("plastic_beige", [(-.2, 0), (.08, 0), (.2, .1), (-.2, .1)], .36, (rx, chh + .14, rz), rot=(0, math.pi / 2, 0))
+    B.box("metal_black", (.3, .012, .16), (rx, chh + .2, rz + .1), rot=(-.45, 0, 0))
+    B.box("plastic_beige", (.16, .1, .06), (rx + .05, chh + .3, rz - .12))
+    B.box("metal_black", (.13, .04, .005), (rx + .05, chh + .31, rz - .088))
+    B.box("plastic_beige", (.34, .06, .38), (rx, chh + .03, rz + .01))
+    anchors["register"] = [rx, chh, rz]
+    # back unit: dark frame, cubbies with face-out records on the left, a pegboard bay behind the boss
+    BU = L["BACK_UNIT"]
+    ux0, ux1 = BU["x0"], BU["x1"]
+    ud = BU["depth"]
+    uz = zb + ud / 2 + .01
+    uh = L["UNIT_TOP"]
+    bay = BU["bayX0"]
+    B.box(STAND, (ux1 - ux0, .06, ud), ((ux0 + ux1) / 2, uh - .03, uz), grain="x")
+    for xx_ in (ux0 + .0175, (ux0 + bay) / 2, bay, ux1 - .0175):
+        B.box(STAND, (.035, uh, ud), (xx_, uh / 2, uz), grain="y")
+    for i, sy in enumerate((.12, .6, 1.08, 1.56)):
+        if i == 3:
+            B.box(STAND, (bay - ux0, .035, ud), ((ux0 + bay) / 2, sy, uz), grain="x")
+        else:
+            B.box(STAND, (ux1 - ux0, .035, ud), ((ux0 + ux1) / 2, sy, uz), grain="x")
+    B.box(WOOD, (ux1 - ux0 - .05, uh - .1, .02), ((ux0 + ux1) / 2, (uh - .1) / 2 + .05, zb + .02), grain="x", faces=["pz"])
+    pw = ux1 - bay - .05
+    B.box("pegboard", (pw, uh - 1.16, .012), ((bay + ux1) / 2, (1.1 + uh - .06) / 2, zb + .045), faces=["pz"], tile=.4)
+    for k in range(4):
+        B.box(WOOD, ((ux1 - ux0) / 4 - .06, .4, .014), (ux0 + ((ux1 - ux0) / 4) * (k + .5), .36, uz + ud / 2 + .007), grain="y")
+    for lvl, sy in enumerate((.6, 1.08, 1.56)):
+        for k in range(2):
+            cxc = ux0 + (bay - ux0) * (k + .5) / 2
+            if (lvl, k) == (2, 0):
+                continue                                         # a plant (procedural) stands there
+            for j in range(1 + (lvl + k) % 2):
+                ssz = .3
+                pxc = cxc + (j - .5 * ((lvl + k) % 2)) * .2
+                zf_ = uz + ud / 2 - .1 - j * .004
+                decor_quad([(pxc - ssz / 2, sy + .018, zf_), (pxc + ssz / 2, sy + .018, zf_), (pxc + ssz / 2, sy + .018 + ssz * math.cos(.12), zf_ - ssz * math.sin(.12)), (pxc - ssz / 2, sy + .018 + ssz * math.cos(.12), zf_ - ssz * math.sin(.12))], int(rng.integers(0, cells)))
+    collider("counter", cxm - cw_ / 2 - .05, zb, x1, czm + cd_ / 2 + .05)
+    P.box("proxy", (.34, 1.05, .3), (cxm - cw_ / 2 - .4, .58, czm - .35))                 # the hi-fi tower (procedural)
+
+    # ------------------------------------------------------------------------- lounge: leather sofa on a rug (back left)
+    LG = L["LOUNGE"]
+    so, rg = LG["sofa"], LG["rug"]
+    B.quad("rug", [(rg["x"] - rg["width"] / 2, .006, rg["z"] + rg["depth"] / 2), (rg["x"] + rg["width"] / 2, .006, rg["z"] + rg["depth"] / 2), (rg["x"] + rg["width"] / 2, .006, rg["z"] - rg["depth"] / 2), (rg["x"] - rg["width"] / 2, .006, rg["z"] - rg["depth"] / 2)], [(0, 0), (1, 0), (1, 1), (0, 1)])
+    sofa_parts = []
+    sx_, sz_, sw, sd = so["x"], so["z"], so["width"], so["depth"]
+    sofa_parts.append(((sw, .2, sd - .1), (sx_, .26, sz_ + .02), (0, 0, 0)))              # base
+    for k in (-1, 1):
+        sofa_parts.append(((sw / 2 - .17, .14, sd - .3), (sx_ + k * (sw / 4 - .04), .43, sz_ + .1), (0, 0, 0)))   # seat cushions
+        sofa_parts.append(((.17, .5, sd - .04), (sx_ + k * (sw / 2 - .085), .4, sz_), (0, 0, 0)))                  # arms
+        sofa_parts.append(((sw / 2 - .17, .42, .18), (sx_ + k * (sw / 4 - .04), .66, sz_ - sd / 2 + .19), (-.16, 0, 0)))  # back cushions
+    sofa_parts.append(((sw, .62, .16), (sx_, .47, sz_ - sd / 2 + .08), (0, 0, 0)))       # back frame
+    for (size, cen, rot) in sofa_parts:
+        sb = S.Builder()
+        sb.box("leather", size, cen, rot=rot, tile=.8)
+        obj = sb.objects(cols["LM"], "sofa_", merge=True)[0]
+        bev = obj.modifiers.new("bevel", "BEVEL"); bev.width = .035; bev.segments = 3; bev.limit_method = "NONE"
+        bpy.context.view_layer.objects.active = obj
+        obj.select_set(True)
+        bpy.ops.object.modifier_apply(modifier="bevel")
+        obj.data.shade_smooth()
+        obj.select_set(False)
+    for k in (-1, 1):
+        for kz in (-1, 1):
+            B.cylinder(STAND, .025, .16, (sx_ + k * (sw / 2 - .08), .08, sz_ + kz * (sd / 2 - .1)), segments=8)
+    collider("sofa", sx_ - sw / 2 - .02, sz_ - sd / 2, sx_ + sw / 2 + .02, sz_ + sd / 2 + .02)
+
+    # ------------------------------------------------------------------------- back window: steel grid, street beyond
+    gx = [wx0 + (wx1 - wx0) * k / bw["cols"] for k in range(bw["cols"] + 1)]
+    gy = [wy0 + (wy1 - wy0) * k / bw["rows"] for k in range(bw["rows"] + 1)]
+    fz = zb - .14
+    for k, xx_ in enumerate(gx):
+        wdt = .06 if k in (0, len(gx) - 1) else .03
+        B.box("metal_black", (wdt, wy1 - wy0, .05), (xx_ + (wdt / 2 if k == 0 else -wdt / 2 if k == len(gx) - 1 else 0), (wy0 + wy1) / 2, fz), grain="y")
+    for k, yy_ in enumerate(gy):
+        hgt = .06 if k in (0, len(gy) - 1) else .03
+        B.box("metal_black", (wx1 - wx0, hgt, .05), ((wx0 + wx1) / 2, yy_ + (hgt / 2 if k == 0 else -hgt / 2 if k == len(gy) - 1 else 0), fz), grain="x")
+    sw2, sh2 = (wx1 - wx0) * 2.0, (wy1 - wy0) * 1.7
+    scx, scy, scz = (wx0 + wx1) / 2, (wy0 + wy1) / 2 + .1, zb - 1.0
+    E.quad("street", [(scx - sw2 / 2, scy - sh2 / 2, scz), (scx + sw2 / 2, scy - sh2 / 2, scz), (scx + sw2 / 2, scy + sh2 / 2, scz), (scx - sw2 / 2, scy + sh2 / 2, scz)], [(0, 0), (1, 0), (1, 1), (0, 1)])
+
+    # ------------------------------------------------------------------------- neons: the target on the back wall (exported), SIDE A glow (bake only)
+    TN = L["TARGET_NEON"]
+    tz = zb + .035
+    E.torus("neon_coral", TN["radius"], .011, (TN["x"], TN["y"], tz), seg=64, tseg=6)
+    E.torus("neon_cyan", TN["radius"] * .66, .011, (TN["x"], TN["y"], tz), seg=56, tseg=6)
+    E.torus("neon_coral", TN["radius"] * .28, .011, (TN["x"], TN["y"], tz), seg=40, tseg=6)
+    B.box("metal_black", (TN["radius"] * 2.3, TN["radius"] * 2.3, .012), (TN["x"], TN["y"], zb + .006), faces=["pz"])
+    anchors["target-neon"] = [TN["x"], TN["y"], tz]
+    NS = L["NEON_SIGN"]
+    P.quad("neon_proxy", [(NS["x"] - NS["width"] / 2, NS["y"] - NS["height"] / 2, zb + .06), (NS["x"] + NS["width"] / 2, NS["y"] - NS["height"] / 2, zb + .06), (NS["x"] + NS["width"] / 2, NS["y"] + NS["height"] / 2, zb + .06), (NS["x"] - NS["width"] / 2, NS["y"] + NS["height"] / 2, zb + .06)], [(0, 0), (1, 0), (1, 1), (0, 1)])
+
+    # ------------------------------------------------------------------------- posters (original art painted at runtime: artwork.js poster atlas)
+    pa = L["ATLAS"]["posterAspect"]
+    pcells = L["ATLAS"]["posterCells"]
+
+    def poster(wall, along, y, scale, cell, framed=None):
+        w = .5 * scale
+        h = w * pa
+        if wall == "back":
+            z = zb + .004
+            corners = [(along - w / 2, y - h / 2, z + .006), (along + w / 2, y - h / 2, z + .006), (along + w / 2, y + h / 2, z + .006), (along - w / 2, y + h / 2, z + .006)]
+            B.box("paper", (w + .02, h + .02, .004), (along, y, z), faces=["pz"])
+        elif wall == "counter":
+            z = czm + cd_ / 2 + .016
+            corners = [(along - w / 2, y - h / 2, z + .002), (along + w / 2, y - h / 2, z + .002), (along + w / 2, y + h / 2, z + .002), (along - w / 2, y + h / 2, z + .002)]
+        else:
+            s = -1 if wall == "left" else 1
+            xw = (x0 + .006) if s < 0 else (x1 - .006)
+            nx_ = -s
+            corners = [(xw, y - h / 2, along + nx_ * w / 2), (xw, y - h / 2, along - nx_ * w / 2), (xw, y + h / 2, along - nx_ * w / 2), (xw, y + h / 2, along + nx_ * w / 2)]
+            B.box("paper", (.004, h + .02, w + .02), (xw - nx_ * .004, y, along), faces=["px" if s < 0 else "nx"])
+        B.quad("poster", corners, [(cell + .002, .002), (cell + .998, .002), (cell + .998, .998), (cell + .002, .998)])
+        if framed:
+            fw = .03
+            if wall == "back":
+                for (sw_, sh_, dx, dy) in ((w + .02 + 2 * fw, fw, 0, (h + .02) / 2 + fw / 2), (w + .02 + 2 * fw, fw, 0, -(h + .02) / 2 - fw / 2), (fw, h + .02, -(w + .02) / 2 - fw / 2, 0), (fw, h + .02, (w + .02) / 2 + fw / 2, 0)):
+                    B.box(framed, (sw_, sh_, .03), (along + dx, y + dy, zb + .015))
+            else:
+                s = -1 if wall == "left" else 1
+                xw = (x0 + .015) if s < 0 else (x1 - .015)
+                for (sw_, sh_, dz, dy) in ((w + .02 + 2 * fw, fw, 0, (h + .02) / 2 + fw / 2), (w + .02 + 2 * fw, fw, 0, -(h + .02) / 2 - fw / 2), (fw, h + .02, -(w + .02) / 2 - fw / 2, 0), (fw, h + .02, (w + .02) / 2 + fw / 2, 0)):
+                    B.box(framed, (.03, sh_, sw_), (xw, y + dy, along + dz))
+    # back wall, left of the window (above the sofa), around the target neon
+    poster("back", -3.22, 1.72, .95, 0, "wood_dark"); poster("back", -2.62, 1.62, .8, 4); poster("back", -3.25, 2.7, .7, 6)
+    poster("back", -1.32, 1.55, .66, 2); poster("back", -1.3, 2.22, .58, 5, "metal_black"); poster("back", -2.6, 2.72, .62, 7)
+    # back wall, right: above the staff-picks unit, and the strip between the window and the unit
+    poster("back", 2.2, 2.72, .62, 1, "metal_black"); poster("back", 2.82, 2.74, .6, 3); poster("back", 3.4, 2.72, .58, 0, "wood_dark")
+    poster("back", 1.06, 1.85, .44, 7)
+    # left wall, street end (above the window display and the floor lamp)
+    for (cell, y, z, sc, fr) in ((0, 2.0, 2.75, 1.0, "wood_dark"), (5, 2.06, 3.5, .95, None), (2, 1.98, 4.25, .9, None), (6, 2.75, 3.12, .78, None), (3, 2.72, 3.88, .78, "metal_black")):
+        poster("left", z, y, sc, cell, fr)
+    # right wall over the CD shelf, and the counter front
+    poster("right", (CD["z0"] + CD["z1"]) / 2, 2.72, .7, 1, "metal_black")
+    poster("counter", cxm - .62, .55, .5, 4); poster("counter", cxm + .66, .6, .44, 6)
+
+    # ------------------------------------------------------------------------- remaining colliders: walls, fixtures built at runtime
+    collider("wall-left", x0 - .3, zb - .3, x0, zf + .3); collider("wall-right", x1, zb - .3, x1 + .3, zf + .3)
+    collider("wall-back", x0 - .3, zb - .3, x1 + .3, zb); collider("wall-front", x0 - .3, zf, x1 + .3, zf + .3)
+    collider("apps-rack", 3.32, .35, x1, 3.45)
+    collider("about-corner", x0, -5.2, x0 + .38, -3.4)
+    collider("window-display", x0, 4.35, -.2, zf)
+    collider("floor-lamp-plant", x0, 3.7, -3.0, 4.65)
+    collider("hifi-tower", cxm - cw_ / 2 - .62, czm - .55, cxm - cw_ / 2 - .18, czm - .12)
+    for name, (px_, pz_, sc) in {"plant-lounge": (-3.38, -5.12, 1.5), "plant-window": (-1.2, -5.2, 1.25), "plant-counter": (3.45, -4.7, 1.9), "plant-door": (-3.3, 4.4, 1.5)}.items():
+        anchors[name] = [px_, 0, pz_, sc]
+    collider("plant-lounge", -3.62, -5.4, -3.12, -4.86); collider("plant-window", -1.42, -5.45, -.98, -4.95)
+
+    # ------------------------------------------------------------------------- objects
+    lm_objs = B.objects(cols["LM"], "lm_")
+    em_objs = E.objects(cols["EMIT"], "emit_")
+    P.objects(cols["BAKEONLY"], "proxy_")
+    for o in em_objs:
+        o["unlit"] = True
+    # markers: anchors and colliders as empties (exported as glTF nodes; extras carry the original names and values)
+    for name, v in anchors.items():
+        e = bpy.data.objects.new("anchor:" + name, None)
+        e.empty_display_type = "ARROWS"; e.empty_display_size = .15
+        e.location = Vector(S.to_blender(v[:3]).tolist())
+        e["anchor"] = name
+        if len(v) > 3:
+            e["scale"] = float(v[3])
+        cols["MARKERS"].objects.link(e)
+    for c in colliders:
+        e = bpy.data.objects.new("collider:" + c["name"], None)
+        e.empty_display_type = "CUBE"
+        cx_, cz_ = (c["x0"] + c["x1"]) / 2, (c["z0"] + c["z1"]) / 2
+        e.location = Vector(S.to_blender([cx_, 1.0, cz_]).tolist())
+        e.scale = Vector(((c["x1"] - c["x0"]) / 2, (c["z1"] - c["z0"]) / 2, 1.0))
+        for k in ("x0", "z0", "x1", "z1"):
+            e[k] = c[k]
+        e["collider"] = c["name"]
+        cols["MARKERS"].objects.link(e)
+    # ------------------------------------------------------------------------- lights (bake): spots, world daylight
+    for i, (pos, dirv, sp) in enumerate(spot_lights):
+        ld = bpy.data.lights.new(f"spot{i}", "SPOT")
+        ld.energy = 70
+        ld.color = (1.0, .78, .56)
+        ld.spot_size = math.radians(44)
+        ld.spot_blend = .55
+        ld.shadow_soft_size = .035
+        ob = bpy.data.objects.new(f"spot{i}", ld)
+        ob.location = Vector(S.to_blender(pos).tolist())
+        ob.rotation_mode = "QUATERNION"
+        ob.rotation_quaternion = Vector(S.to_blender(dirv).tolist()).to_track_quat("-Z", "Y")
+        cols["BAKEONLY"].objects.link(ob)
+    world = bpy.data.worlds.new("sky")
+    world.use_nodes = True
+    bg = world.node_tree.nodes.get("Background")
+    bg.inputs["Color"].default_value = (.62, .74, .95, 1)
+    bg.inputs["Strength"].default_value = 1.6
+    scene.world = world
+    log("scene:", sum(len(o.data.polygons) for o in lm_objs), "lightmapped polygons in", len(lm_objs), "materials;", len(anchors), "anchors;", len(colliders), "colliders")
+    return anchors, colliders
+
+
+# =================================================================================================== 3. bake
+def setup_cycles(samples):
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.cycles.device = "CPU"
+    sc.cycles.samples = samples
+    sc.cycles.use_denoising = False
+    sc.cycles.max_bounces = 6
+    sc.cycles.diffuse_bounces = 4
+    sc.cycles.glossy_bounces = 1
+    sc.cycles.transmission_bounces = 1
+    sc.cycles.sample_clamp_indirect = 6
+    sc.cycles.seed = 3
+    sc.render.threads_mode = "AUTO"
+    sc.view_settings.view_transform = "Standard"
+
+
+def join_lightmapped():
+    objs = list(bpy.data.collections["LM"].objects)
+    bpy.ops.object.select_all(action="DESELECT")
+    groups = []
+    for o in objs:
+        o.select_set(True)
+        groups.append((o, o.get("lm_group", "")))
+    bpy.context.view_layer.objects.active = objs[0]
+    # remember each object's density group as a face attribute before joining
+    for o, g in groups:
+        attr = o.data.attributes.new("lm_scale", "FLOAT", "FACE")
+        k = .45 if g == "ceiling" else 1.0
+        attr.data.foreach_set("value", [k] * len(o.data.polygons))
+    bpy.ops.object.join()
+    obj = bpy.context.view_layer.objects.active
+    obj.name = "shop_static"
+    obj.data.name = "shop_static"
+    return obj
+
+
+def lightmap_uvs(obj):
+    t0 = time.time()
+    me = obj.data
+    lm = me.uv_layers.new(name="LM")
+    me.uv_layers.active = lm
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.0, area_weight=0.0, correct_aspect=True, scale_to_bounds=False)
+    bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.average_islands_scale()
+    bpy.ops.object.mode_set(mode="OBJECT")
+    factors = np.zeros(len(me.polygons), np.float32)
+    me.attributes["lm_scale"].data.foreach_get("value", factors)
+    n = S.scale_uv_islands(obj, "LM", factors)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.pack_islands(rotate=True, rotate_method="AXIS_ALIGNED", scale=True, margin_method="FRACTION", margin=.0035, shape_method="AABB")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    me.uv_layers["UV0"].active_render = True
+    log(f"lightmap UVs: {len(me.polygons)} faces, {n} low-density islands, {time.time() - t0:.1f}s")
+
+
+def bake(obj, size, samples):
+    setup_cycles(samples)
+    sc = bpy.context.scene
+    img = bpy.data.images.new("lightmap", size, size, alpha=True, float_buffer=True)
+    nimg = bpy.data.images.new("lm_normal", size, size, alpha=True, float_buffer=True)
+    nodes = []
+    for slot in obj.material_slots:
+        nt = slot.material.node_tree
+        n = nt.nodes.new("ShaderNodeTexImage")
+        n.image = img
+        nt.nodes.active = n
+        nodes.append((nt, n))
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    sc.render.bake.margin = 8
+    sc.render.bake.margin_type = "EXTEND"
+    t0 = time.time()
+    bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, uv_layer="LM", margin=8, margin_type="EXTEND", use_clear=True)
+    bake_s = time.time() - t0
+    log(f"bake: {size}px, {samples} samples, {bake_s:.0f}s")
+    for nt, n in nodes:
+        n.image = nimg
+    sc.cycles.samples = 1
+    bpy.ops.object.bake(type="NORMAL", normal_space="OBJECT", uv_layer="LM", margin=8, margin_type="EXTEND", use_clear=True)
+    for nt, n in nodes:
+        nt.nodes.remove(n)
+    lm = np.array(img.pixels[:], np.float32).reshape(size, size, 4)
+    nrm = np.array(nimg.pixels[:], np.float32).reshape(size, size, 4)
+    return lm, nrm, bake_s
+
+
+def denoise(lm, nrm):
+    """OIDN (Blender's compositor Denoise node, CPU) on the baked lightmap, with the baked normals as the guide."""
+    size = lm.shape[0]
+    src = bpy.data.images.new("dn_src", size, size, alpha=True, float_buffer=True)
+    src.pixels.foreach_set(lm.ravel())
+    nsrc = bpy.data.images.new("dn_nrm", size, size, alpha=True, float_buffer=True)
+    nn = nrm.copy(); nn[..., :3] = nn[..., :3] * 2 - 1
+    nsrc.pixels.foreach_set(nn.ravel())
+    sc = bpy.data.scenes.new("denoise")
+    cam = bpy.data.objects.new("dn_cam", bpy.data.cameras.new("dn_cam"))
+    sc.collection.objects.link(cam)
+    sc.camera = cam
+    sc.render.engine = "CYCLES"
+    sc.cycles.samples = 1
+    sc.render.resolution_x = sc.render.resolution_y = size
+    sc.render.resolution_percentage = 100
+    sc.render.compositor_device = "CPU"
+    sc.view_settings.view_transform = "Standard"
+    ng = bpy.data.node_groups.new("dn", "CompositorNodeTree")
+    sc.compositing_node_group = ng
+    ng.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+    a = ng.nodes.new("CompositorNodeImage"); a.image = src
+    b = ng.nodes.new("CompositorNodeImage"); b.image = nsrc
+    dn = ng.nodes.new("CompositorNodeDenoise")
+    dn.inputs["HDR"].default_value = True
+    out = ng.nodes.new("NodeGroupOutput")
+    ng.links.new(a.outputs[0], dn.inputs["Image"])
+    ng.links.new(b.outputs[0], dn.inputs["Normal"])
+    ng.links.new(dn.outputs[0], out.inputs[0])
+    path = os.path.join(CACHE, "lightmap-denoised.exr")
+    sc.render.image_settings.file_format = "OPEN_EXR"
+    sc.render.filepath = path
+    bpy.ops.render.render(write_still=True, scene=sc.name)
+    res = bpy.data.images.load(path, check_existing=False)
+    outp = np.array(res.pixels[:], np.float32).reshape(size, size, res.channels)
+    bpy.data.scenes.remove(sc)
+    return outp[..., :3]
+
+
+def encode_lightmap(lm_rgb, alpha):
+    valid = alpha > .5
+    peak = np.max(lm_rgb, axis=2)
+    scale = float(np.percentile(peak[valid], 99.6)) if valid.any() else 1.0
+    enc = S.linear_to_srgb(np.clip(lm_rgb / scale, 0, 1))
+    return enc[::-1], scale        # rows top-down for saving
+
+
+# =================================================================================================== 4. export
+def export(anchors, colliders, lm_scale, bake_info, tex_sizes):
+    sc = bpy.context.scene
+    for o in list(bpy.data.collections["BAKEONLY"].objects):
+        bpy.data.objects.remove(o)
+    raw = os.path.join(CACHE, "shop-raw.glb")
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.ops.export_scene.gltf(filepath=raw, export_format="GLB", export_texcoords=True, export_normals=True, export_materials="EXPORT",
+                              export_image_format="NONE", export_extras=True, export_yup=True, export_apply=True, export_lights=False,
+                              export_cameras=False, use_selection=False, use_active_scene=True, export_animations=False)
+    log("raw glb:", os.path.getsize(raw), "bytes")
+    manifest = {
+        "version": 1,
+        "generatedBy": "scripts/blender/build_shop.py",
+        "glb": "shop.glb",
+        "lightmap": {"files": {"2048": "lightmap-2k.webp", "1024": "lightmap-1k.webp"}, "scale": round(lm_scale, 5), "encoding": "srgb",
+                     "note": "texel = srgb(irradiance / scale); the runtime multiplies by scale (and pi: three.js divides indirect diffuse by pi)"},
+        "materials": MATERIALS,
+        "textures": {"dir": "tex", "lowSuffix": "-512"},
+        "anchors": {k: [round(float(x), 4) for x in v] for k, v in anchors.items()},
+        "colliders": colliders,
+        "bake": bake_info,
+    }
+    with open(os.path.join(OUT, "shop.json"), "w") as f:
+        json.dump(manifest, f, indent=1)
+    # credits
+    lines = ["# Baked shop: texture credits", "", "Every source texture is CC0 1.0 (public domain dedication) from Poly Haven. The build",
+             "(`scripts/blender/build_shop.py`) tints, composes and resizes them; the floor motif, rug pattern, street view, CD spines,",
+             "record stacks, pegboard and cardboard are drawn by the build itself (original, no third-party artwork). Lightmaps are",
+             "baked from this repository's own scene.", "", "| Asset | Source | Authors | Licence | Used for |", "| --- | --- | --- | --- | --- |"]
+    for d in sorted(os.listdir(PH)):
+        p = os.path.join(PH, d, "info.json")
+        if os.path.exists(p):
+            i = json.load(open(p))
+            lines.append(f"| {i['name']} (`{i['id']}`) | {i['url']} | {', '.join(i['authors'])} | CC0 1.0 | {i['use']} |")
+    lines += ["", "Downloaded by `scripts/blender/fetch_textures.py` (Poly Haven API). No real album art, logo, poster or brand is used anywhere:",
+              "covers and posters are painted at runtime by `src/scene/artwork.js` (original, fictional)."]
+    with open(os.path.join(OUT, "CREDITS.md"), "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+# =================================================================================================== preview renders (development aid)
+VIEWS = {   # three.js camera position, yaw / pitch (degrees, like look.js), vertical fov
+    "home": ((0, 1.64, 3.0), 0, -2, 55), "counter": ((0, 1.64, 3.0), -35, -8, 40), "left": ((0, 1.64, 3.0), 40, -4, 55),
+    "right": ((0, 1.64, 3.0), -50, -4, 55), "back": ((0, 1.64, 3.0), 0, 6, 40), "front": ((0, 1.64, -2.6), 180, 0, 60),
+}
+
+
+def preview(names, samples):
+    setup_cycles(samples)
+    sc = bpy.context.scene
+    sc.cycles.use_denoising = True
+    sc.render.resolution_x, sc.render.resolution_y = 960, 540
+    cam = bpy.data.objects.get("preview_cam") or bpy.data.objects.new("preview_cam", bpy.data.cameras.new("preview_cam"))
+    if cam.name not in sc.collection.objects:
+        sc.collection.objects.link(cam)
+    sc.camera = cam
+    cam.data.sensor_fit = "VERTICAL"
+    cam.data.clip_start = .05
+    for name in names:
+        pos, yaw, pitch, fov = VIEWS[name]
+        cam.data.angle = math.radians(fov)
+        cam.location = Vector(S.to_blender(pos).tolist())
+        y, p = math.radians(yaw), math.radians(pitch)
+        fwd = np.array([-math.sin(y) * math.cos(p), math.sin(p), -math.cos(y) * math.cos(p)])
+        cam.rotation_mode = "QUATERNION"
+        cam.rotation_quaternion = Vector(S.to_blender(fwd).tolist()).to_track_quat("-Z", "Y")
+        sc.render.filepath = os.path.join(CACHE, f"preview-{name}.png")
+        t0 = time.time()
+        bpy.ops.render.render(write_still=True)
+        log(f"preview {name}: {time.time() - t0:.0f}s")
+
+
+# =================================================================================================== main
+def main():
+    t_all = time.time()
+    os.makedirs(OUT, exist_ok=True)
+    tex_sizes = {}
+    if args.stage in ("all", "textures"):
+        t0 = time.time()
+        tex_sizes = make_textures()
+        log(f"textures: {len(tex_sizes)} files, {sum(tex_sizes.values()) / 1024:.0f} KB, {time.time() - t0:.0f}s")
+        if args.stage == "textures":
+            return
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    anchors, colliders = build_scene()
+    if args.preview:
+        preview(args.preview.split(","), args.preview_samples)
+    if args.stage == "preview":
+        return
+    obj = join_lightmapped()
+    lightmap_uvs(obj)
+    lm, nrm, bake_s = bake(obj, args.lightmap, args.samples)
+    t0 = time.time()
+    den = denoise(lm, nrm)
+    log(f"denoise: {time.time() - t0:.0f}s")
+    np.save(os.path.join(CACHE, "lightmap-denoised.npy"), den.astype(np.float16))
+    enc, scale = encode_lightmap(den, lm[..., 3])
+    size = args.lightmap
+    S.save_image(enc, os.path.join(OUT, "lightmap-2k.webp" if size >= 2048 else "lightmap-1k.webp"), 92)
+    if size >= 2048:
+        S.save_image(S.resize(enc, 1024), os.path.join(OUT, "lightmap-1k.webp"), 92)
+    bake_info = {"size": size, "samples": args.samples, "seconds": round(bake_s), "denoise": "OIDN (compositor, normal guide)", "blender": bpy.app.version_string,
+                 "faces": len(obj.data.polygons)}
+    export(anchors, colliders, scale, bake_info, tex_sizes)
+    log(f"done in {time.time() - t_all:.0f}s")
+
+
+main()
