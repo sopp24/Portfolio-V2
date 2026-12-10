@@ -519,8 +519,8 @@ export function sneakerParts(q) {
       // laces on the instep
       if (p[1] > 0.062 && p[2] > -0.004 && p[2] < 0.075 && ax < 0.018) { const k = frac((p[2] + 0.004) / 0.015); c = tint(c, [0.86, 0.86, 0.84], (1 - smoothstep(0.12, 0.26, Math.abs(k - 0.5) * 2)) * 0.9); }
       // the plain red side panel: a rounded band from mid-foot to heel, on both sides (below the laces, above the sole)
-      if (ax > 0.024) {
-        const zc = -0.012, hz = 0.05, yc = 0.044, hy = 0.0105;
+      if (ax > 0.02) {
+        const zc = 0.004, hz = 0.058, yc = 0.047, hy = 0.0125;
         const qz = Math.abs(p[2] - zc) - hz + 0.01, qy = Math.abs(p[1] - yc) - hy + 0.01;
         const d = Math.hypot(Math.max(qz, 0), Math.max(qy, 0)) + Math.min(Math.max(qz, qy), 0) - 0.01;
         c = tint(c, RED, 1 - smoothstep(-0.0006, 0.0008, d));

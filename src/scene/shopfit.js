@@ -187,6 +187,7 @@ function sideGeometry(frontRatio) {
 
 // An open crate (floor, low front, sloped sides, back). Origin = bottom centre; the opening faces +z (the entrance).
 function crate(ctx, { x, y, z, width, depth, front = CRATE.front, side = CRATE.side, back = CRATE.back }) {
+  if (ctx.baked) return;           // the baked shop (shop.js) has the crates, stands, storage boxes and ledges
   const B = ctx.batcher, m = ctx.materials.crateWhite, t = CRATE.wall;
   const flat = { bevel: 0, tile: .7 };
   B.box(width, CRATE.floor, depth, m, [x, y + CRATE.floor / 2, z], ZERO, flat);
@@ -198,6 +199,7 @@ function crate(ctx, { x, y, z, width, depth, front = CRATE.front, side = CRATE.s
 
 // Blue steel rack under a run of crates: slotted uprights, top beams all round at `top`, a lower shelf deck at `lower`.
 function rack(ctx, { x0, x1, z0, z1, top, lower = .12, every = 1.25 }) {
+  if (ctx.baked) return;
   const B = ctx.batcher, m = ctx.materials.rackBlue;
   const lx = x1 - x0, lz = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   const alongX = lx >= lz, len = alongX ? lx : lz;
@@ -224,6 +226,7 @@ function rack(ctx, { x0, x1, z0, z1, top, lower = .12, every = 1.25 }) {
 
 // Lower-shelf storage: low crates of stored records (a strip of sleeve edges seen from above)
 function lowerCrates(ctx, atlas, { x0, x1, z0, z1, y, alongX = true, seed = 1 }) {
+  if (ctx.baked) return;
   const rand = rng(seed);
   const len = alongX ? x1 - x0 : z1 - z0, across = alongX ? z1 - z0 : x1 - x0;
   const n = Math.max(1, Math.round(len / .56));
@@ -322,7 +325,7 @@ function buildIsland(ctx, plan, atlas) {
       const bx = plan.xs[i], width = plan.widths[i], cz = (z0 + z1) / 2;
       // row 1 is shallow-walled (its back board must not hide row 2's covers); row 2 is a full crate
       crate(ctx, { x: bx, y: def.rackTop, z: cz, width, depth: def.depth, front: CRATE.front, side: front ? .2 : CRATE.side, back: front ? .2 : CRATE.back });
-      ctx.batcher.box(width - 2 * CRATE.wall - .004, CRATE.riser, def.depth - 2 * CRATE.wall - .01, m.crateWhite, [bx, def.rackTop + CRATE.floor + CRATE.riser / 2, cz], ZERO, { bevel: 0, cast: false });
+      if (!ctx.baked) ctx.batcher.box(width - 2 * CRATE.wall - .004, CRATE.riser, def.depth - 2 * CRATE.wall - .01, m.crateWhite, [bx, def.rackTop + CRATE.floor + CRATE.riser / 2, cz], ZERO, { bevel: 0, cast: false });
       pal.add(width + .004, .014, CRATE.wall + .006, c.accent, [bx, def.rackTop + CRATE.front - .007, z1 - CRATE.wall / 2]);   // accent tape along the front
       const floorY = def.rackTop + CRATE.floor + CRATE.riser;
       const frontSlotZ = z1 - CRATE.wall - .03;
@@ -373,7 +376,7 @@ function buildIsland(ctx, plan, atlas) {
       }
     });
   }
-  addContactShadow(ctx, { x: ISLAND.cx, z: (ISLAND.head[0].frontZ + ISLAND.backZ) / 2, width: plan.span + .5, depth: ISLAND.head[0].frontZ - ISLAND.backZ + .5, opacity: .42 });
+  if (!ctx.baked) addContactShadow(ctx, { x: ISLAND.cx, z: (ISLAND.head[0].frontZ + ISLAND.backZ) / 2, width: plan.span + .5, depth: ISLAND.head[0].frontZ - ISLAND.backZ + .5, opacity: .42 });
   return out;
 }
 
@@ -411,7 +414,7 @@ function buildWallRuns(ctx, atlas) {
     }
     // LP ledges: warm wood shelf + lip on small brackets, records displayed face-out leaning on the wall
     const len = run.z1 - run.z0, cz = (run.z0 + run.z1) / 2;
-    for (const y of run.ledges) {
+    for (const y of ctx.baked ? [] : run.ledges) {
       B.box(LEDGE.depth, .022, len, m.oak, [wallX + nx * LEDGE.depth / 2, y, cz], ZERO, { bevel: .003, grain: "z", tile: .9 });
       B.box(.012, LEDGE.lip, len, m.oak, [wallX + nx * (LEDGE.depth - .006), y + LEDGE.lip / 2, cz], ZERO, { bevel: .002, grain: "z", tile: .9 });
       for (let z = run.z0 + .2; z < run.z1; z += 1.15) B.box(.05, .045, .012, m.blackMetal, [wallX + nx * .026, y - .033, z], ZERO, { bevel: 0, cast: false });

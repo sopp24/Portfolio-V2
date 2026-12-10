@@ -298,8 +298,8 @@ export function sweaterParts(q) {
       const sh2 = f.s + 0.01 * Math.cos(f.ang + 0.8 * s) + 0.01 * warp;
       return env * (0.0042 * (Math.pow(Math.abs(Math.sin((sh2 / 0.024) * Math.PI + 2 * warp)), 0.7) - 0.55));
     };
-    const upper = capsule(sh, el, 0.058, 0.0505);
-    const delt = ellipsoid(sh[0] + s * 0.006, sh[1] - 0.006, sh[2], 0.06, 0.058, 0.058);
+    const upper = capsule(sh, el, 0.055, 0.0505);
+    const delt = ellipsoid(sh[0] + s * 0.002, sh[1] - 0.012, sh[2], 0.053, 0.052, 0.053);
     const elbow = ellipsoid(el[0] + s * 0.004, el[1] - 0.004, el[2] - 0.012, 0.051, 0.054, 0.05);
     const lowerRaw = capsule(el, cuffA, 0.0505, 0.046);
     const lower = { c: lowerRaw.c, r: lowerRaw.r + 0.01, d: (x, y, z) => lowerRaw.d(x, y, z) - bunch(x, y, z) };
@@ -322,7 +322,7 @@ export function sweaterParts(q) {
   ], 0.008);
   const upperChest = ellipsoid(0, 1.405, 0.0, 0.162, 0.072, 0.1);
   const trap = ellipsoid(0, 1.47, -0.018, 0.088, 0.042, 0.074);
-  const shoulders = [-1, 1].map((s) => capsule([s * 0.05, 1.458, -0.012], [s * 0.198, 1.418, 0], 0.048, 0.056));
+  const shoulders = [-1, 1].map((s) => capsule([s * 0.05, 1.456, -0.012], [s * 0.19, 1.414, 0], 0.047, 0.051));
   const torsoCore = union(0.04, body, upperChest, trap, ...[-1, 1].map((s) => capsule([s * 0.05, 1.458, -0.012], [s * 0.118, 1.442, -0.006], 0.048, 0.05)));
   // crew neck rib collar: a ribbed band wall standing around the neck (rounded top, a little higher at the back), rooted in the body
   const nN = v3.norm([0, 0.95, 0.3]);
@@ -450,34 +450,51 @@ export function suspenderParts(q, S, jeansShape) {
     straps.push({ kind: "front", s, st: surfaceStrap(surf, [[s * 0.098, 1.49, -0.02], [s * 0.1, 1.462, 0.04], [s * 0.098, 1.41, 0.1], [s * 0.093, 1.32, 0.13], [s * 0.089, 1.22, 0.13], [s * 0.088, 1.13, 0.12], [s * 0.088, 1.105, 0.115]], STRAP_W) });
     straps.push({ kind: "back", s, st: surfaceStrap(surf, [[s * 0.098, 1.49, -0.02], [s * 0.092, 1.45, -0.08], [s * 0.05, 1.37, -0.115], [0, 1.31, -0.12], [-s * 0.05, 1.23, -0.115], [-s * 0.08, 1.15, -0.105], [-s * 0.085, 1.105, -0.1]], STRAP_W * 0.95) });
   }
-  const shapeD = (x, y, z) => {
-    let best = 1;
-    for (const sp of straps) {
-      const h = sp.st.at(x, y, z);
-      if (!h || h.inside < -0.004) continue;
-      const ds = surf.d(x, y, z);
-      const d = smax(Math.abs(ds - 0.0012) - 0.0017, -h.inside, 0.0008);
-      best = Math.min(best, d);
+  // each strap is an exact flat band: the nearest point on its surface-snapped polyline gives a local frame (tangent, surface normal,
+  // binormal) and the section is a rounded rectangle (half-width STRAP_W, half-thickness 1.3 mm), lifted 2 mm off the surface
+  const bands = straps.map((sp) => {
+    const P = sp.st.pts, segs = [];
+    for (let i = 0; i < P.length - 1; i++) {
+      const a = P[i], ab = v3.sub(P[i + 1], a), l2 = v3.dot(ab, ab) || 1e-12;
+      const n = gradOf(surf, v3.lerp(a, P[i + 1], 0.5));
+      const tt = v3.norm(ab), bn = v3.norm(v3.cross(n, tt)), nn = v3.cross(tt, bn);
+      segs.push({ a, ab, l2, nn, bn });
     }
-    return best;
-  };
+    let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+    for (const p of P) for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], p[k] - 0.03); mx[k] = Math.max(mx[k], p[k] + 0.03); }
+    const w = sp.kind === "back" ? STRAP_W * 0.95 : STRAP_W;
+    return (x, y, z) => {
+      if (x < mn[0] || x > mx[0] || y < mn[1] || y > mx[1] || z < mn[2] || z > mx[2]) return 0.02;
+      let best = Infinity, sg = null, t = 0;
+      for (const q of segs) {
+        const tq = clamp(((x - q.a[0]) * q.ab[0] + (y - q.a[1]) * q.ab[1] + (z - q.a[2]) * q.ab[2]) / q.l2, 0, 1);
+        const dx = x - q.a[0] - q.ab[0] * tq, dy = y - q.a[1] - q.ab[1] * tq, dz = z - q.a[2] - q.ab[2] * tq;
+        const d = dx * dx + dy * dy + dz * dz;
+        if (d < best) { best = d; sg = q; t = tq; }
+      }
+      const c = v3.add(v3.add(sg.a, v3.mul(sg.ab, t)), v3.mul(sg.nn, 0.0032));
+      const v = [x - c[0], y - c[1], z - c[2]];
+      const qn = Math.abs(v3.dot(v, sg.nn)) - 0.0013 + 0.0008, qb = Math.abs(v3.dot(v, sg.bn)) - w + 0.0008;
+      return Math.hypot(Math.max(qn, 0), Math.max(qb, 0)) + Math.min(Math.max(qn, qb), 0) - 0.0008;
+    };
+  });
+  const shapeD = (x, y, z) => { let d = 0.02; for (const f of bands) d = Math.min(d, f(x, y, z)); return d; };
   const shape = fromFn(shapeD, [0, 1.3, 0], 0.4);
-  const LIGHT = [0.8, 0.77, 0.7], MID = [0.3, 0.3, 0.31], DARK = [0.12, 0.12, 0.13];
+  // woven webbing: off-white with a fine grey herringbone (the `webbing` runtime material carries the weave), dark edge lines and a grey centre
+  // stripe running ALONG the strap (lengthwise colour bands keep the simplifier's triangle count low)
+  const LIGHT = [0.8, 0.77, 0.7], MID = [0.42, 0.41, 0.41], DARK = [0.12, 0.12, 0.13];
   const hiQ = isHi(q);
   const color = (p) => {
     let best = null;
     for (const sp of straps) { const h = sp.st.at(p[0], p[1], p[2]); if (h && (!best || h.inside > best.inside)) best = h; }
     if (!best) return LIGHT;
-    const u = best.across, a = best.along;
-    // woven pattern: small diamonds along the strap, dark border lines
-    const dia = Math.abs(frac(a / (hiQ ? 0.008 : 0.012)) - 0.5) * 2 + u * 1.6;
-    let c = tintC(LIGHT, MID, (1 - smoothstep(0.3, 0.45, Math.abs(frac(dia) - 0.5) * 2)) * (hiQ ? 0.75 : 0.45));
-    c = tintC(c, DARK, smoothstep(0.72, 0.8, u) * (1 - smoothstep(0.9, 0.97, u)) * 0.85);
-    return c;
+    const dist = best.across * STRAP_W, u = Math.min(1, Math.sqrt(Math.max(0, dist * dist - 0.0032 * 0.0032)) / STRAP_W);
+    let c = tintC(LIGHT, MID, (1 - smoothstep(0.1, 0.2, u)) * 0.6);
+    return tintC(c, DARK, smoothstep(0.66, 0.74, u) * (1 - smoothstep(0.84, 0.92, u)) * 0.85);
   };
   const parts = [{
-    name: "suspenders", material: "cloth", shape, ...boundsFrom([[-0.14, 1.08, -0.15], [0.14, 1.52, 0.16]], 0.01),
-    h: hiQ ? 0.0017 : 0.0023, tris: T(q, 4200, 1500), lipschitz: 1.6, error: T(q, 0.04, 0.05),
+    name: "suspenders", material: "webbing", shape, ...boundsFrom([[-0.14, 1.08, -0.15], [0.14, 1.52, 0.16]], 0.01),
+    h: hiQ ? 0.0016 : 0.0022, tris: T(q, 4500, 1600), lipschitz: 1.2, error: T(q, 0.02, 0.03),
     color: withAO(color, shape, { small: 0.004, large: 0.015, strength: 0.35, occluders: S.shape }), weights: zoneWeights(S.sleeves.map((sl) => sl.shape), S.torsoCore), lockBorder: false
   }];
   // metal: clips at the strap ends (a plate with a toothed jaw), sliders on the front straps at the chest

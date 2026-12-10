@@ -35,8 +35,19 @@ class Part:
         self.verts = []        # list of (x, y, z)
         self.faces = []        # list of tuples of vertex indices
         self.uvs = []          # list of lists of (u, v), one per face corner
+        self.lm = []           # lightmap texel-density factor per face
 
     def add_face(self, pts, uvs):
+        # texel density: thin edges (board thickness) and tiny faces take little lightmap space, big surfaces get the texels
+        P = np.asarray(pts, dtype=np.float64)
+        edges = np.linalg.norm(np.roll(P, -1, 0) - P, axis=1)
+        area = .5 * np.linalg.norm(sum(np.cross(P[i] - P[0], P[i + 1] - P[0]) for i in range(1, len(P) - 1))) if len(P) > 2 else 0
+        k = 1.0
+        if edges.min() < .035:
+            k = .35
+        elif area < .006:
+            k = .55
+        self.lm.append(k)
         base = len(self.verts)
         self.verts.extend([tuple(map(float, p)) for p in pts])
         self.faces.append(tuple(range(base, base + len(pts))))
@@ -170,13 +181,13 @@ class Builder:
         for mat, p in self.parts.items():
             if not p.faces:
                 continue
-            obj = make_mesh_object(prefix + mat, p, mat, collection, merge)
+            obj = make_mesh_object(prefix + mat, p, mat, collection, merge, .6 if self.groups.get(mat) == "ceiling" else 1.0)
             obj["lm_group"] = self.groups.get(mat, "")
             out.append(obj)
         return out
 
 
-def make_mesh_object(name, part, mat_name, collection, merge=False):
+def make_mesh_object(name, part, mat_name, collection, merge=False, lm_factor=1.0):
     me = bpy.data.meshes.new(name)
     verts = to_blender(np.array(part.verts))
     me.from_pydata(verts.tolist(), [], [list(f) for f in part.faces])
@@ -187,6 +198,8 @@ def make_mesh_object(name, part, mat_name, collection, merge=False):
     if mat:
         me.materials.append(mat)
     me.validate(clean_customdata=False)
+    attr = me.attributes.new("lm_scale", "FLOAT", "FACE")
+    attr.data.foreach_set("value", (np.array(part.lm, np.float32) * lm_factor) if len(part.lm) == len(me.polygons) else np.full(len(me.polygons), lm_factor, np.float32))
     if merge:                      # weld coincident corners (bevels and smooth shading need connected faces; UVs stay per corner)
         bm = bmesh.new()
         bm.from_mesh(me)

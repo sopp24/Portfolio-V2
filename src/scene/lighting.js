@@ -2,7 +2,7 @@
 // neon over the back window, the window neons, volumetric-looking light shafts and drifting dust motes. Shop lights and neon turn on
 // when the store "opens".
 import * as THREE from "three";
-import { ROOM, FRONT, NEON_SIGN, ISLAND, WALL_RUNS } from "./layout.js";
+import { ROOM, FRONT, NEON_SIGN, ISLAND, WALL_RUNS, TRACKS } from "./layout.js";
 import { mergeGeometries } from "three-addons";
 import { createCanvas, textureFrom, rng } from "./util.js";
 import { shaftTexture, softDotTexture } from "./textures.js";
@@ -152,14 +152,30 @@ function dappleTexture() {
   return t;
 }
 
+// Real-time copies of the track spots that carry `live` (layout.js TRACKS): they light the records, apps and characters like the bake lights
+// the room (the baked surfaces only take their specular glint). Ordered by priority: the shopkeeper's key first.
+function bakedSpots() {
+  const tiers = { low: 0, medium: 1, high: 2 };
+  return TRACKS.spots.filter((s) => s.live).sort((a, b) => tiers[a.live] - tiers[b.live]).map((s) => ({
+    pos: [s.at[0], TRACKS.y - .12, s.at[1]], at: s.aim, intensity: 16, angle: .5, tier: s.live, color: 0xffd9b0
+  }));
+}
+
 export function buildLighting(ctx) {
   const { scene, quality, materials: m } = ctx;
   const out = { updaters: [], lights: ctx.lights };
   const SUN_DIR = DAY_SUN.direction;
+  // Baked shop (ctx.baked, shop.js): the lightmap holds the room's light. The rig keeps only what the dynamic objects need (a few
+  // shadow-free track spots matching the bake, the probe as ambient), the sun for the street outside (it fades out as the visitor
+  // steps in: setInside), the neons. No shadow maps, no shafts, no fills or bounces.
+  const baked = !!ctx.baked;
+  const ENV = baked ? 1 : ENV_BASE;
   // IBL carries the coloured ambient (see environment.js); direct lights add the sun, fills and practicals on top.
-  scene.environmentIntensity = ENV_BASE;
-  if (quality.hazeFog) scene.fog = new THREE.Fog(HAZE.color, HAZE.near, HAZE.far);
+  scene.environmentIntensity = ENV;
+  if (baked) scene.fog = new THREE.Fog(HAZE.color, 16, 95);
+  else if (quality.hazeFog) scene.fog = new THREE.Fog(HAZE.color, HAZE.near, HAZE.far);
   else scene.fog = new THREE.Fog(HAZE.color, 10, 60);
+  const addLit = (...objs) => { if (!baked) scene.add(...objs); };   // fills and bounces the bake replaces stay out of the scene
 
   // ---------------------------------------------------------------- sun (the one hard, warm key light)
   const sun = new THREE.DirectionalLight(DAY_SUN.color, DAY_SUN.intensity);
@@ -167,7 +183,7 @@ export function buildLighting(ctx) {
   target.position.set(0, 0, -.5);
   sun.target = target;
   sun.position.copy(target.position).addScaledVector(SUN_DIR, -SUN_DISTANCE);
-  sun.castShadow = true;
+  sun.castShadow = !baked;
   sun.shadow.mapSize.set(quality.shadowMap, quality.shadowMap);
   sun.shadow.bias = -.0004;
   sun.shadow.normalBias = .03;
@@ -199,7 +215,7 @@ export function buildLighting(ctx) {
 
   // Shadow-only leaf canopy (layer 1 is enabled on the sun's shadow camera only, so no camera ever sees it).
   let canopy = null;
-  if (quality.dapple) {
+  if (quality.dapple && !baked) {
     sun.shadow.camera.layers.enable(1);
     const dappleMat = new THREE.MeshBasicMaterial({ map: dappleTexture(), alphaTest: .5, side: THREE.DoubleSide, colorWrite: false, depthWrite: false });
     canopy = new THREE.Mesh(new THREE.PlaneGeometry(11, 6), dappleMat);
@@ -219,7 +235,7 @@ export function buildLighting(ctx) {
   skyFill.position.set(-2.5, 7, 11);
   skyFill.target.position.set(0, .5, -1);
   skyFill.userData.base = skyFill.intensity;
-  scene.add(skyFill, skyFill.target);
+  addLit(skyFill, skyFill.target);
   ctx.lights.skyFill = skyFill;
 
   // ---------------------------------------------------------------- ceiling spots (invisible): the light of the fluorescent tubes
@@ -229,7 +245,7 @@ export function buildLighting(ctx) {
   // first, then the island head and the left wall run. The owner's plans light the shop with ceiling tubes, so there are no visible spot
   // heads or track rails any more: the spots keep their positions inside the ceiling coffers (room.js) and read as the tubes' light.
   const head = ISLAND.head[0], left = WALL_RUNS.left;
-  const spotDefs = [
+  const spotDefs = baked ? bakedSpots() : [
     { pos: [2.5, 3.16, -2.4], at: [2.56, 1.38, -3.95], intensity: 8.5, angle: .52, tier: "low" },   // counter key: aimed at the shopkeeper's chest/face (and the counter top), not just the counter
     { pos: [-.2, 3.16, .9], at: [ISLAND.cx, .75, head.frontZ - .45], intensity: 5.5, angle: .62, tier: "medium" },   // the island head (category crates)
     { pos: [-2.0, 3.16, .9], at: [ROOM.x0 + .35, 1.2, (left.z0 + left.z1) / 2 + .6], intensity: 5.5, angle: .62, tier: "medium" },   // left wall run + ledges
@@ -240,29 +256,31 @@ export function buildLighting(ctx) {
   ];
   const rails = [];
   spotDefs.forEach((def, i) => {
-    const light = new THREE.SpotLight(0xfff1dc, def.intensity, 11, def.angle, .8, 2);   // cool-white tube light with a whisper of warmth
+    const light = new THREE.SpotLight(def.color ?? 0xfff1dc, def.intensity, 11, def.angle, .8, 2);   // cool-white tube light with a whisper of warmth
     light.position.set(...def.pos);
     light.target.position.set(...def.at);
     light.userData.minTier = def.tier;
-    light.castShadow = i < quality.spotShadows;
+    light.castShadow = !baked && i < quality.spotShadows;
     if (light.castShadow) { light.shadow.mapSize.set(1024, 1024); light.shadow.bias = -.0005; light.shadow.normalBias = .03; light.shadow.camera.near = .5; light.shadow.camera.far = 10; }
     scene.add(light, light.target);
     light.userData.base = def.intensity;
     rails.push(light);
   });
   ctx.lights.spots = rails;
-  const rackSpot = new THREE.SpotLight(0xd4f4ff, 11, 9, .8, .85, 2);
-  rackSpot.userData.minTier = "medium";
-  rackSpot.position.set(1.4, 3.15, 1.95);
-  rackSpot.target.position.set(3.5, 1.5, 1.95);
-  scene.add(rackSpot, rackSpot.target);
-  rackSpot.userData.base = 11;
-  rails.push(rackSpot);
+  if (!baked) {
+    const rackSpot = new THREE.SpotLight(0xd4f4ff, 11, 9, .8, .85, 2);
+    rackSpot.userData.minTier = "medium";
+    rackSpot.position.set(1.4, 3.15, 1.95);
+    rackSpot.target.position.set(3.5, 1.5, 1.95);
+    scene.add(rackSpot, rackSpot.target);
+    rackSpot.userData.base = 11;
+    rails.push(rackSpot);
+  }
 
   // Hero rim light: a cool, narrow spot from behind-right that outlines the shopkeeper's hair and shoulder against the warm key
   // (game-hub "kicker"). Only medium/high; it follows the shop-lights ramp like the track spots.
   if (quality.rim) {
-    const rim = new THREE.SpotLight(0x9fe6ff, 12, 6.5, .34, 1, 2);
+    const rim = new THREE.SpotLight(baked ? 0xffd2a0 : 0x9fe6ff, baked ? 7 : 12, 6.5, .34, 1, 2);
     rim.userData.minTier = "high";
     rim.position.set(3.45, 2.7, -5.3);
     rim.target.position.set(2.6, 1.5, -4.35);
@@ -275,24 +293,24 @@ export function buildLighting(ctx) {
   // counter lamp (practical)
   const counterLamp = new THREE.PointLight(0xffc27a, 1.4, 4.5, 2);
   counterLamp.position.set(2.5, 1.9, -3.1);
-  scene.add(counterLamp);
+  addLit(counterLamp);
   ctx.lights.counter = counterLamp;
 
   // ---------------------------------------------------------------- bounce
   // Warm floor bounce (sunlit boards re-emit) near the storefront so the window side never goes black; the cool street bounce
   // (high tier) tints undersides and floor edges blue. The hemisphere is a whisper of sky-vs-ground colour for every tier.
   const fill = new THREE.HemisphereLight(0xdfe6ff, 0xffddb0, HEMI);
-  scene.add(fill);
+  addLit(fill);
   ctx.lights.fill = fill;
   const bounce = new THREE.PointLight(0xffe0ac, BOUNCE, 8, 2);
   bounce.position.set(-1.2, 1.4, 3.9);
   bounce.userData.base = BOUNCE;
-  scene.add(bounce);
+  addLit(bounce);
   const bounce2 = new THREE.PointLight(0xffe0ac, BOUNCE, 8, 2);
   bounce2.position.set(2.2, 1.4, 3.6);
   bounce2.userData.base = BOUNCE;
   bounce2.userData.minTier = "high";
-  scene.add(bounce2);
+  addLit(bounce2);
   ctx.lights.bounce = [bounce, bounce2];
   // medium / low carry ONE bounce: placed between the two windows and brighter, so the storefront side keeps its warm fill
   const placeBounce = (q) => {
@@ -301,7 +319,7 @@ export function buildLighting(ctx) {
     bounce.userData.base = solo ? BOUNCE * 1.75 : BOUNCE;
     bounce.intensity = bounce.userData.base * (1 - .88 * state.hold);
   };
-  if (quality.streetBounce) {
+  if (quality.streetBounce && !baked) {
     const street = new THREE.PointLight(0x8fb4ff, 6, 8, 2);
     street.position.set(.2, .35, ROOM.zFront + 1.6);
     street.userData.base = 6;
@@ -384,7 +402,7 @@ export function buildLighting(ctx) {
   const openings = [FRONT.windowA, FRONT.windowB, { x0: FRONT.door.x0, x1: FRONT.door.x1 }];
   const rand = rng(5);
   const SHAFT_BASE = .46;
-  if (quality.shafts) {
+  if (quality.shafts && !baked) {
     for (const win of openings) {
       const count = Math.max(3, Math.round((win.x1 - win.x0) / .38));
       for (let i = 0; i < count; i++) {
@@ -454,7 +472,8 @@ export function buildLighting(ctx) {
   }
 
   // ---------------------------------------------------------------- state
-  const state = { level: 0, target: 0, neon: 0, neonTarget: 0, flicker: 0, hold: 0 };
+  const state = { level: 0, target: 0, neon: 0, neonTarget: 0, flicker: 0, hold: 0, inside: baked ? 0 : 1 };
+  const sunLevel = () => DAY_SUN.intensity * (baked ? 1 - state.inside : 1) * (1 - .22 * state.hold);
   placeBounce(quality);
   const apply = () => {
     const level = state.level;
@@ -462,6 +481,7 @@ export function buildLighting(ctx) {
     ctx.lights.counter.intensity = 1.4 * level;
     if (ctx.lights.lamp) ctx.lights.lamp.intensity = 1.4 * level;
     if (ctx.lights.floorLamp) ctx.lights.floorLamp.intensity = 2.4 * level;
+    ctx.baked?.setLevel(level);
     m.tube.color.setRGB(.96, 1, .98).multiplyScalar(.3 + 3.4 * level);
     m.bulb.color.setRGB(1, .86, .62).multiplyScalar(.25 + 3.8 * level);
     const neonOn = state.neon;
@@ -480,8 +500,8 @@ export function buildLighting(ctx) {
     for (const l of ctx.lights.bounce || []) l.intensity = (l.userData.base ?? BOUNCE) * (1 - .88 * amount);
     if (ctx.lights.street) ctx.lights.street.intensity = ctx.lights.street.userData.base * (1 - .9 * amount);
     skyFill.intensity = skyFill.userData.base * (1 - .45 * amount);
-    sun.intensity = DAY_SUN.intensity * (1 - .22 * amount);
-    scene.environmentIntensity = ENV_BASE * (1 - .18 * amount);
+    sun.intensity = sunLevel();
+    scene.environmentIntensity = ENV * (1 - .18 * amount);
   };
   // Tier step-down at runtime: drop the optional lights/softness (the rebuilt composer handles the passes).
   out.setQuality = (q) => {
@@ -513,6 +533,8 @@ export function buildLighting(ctx) {
     for (const mat of shaftMats) { mat.uniforms.uTime.value = drift; }
     if (dust) dust.material.uniforms.uTime.value = drift;
   };
+  // baked shop: the sun only lights the street; it fades as the visitor comes in (world.js passes its eye-adaptation "inside" factor)
+  out.setInside = (k) => { if (!baked || Math.abs(k - state.inside) < 1e-3) return; state.inside = k; sun.intensity = sunLevel(); };
   out.setShaftIntensity = (v) => { for (const mat of shaftMats) mat.uniforms.uIntensity.value = v; };
   out.dust = dust;
   out.shafts = shaftGroup;

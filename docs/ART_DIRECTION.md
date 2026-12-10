@@ -67,45 +67,59 @@ price tags may keep a marker face only if it clearly adds value; otherwise use J
   and cards on the crates (§8), sticker accents, game-hub clarity: interactive objects must remain readable (no clutter that hides records).
 - **Perf**: keep the three tiers (high / medium / low). New effects must be gated by tier.
 
-## 6. Characters — revised cast (owner's 2nd reference set)
+## 6. Characters — phase-5 cast (realistic style, new outfits)
 
-The owner replaced the first character reference (blue hoodie) with a new **model for the shopkeeper** (full-body figure + two close-ups,
-`images/10-12`), and asked for two decorative customers in **1980s clothes** (`images/13` man, `images/14` woman). Reference files:
-`/tmp/claude-0/-home-user-Portfolio-V2/2fc7eb57-d3c6-5ae0-a888-d464d9bb8615/images/{10.webp,11.webp,12.webp,13.jpg,14.jpg}`.
+The owner replaced the cast with a **realistic** style and new outfits, from a set of target renders of the shop and outfit references
+(`/tmp/claude-0/-home-user-Portfolio-V2/2fc7eb57-d3c6-5ae0-a888-d464d9bb8615/images/{35,27,28,30}.jpg` for the shop renders,
+`{26.jpg,33.webp,32.jpg}` for the outfits). Target quality: believable adults at current console NPC quality within what the SDF pipeline
+can reach, never uncanny.
 
-**Likeness rule (hard).** The photos show real people. We use them **only for clothing design, materials, colours, silhouette/proportions, pose,
-skin finish and hair type/volume**. Faces are **original** (own proportions; do not try to match any reference nose/eyes/mouth/jaw), nobody is
-named or identified, and no character is meant to be recognisable as a real person. The owner asked for "100 %": we deliver 100 % of the
-outfit, finish and silhouette, not the face.
+**Likeness rule (hard).** The references show or imitate real, famous people. We take **only** clothing, materials, colours, silhouette, the
+generic hair type and the skin finish. Every face is **original** (its own proportions; no reference nose, eyes, mouth, jaw or face shape is
+matched), nobody is named or identified anywhere (code, docs, commit text), and no character is meant to be recognisable as a real person. No
+real brand logos or marks (the sneakers carry a plain red side panel, the pins are a round badge and a star).
 
-### 6.1 The boss / shopkeeper ("le patron de la boutique") — from `images/10-12`
-- **Jacket**: glossy **red leather** bomber-length jacket. **High stand-up collar with horizontal quilted channels** (stitched ridges),
-  collar flares slightly open at the neck. **Two black leather V-bands** on the front: each starts at a shoulder and runs diagonally down to meet
-  near the navel (wide at the shoulders, apex low centre). **Black band along the outer sleeve** and across the shoulder top. Chest placket with
-  snaps, a snap flap pocket on the chest (wearer's right), a slanted zip pocket on the lower front (wearer's left). Red ribbed waistband with a
-  **black belt strap and buckle** at the waist (buckle on wearer's left hip). **Sleeves pushed up** and bunched on the forearm, red cuff edge,
-  a **black strap with a buckle** around the upper forearm on each sleeve. Many soft glossy wrinkles/folds.
-- **Trousers**: slim, straight, long **red** trousers (satin-matte), slightly short so **white socks** show, **black loafers**.
-- **Skin**: deep brown, **matte** (high roughness, very low specular, restrained SSS), smooth, slender hands with long fingers.
-- **Hair**: short, dense, **black tight curls**, volume on top, a few loose curls falling on the forehead; glossy sheen, no helmet look.
-- **Build**: slender, narrow shoulders, long limbs, relaxed upright stance, arms hanging slightly away from the body.
-- Keeps all shopkeeper behaviour (counter, greeting wave, head/eye tracking, jaw while talking, blink, pick proxies, chat focus).
+**Realism bar (all three).** Head about 1/7.5 of the body (`headScale` 1.0, ~22-23 cm chin to crown); real eyes (an ~11.6 mm iris on a
+~24 mm globe, lids with thickness, lashes, caruncle, eye occlusion); hair-like strand brows; five-finger hands with three phalanges, knuckles
+and nails, lighter palms; believable lips, nose and ears; skin tone variation baked in the vertex colours; fabrics read through geometry
+(folds, ribs, seams, pockets) plus the runtime materials (knit, wool, denim, cotton print, webbing, leather, metal).
 
-### 6.2 Customer A (man, decor) — from `images/13`
-Short feathered hair with a lifted quiff/crown (light brown-blond). **Orange quilted down vest** (channel stitching, stand collar, snaps) over a
-**stone-washed denim jacket** (faded patches, sleeves rolled back showing a **cream cuff lining with a small dot print**), **pale blue/white check
-shirt** with the collar out, **high-waisted straight stone-washed jeans**, brown belt, white sneakers. Relaxed, hands low.
+### 6.1 The shopkeeper (the shop's AI host, behind the counter; framed close in the chat)
+- **Cap**: a blue wool flat cap: a soft, puffy crown pulled a little forward, eight panels with seams and a covered button, a band hugging the
+  head, a short stiff brim.
+- **Sweater**: a chunky striped knit (navy, mid-blue, grey-blue and cream stripes; a light grey-blue yoke; blue sleeves striped on the upper
+  arm), ribbed crew neck, cuffs and hem, tucked into the jeans and bloused over the waistband. The stitch columns are the `knit` material.
+- **Shirt collar**: a white collar standing above the crew neck, its two points lying over the rib.
+- **Suspenders**: patterned woven straps (off-white, grey centre stripe, dark edges, fine weave), straight down the front with metal sliders
+  and clips on the jeans waistband, crossed (X) on the back.
+- **Jeans**: high-waisted mid-blue jeans; dark brown leather shoes, dark socks.
+- **Body / skin / hair**: slender build; matte deep-brown skin; short black tight curls showing under the cap (temples, over the ears, the
+  back) with a few loose curls on the forehead under the brim.
+- **Face (original)**: an oval face with soft cheekbones, a straight nose with a broad rounded tip, full lips, and a **short trimmed beard and
+  moustache** (part of the original design).
+- Keeps all behaviour: counter pose, greeting wave, head/eye tracking, jaw while talking, blink, pick proxies, chat focus.
 
-### 6.3 Customer B (woman, decor) — from `images/14`
-**Big voluminous 1980s hair** (long feathered waves, lots of height at the crown, golden-blond with lighter highlights, past the shoulders).
-**Black leather biker jacket** (wide notched lapels, diagonal zip, epaulettes, studs, snap collar) over a **black scoop/V top**, wide black belt with a
-silver buckle, **high-waisted tapered leopard-print trousers**, gold hoop earrings, small red ribbon pin on the lapel. One hand near the hip pocket.
+### 6.2 Customer A (decor, browsing the crates) — a slim young man
+- Stone-washed blue **denim jacket** (boxy, cropped at the waist, stand collar, pointed yoke, chest flap pockets with buttons, lower flap
+  pockets, top-stitching), sleeves rolled back over a **pale lining with a small dot print**, two generic pins (a round enamel badge and a
+  small star) on his left chest.
+- Pale blue / white **check shirt** (collar out over the jacket) over a dark red tee; **high-waisted straight jeans** with a dark belt;
+  **white leather low-top sneakers with a plain red side panel** (no logo); short brown feathered hair.
+- Face (original): a slightly long oval, a defined jaw and firm chin, a straight medium nose, a wide mouth, fair slightly ruddy skin.
 
-All three: unique silhouettes, 80s costume language, original faces, same sculpt/shading quality bar (matte skin, glossy leather, believable denim/nylon).
+### 6.3 Customer B (decor, at the wall shelves / CD cubes) — a woman
+- A **mustard-yellow cropped blazer** (notched lapels, one button, flap pockets, sleeves pushed up to the forearm) over a **white tank**;
+  **light-blue high-waisted jeans** with a slim tan belt; **brown ankle boots**; small gold hoops.
+- **Big voluminous curly hair**, light-brown / honey with darker roots and lighter ends (curl clusters + springy ringlets at the outline).
+- Face (original): a round face with full cheeks, a soft wide jaw and short chin, a short nose with a broad rounded tip, full lips, warm
+  medium-brown skin with a light makeup.
+
+All three: matte skin, readable fabrics, original faces, generic accessories only; checked under the shop light and a neutral warm light
+(`tests/visual/character.html?light=warm`) because the shop's lighting is being re-baked warm.
 
 ## 7. Definition of done (visual)
 
-- Side-by-side with the owner's model (`images/10`), the boss shows the same outfit, finish and silhouette at the hero zoom (chat focus) and still reads well at shop distance; the face is original. Customers read as 1980s at shop distance (denim + orange down vest; black biker jacket + leopard trousers + big hair).
+- Side-by-side with the owner's target renders (`images/35, 27, 28, 30`), the shopkeeper shows the same outfit, finish and silhouette at the hero zoom (chat focus) and still reads well at shop distance; the faces are original. The customers read at shop distance (denim jacket + check shirt + red-panel sneakers; mustard blazer + white tank + light jeans + big curly hair).
 - Day lighting: mean luminance of the home view >= 0.50, saturated paints keep their hue in shade (no crimson/olive drift), the sun is legible from the home pose.
 - The scene reads as "bright, saturated, stylised game hub" at first glance, desktop 1280×720 and mobile 390×844, all three tiers.
 - No console errors, all tests green (`npm test`), `npm run check` clean, FR/EN intact, a11y floor intact.

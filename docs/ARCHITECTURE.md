@@ -11,21 +11,25 @@ The visual brief (art direction v2, "a video-club game hub, but by day") lives i
 | **No-build static ES modules** (`index.html` + import map → `src/main.js`) | Works on GitHub Pages from a sub-path with no toolchain; every file stays readable; a failed deploy cannot be caused by a bundler. | No tree-shaking of our own code (≈ 0.5 MB of source, served uncompressed-friendly text), no TypeScript. |
 | **Three.js r187, vendored** in `vendor/three.module.min.js` + `vendor/three-addons.min.js`, produced by `npm run vendor` (`scripts/vendor.mjs`, esbuild) | No CDN dependency at runtime, exact version pinned, add-ons limited to the list exported by `scripts/addons-entry.js` (EffectComposer, RenderPass, ShaderPass, UnrealBloomPass, GTAOPass, OutputPass, SMAAPass, BokehPass, mergeGeometries, RectAreaLightUniformsLib, RoundedBoxGeometry; OutputPass and RectAreaLightUniformsLib are exported but not currently used: the grade pass replaces OutputPass). The import map maps `three` and `three-addons`. | Upgrading three means re-running `npm run vendor` and re-testing. |
 | **Plain Three.js, not React / react-three-fiber** | Smaller payload and faster start (no React runtime, no reconciler); we own the render loop, which matters for the adaptive quality governor, post-processing order and the "frozen camera position" rule; the UI is ordinary DOM. | More imperative code than R3F. |
-| **Procedural assets, not GLB files** | Zero download weight for the room geometry/textures, total art-direction control from code, everything bilingual-aware (signs are canvas textures redrawn on language change), no licensing questions. The only binary assets are the fonts (11 woff2 files, ≈ 230 KB) and the three **baked characters** (`assets/characters/`, sculpted by code in `scripts/characters/`, ≈ 0.65 MB each in the lo LOD, ≈ 1.6–1.7 MB in hi; see `docs/CHARACTERS.md`). | Procedural people and furniture are stylised, not photo-real; the look is bounded by what code can generate (a game-like stylised ceiling, not console-grade). |
+| **A Blender-built, light-baked environment + procedural dynamic objects** | The static shop (shell, ceiling, track lighting, crates and stands, ledges, counter, shelves, sofa, back window) is modelled by code in Blender (`scripts/blender/`, `npm run bake:shop`), its lighting baked by Cycles into one lightmap atlas, exported as a meshopt-compressed GLB + WebP lightmaps + CC0 tiling textures (`assets/shop/`, ≈ 3.6 MB on medium, ≈ 1.2 MB on low). Global illumination, soft shadows and AO come for free at runtime; the static scene is ~20 draw calls. Everything dynamic, interactive or localized (records and covers, apps, signs, tabs, turntables, characters, posters' art) stays procedural and is placed at the GLB's anchors. The only other binary assets are the fonts (≈ 230 KB) and the baked characters (`assets/characters/`, see `docs/CHARACTERS.md`). | Changing the static layout means re-running the bake (≈ 15-20 min on 4 CPU cores); the bake is lit for the shop's own lights (the "lights off" state only dims it). |
 | **Web Audio synthesis** for SFX/ambience (`src/audio/`) | No audio files to license or download. | Sounds are synthetic; a listening pass by a human is still needed. |
 | **YouTube IFrame API** for the music | Official, no re-hosting. | Needs a visible 200×200 player; random start is best-effort (see `src/audio/README.md`). |
 | **Cloudflare Worker proxy** for the AI | The provider key can never be in a public static site. | An external account and a key are required for a real AI (see `docs/BACKEND.md`). |
 
-### Replacing the procedural shell with a baked GLB (future path)
+### The baked shop (`assets/shop/`, `src/scene/shop.js`)
 
-The data/UI/interaction layers do not care how the room is made. A designer can replace the shell without touching them:
-
-1. Keep `src/scene/layout.js` coordinates (camera at `CAMERA.position`, room bounds, island, wall runs, counter) as the contract, or update that file.
-2. Export the static shop (walls, floor, ceiling, furniture, decor) as a Draco/Meshopt-compressed `.glb` with baked lighting (lightmaps) and KTX2 textures; load it in `world.js` in place of the `buildRoom` / `buildShopFit` crates and racks / `buildCounter` / `buildShelving` / static-batch calls.
-3. Keep the **pick roots**: the records (`createRecord`), app cases, shopkeeper, CV folder, contact cards, lucky cat, turntable, posters and about plaque are separate objects registered in `ctx.pickRoots` with `userData.pick = { kind, id }`. Place them at the same coordinates (or expose empties named after the ids in the GLB and read their transforms).
-4. Add `GLTFLoader`/`DRACOLoader` to `scripts/addons-entry.js`, re-run `npm run vendor`, and report loading progress through `onProgress` in `createWorld`.
-
-None of this is done: the shipped shell is 100 % procedural.
+1. `src/scene/layout.js` is still the contract: the Blender build reads it (through `scripts/blender/export_layout.mjs`), so the baked
+   furniture and the procedural objects agree on every coordinate. Changing the layout = edit `layout.js`, `npm run bake:shop`, commit `assets/shop/`.
+2. `shop.js` loads `shop.json` + `shop.glb` (GLTFLoader + MeshoptDecoder, vendored in `scripts/addons-entry.js`), builds one
+   `MeshStandardMaterial` per baked material (CC0 textures, the lightmap on `uv1` with `lightMapIntensity = π·scale`), and exposes the
+   anchors (`anchor:<name>` empties) and the walking colliders (`collider:<name>`; `world.getColliders()`).
+3. Lightmapped materials take their diffuse light from the lightmap only: a small shader patch drops the image-based diffuse and the
+   real-time lights' diffuse (both are in the bake) and keeps their specular, so the track spots still glint on the sealed floor tiles.
+4. With `ctx.baked` set, `room.js`, `shopfit.js`, `furniture.js`, `props.js` and `details.js` skip the parts the GLB provides and build only
+   the dynamic / interactive / localized objects (and the storefront and street). `?procedural=1`, or a failed load, builds the old
+   procedural shop instead.
+5. The cover and poster quads of the GLB carry atlas-coded UVs and are painted with the runtime artwork atlases (`artwork.js`): no artwork
+   is baked into a file. Licences and sources: `assets/shop/CREDITS.md`. Pipeline: `scripts/blender/README.md`.
 
 ## 2. Module map
 
@@ -38,6 +42,7 @@ None of this is done: the shipped shell is 100 % procedural.
 | `src/core/i18n.js`, `src/core/storage.js` | UI strings (FR/EN) and language helper; safe `localStorage` wrapper (private-mode safe). |
 | `src/ui/*` | DOM only: `dom` (helpers: `$`, `h`, `ico`, focus trap, clock), `intro` (closed/open screen, entry with/without sound, returning-visitor shortcut), `header` (Esc / mobile menu drawer), `hud` (hover label, keycap hint chips, status chip, touch buttons), `record-dock` (flip / open / details / put back), `panels` (project liner notes, about, contact, CV, app panel), `assistant` (chat), `directory2d` (accessible 2D collection), `radio` (the visible YouTube player card), `toast`. |
 | `src/scene/world.js` | `createWorld()`: renderer, assembly, intro/outro camera choreography, render loop, quality governor, event emitter, public API. |
+| `src/scene/shop.js` | The baked shop: loads `assets/shop/` (GLB, lightmaps, textures, manifest), lightmapped materials, anchors, colliders, the lights-on ramp of the bake, the shop probe capture (`captureShopProbe`). |
 | `src/scene/layout.js` | Single source of truth for geometry: room, camera, the owner's-plans floor plan (`CRATE`, `ISLAND` head rows + tail, `WALL_UNIT` / `WALL_RUNS`, `LEDGE`, `CD_RACK`, `BACK_WINDOW`, `NEON_SIGN`, `CEILING`), counter, shopkeeper, sun direction, floor-AO footprints. See §5.1. |
 | `src/scene/shopfit.js` | The owner's-plans shop fit: white crates on blue racks, the central island (two rows of category crates holding the project records at its front end, filler crates behind), the two wall runs with their LP ledges, gold records and vinyl clocks, hand-lettered category cards and divider tabs. All tabs, cards, gold records, clocks and stored-record strips are cells of ONE localized atlas (one material, one draw); coloured tape strips share one palette material. |
 | `src/scene/room.js` | Floor (grey patterned tiles, baked AO), sponge-painted walls (one mural per wall with the racks' and ledges' shade baked in), coffered ceiling (deep-blue recesses, sky-blue beams, fluorescent tubes), the blue gridded back window, storefront, animated doors, open/closed card, exterior facade/street/sky. |
@@ -100,8 +105,13 @@ The world never touches UI panels; the UI never touches meshes. The UI calls the
 ## 4. Render pipeline
 
 - **Renderer**: WebGL2, no renderer tone mapping (the grade pass does it), sRGB output, PCF shadows, adaptive pixel ratio. Output goes through an `EffectComposer` with a half-float target (MSAA on the high tier).
-- **Image-based light**: `environment.js` renders a stand-in model of the shop (bright sky-blue windows, cool lavender ceiling, warm sunlit-floor bounce, a few warm practicals) into a PMREM cube once; it is the coloured ambient of every vertical surface and what vinyl, glass, varnish and metal reflect.
-- **Direct light**: one shadow-casting directional "sun" aimed through the storefront (window mullions cast real shadows), a shadow-free cool sky fill and street-bounce points (coloured shadows: violet-blue fill against the warm sun), a warm floor bounce, 1–4 ceiling spot lights (no visible heads: they sit in the ceiling coffers and read as the fluorescent tubes' light), a few practical point lights (counter, lamp, neon). Neon and shop lights ramp on during the opening sequence. There is exactly one shadow-casting light plus one optional spot shadow on the high tier; there is no global illumination.
+- **Baked light** (baked shop, `shop.js`): the static scene's diffuse light (direct + bounced, soft shadows, AO) is the lightmap. The
+  image-based light of everything else is ONE cube capture of the lit baked shop taken at load (`captureShopProbe`, from the island's
+  centre), so records, apps and characters sit in the same warm light; the street outside keeps the daylight stand-in of `environment.js`.
+- **Direct light** (baked shop): no shadow maps. A few shadow-free spots copy the baked track spots that light dynamic objects (`TRACKS.spots[].live`:
+  2 on low, 4 on medium, + rim and neon spill on high); on baked surfaces they only add specular. The sun only lights the street: it fades
+  out as the visitor comes in. Contact-shadow decals ground the characters. (Procedural fallback: the daylight rig below.)
+- **Direct light** (procedural fallback, `?procedural=1`): one shadow-casting directional "sun" aimed through the storefront, a shadow-free cool sky fill and street-bounce points, a warm floor bounce, 1–4 ceiling spot lights, a few practical point lights (counter, lamp, neon). Neon and shop lights ramp on during the opening sequence.
 - **Volumetric look**: additive light-shaft ribbons (custom shader with a camera-distance fade) and GPU-animated dust motes; no ray-marching.
 - **Baked ambient occlusion**: furniture footprints and wall edges are baked into the floor's `aoMap`; soft contact-shadow decals elsewhere.
 - **Draw-call budget**: `StaticBatcher` merges every static prop per material; filler record sleeves are one `InstancedMesh` with a per-instance atlas cell (patched shader); plants are instanced leaf cards; poster / decor / sticker quads share atlas materials.

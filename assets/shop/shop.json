@@ -7,7 +7,7 @@
    "2048": "lightmap-2k.webp",
    "1024": "lightmap-1k.webp"
   },
-  "scale": 5.83975,
+  "scale": 4.79834,
   "encoding": "srgb",
   "note": "texel = srgb(irradiance / scale); the runtime multiplies by scale (and pi: three.js divides indirect diffuse by pi)"
  },
@@ -218,7 +218,15 @@
  },
  "textures": {
   "dir": "tex",
-  "lowSuffix": "-512"
+  "lowSuffix": "-512",
+  "low": [
+   "floor",
+   "leather",
+   "plaster",
+   "rug",
+   "wood",
+   "wood-dark"
+  ]
  },
  "anchors": {
   "home-camera": [
@@ -469,10 +477,10 @@
  ],
  "bake": {
   "size": 1024,
-  "samples": 48,
-  "seconds": 168,
+  "samples": 32,
+  "seconds": 139,
   "denoise": "OIDN (compositor, normal guide)",
   "blender": "5.3.0",
-  "faces": 4138
+  "faces": 4132
  }
 }

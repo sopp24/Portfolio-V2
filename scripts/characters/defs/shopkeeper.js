@@ -28,7 +28,7 @@ export default {
   // realism kit: five-finger hands (slender, long fingers), palms lighter
   hands: { real: true, size: 0.98, width: 0.94, curl: 0.7, spread: 0.8, thumbOut: 0.1, palm: [0.55, 0.38, 0.32], nail: [0.52, 0.38, 0.34], knuckle: [0.24, 0.16, 0.135] },
   // a short, trimmed beard and moustache (part of the original face design)
-  beard: { material: "wool", color: [0.03, 0.026, 0.025], thick: 0.0015, moustache: 0.0014, relief: 0.0008, top: [[0, -0.0375], [0.016, -0.04], [0.03, -0.05], [0.045, -0.045], [0.056, -0.03], [0.064, -0.006]], tris: [3600, 1200] },
+  beard: { material: "beard", color: [0.03, 0.026, 0.025], thick: 0.0015, moustache: 0.0014, relief: 0.00035, top: [[0, -0.0375], [0.016, -0.04], [0.03, -0.05], [0.045, -0.045], [0.056, -0.03], [0.064, -0.006]], tris: [3600, 1200] },
   // budgets: hi <= 1.7 MB / ~105k tris (high tier only), lo <= 650 KB / ~40k tris
   lods: {
     hi: { head: { h: 0.0012, tris: 18000 }, hair: { h: 0.0016, tris: 14000 }, hand: { h: 0.0021, tris: 3600 }, brow: { h: 0.0011, tris: 1300 } },

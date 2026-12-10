@@ -34,17 +34,23 @@ The text version is generated from `src/data` by `npm run sync` (never edit it b
 
 ## Controls
 
-| | Desktop | Smartphone |
-| --- | --- | --- |
-| Look around | Move the mouse (view follows the pointer, calm in the centre); arrow keys | Drag; optional gyroscope (permission) |
-| Zoom | Mouse wheel; `+` / `-` | Pinch |
-| Pick | Click a record, app case, the shopkeeper, the CV folder, business cards, the about plaque… | Tap |
-| Handle a record | Drag to spin; buttons: flip (Side B), open sleeve, details, put back | Same, via on-screen buttons |
-| Menu / header | `Esc` | Menu button |
-| Re-centre | Header button | Header button |
-| Position | Never changes (look and zoom only) | Never changes |
+On a desktop (mouse + keyboard) the visitor **walks around the shop**; touch devices keep the fixed camera. The menu ("Vue") switches
+between "Se balader" and "Vue fixe" on desktop (stored preference, walking by default).
 
-Mouse/keyboard shortcuts and mobile controls are implemented in `src/controls/look.js` and `src/ui/*`.
+| | Desktop: walking (default) | Desktop: fixed view | Smartphone / tablet |
+| --- | --- | --- | --- |
+| Move | `W A S D` (`Z Q S D` on AZERTY), arrow up / down; Shift = faster | — | — |
+| Look around | Mouse with pointer lock (click on the shop to engage, `Esc` releases); arrow left / right turn; Page Up / Page Down tilt | Move the mouse (view follows the pointer, calm in the centre); arrow keys | Drag; optional gyroscope (permission) |
+| Zoom | Mouse wheel | Mouse wheel; `+` / `-` | Pinch |
+| Pick | Centre crosshair + `E` (or click); without the lock, hover + click as in the fixed view | Click a record, app case, the shopkeeper, the CV folder, business cards, the about plaque… | Tap |
+| Handle a record | Drag to spin; `F` flip, `O` open, `D` details, `R` put back (walking pauses meanwhile) | Same | Same, via on-screen buttons |
+| Menu | `Esc` (also releases the mouse look) | `Esc` | Menu button |
+| Re-centre | Menu | Menu | Menu / on-screen button |
+| Position | Free inside the shop (collisions against the shop's colliders; never through the counter) | Fixed at the entrance | Fixed at the entrance |
+
+Walking lives in `src/controls/walk.js` (pure movement / collision maths in `walk-core.js`, tested by `tests/walk.test.mjs`), the fixed
+view in `src/controls/look.js`, the HUD and menu in `src/ui/*`. Keyboard-only use and the accessibility notes:
+[docs/ACCESSIBILITY_PERFORMANCE.md](docs/ACCESSIBILITY_PERFORMANCE.md) §1.8.
 
 ## Structure
 
@@ -61,7 +67,8 @@ src/scene/            world, layout, room, furniture, props, details (neon, stic
                       characters; people-legacy.js: fallback), records, artwork, assets, textures, materials, environment (day IBL),
                       reflection (planar floor, high tier), lighting (sun + coloured fills), postfx (single grade pass), interaction,
                       quality (tiers), util, kit
-src/controls/look.js  fixed-position look controls
+src/controls/look.js  fixed-position look controls (touch, "Vue fixe")
+src/controls/walk.js  desktop walking (walk-core.js: pure movement / collisions)
 src/audio/            synthesized SFX/ambience + YouTube music (README inside)
 src/ai/               shopkeeper client + local FAQ
 src/data/             projects, applications, profile, knowledge  ← edit content here

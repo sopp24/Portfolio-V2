@@ -31,7 +31,10 @@ export function createFloorReflection({ renderer, scene, camera, material, hide 
   let enabled = true;
   let frame = 0;
 
-  material.onBeforeCompile = (shader) => {
+  // chain with a patch the material already carries (the baked shop's lightmap patch, shop.js)
+  const prevCompile = material.onBeforeCompile, prevKey = material.customProgramCacheKey?.() || "";
+  material.onBeforeCompile = (shader, r) => {
+    prevCompile?.call(material, shader, r);
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nuniform mat4 uReflMatrix;\nvarying vec4 vReflUv;\nvarying vec3 vReflWorld;")
@@ -93,7 +96,7 @@ export function createFloorReflection({ renderer, scene, camera, material, hide 
         #endif
         #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => "floorReflection";
+  material.customProgramCacheKey = () => "floorReflection" + prevKey;
   material.needsUpdate = true;
 
   const mirrorPos = new THREE.Vector3(), camPos = new THREE.Vector3(), view = new THREE.Vector3(), lookAt = new THREE.Vector3(), tgt = new THREE.Vector3();

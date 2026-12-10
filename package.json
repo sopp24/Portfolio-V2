@@ -3,10 +3,11 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Adam Soppelsa — Projects Store: an immersive 3D record-store portfolio (static site, GitHub Pages).",
+  "description": "Adam Soppelsa \u2014 Projects Store: an immersive 3D record-store portfolio (static site, GitHub Pages).",
   "scripts": {
     "vendor": "node scripts/vendor.mjs",
     "bake:characters": "node scripts/characters/bake.mjs",
+    "bake:shop": "node scripts/blender/bake.mjs",
     "dev": "node scripts/serve.mjs",
     "check": "node scripts/check.mjs && node scripts/sync-static.mjs --check",
     "sync": "node scripts/sync-static.mjs",

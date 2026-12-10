@@ -16,6 +16,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
 
 import bpy  # noqa: E402
 import numpy as np  # noqa: E402
@@ -141,7 +142,7 @@ def make_textures():
     save("wood-n", S.resize(S.load_image(ph("wood_table_worn", "nor_gl")), 512), 90, low=False)
     wd = S.srgb_to_linear(S.load_image(ph("wood_table_001", "Diffuse")))
     g = S.luminance(wd)[..., None]
-    wd = (wd * .8 + g * .2) * np.array([.62, .5, .42])
+    wd = (wd * .8 + g * .2) * np.array([.8, .58, .42])
     save("wood-dark", S.linear_to_srgb(wd))
 
     # ---- leather sofa
@@ -404,10 +405,11 @@ def build_scene():
         zc = (bays[i] + bays[i + 1]) / 2
         for tx in tube_x:
             ln = CE["tubes"]["length"]
-            B.box("metal_white", (.075, .035, ln + .08), (tx, H - .0175, zc), faces=["ny", "px", "nx", "pz", "nz"])
-            E.cylinder("tube", .016, ln, (tx, H - .055, zc), rot=(math.pi / 2, 0, 0), segments=10, caps=False)
+            # bare batten: a slim white rail on the tiles, the tube on two clips below it (it lights the tiles around it too)
+            B.box("metal_white", (.045, .025, ln + .08), (tx, H - .0125, zc), faces=["ny", "px", "nx", "pz", "nz"])
+            E.cylinder("tube", .016, ln, (tx, H - .085, zc), rot=(math.pi / 2, 0, 0), segments=10, caps=False)
             for s in (-1, 1):
-                B.box("metal_white", (.03, .03, .02), (tx, H - .05, zc + s * (ln / 2 + .015)), faces=["ny", "px", "nx", "pz", "nz"])
+                B.box("metal_white", (.03, .07, .02), (tx, H - .06, zc + s * (ln / 2 + .015)), faces=["ny", "px", "nx", "pz", "nz"])
 
     # ------------------------------------------------------------------------- track rails and spots
     TR = L["TRACKS"]
@@ -484,7 +486,7 @@ def build_scene():
             B.box(STAND, (.022, ah, lz - .044), (xa + .011, yy_, cz), grain="z")
             B.box(STAND, (.022, ah, lz - .044), (xb - .011, yy_, cz), grain="z")
         B.box(WOOD, (lx - .03, .018, lz - .03), (cx, lower + .009, cz), grain="x" if along == "x" else "z", faces=["py", "pz", "nz", "px", "nx"])
-        B.box(STAND, (lx - .03, .018, lz - .03), (cx, top - .009, cz), grain="x" if along == "x" else "z", faces=["py", "ny"])
+        B.box(STAND, (lx - .03, .018, lz - .03), (cx, top - .009, cz), grain="x" if along == "x" else "z", faces=["py"])
 
     def storage_boxes(xa, xb, za, zb2, y, along="x", seed=1):
         r = np.random.default_rng(seed)
@@ -702,6 +704,7 @@ def build_scene():
         obj.select_set(True)
         bpy.ops.object.modifier_apply(modifier="bevel")
         obj.data.shade_smooth()
+        obj.data.attributes["lm_scale"].data.foreach_set("value", [1.0] * len(obj.data.polygons))   # one connected island per cushion
         obj.select_set(False)
     for k in (-1, 1):
         for kz in (-1, 1):
@@ -862,11 +865,6 @@ def join_lightmapped():
         o.select_set(True)
         groups.append((o, o.get("lm_group", "")))
     bpy.context.view_layer.objects.active = objs[0]
-    # remember each object's density group as a face attribute before joining
-    for o, g in groups:
-        attr = o.data.attributes.new("lm_scale", "FLOAT", "FACE")
-        k = .45 if g == "ceiling" else 1.0
-        attr.data.foreach_set("value", [k] * len(o.data.polygons))
     bpy.ops.object.join()
     obj = bpy.context.view_layer.objects.active
     obj.name = "shop_static"
@@ -891,7 +889,7 @@ def lightmap_uvs(obj):
     n = S.scale_uv_islands(obj, "LM", factors)
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.uv.select_all(action="SELECT")
-    bpy.ops.uv.pack_islands(rotate=True, rotate_method="AXIS_ALIGNED", scale=True, margin_method="FRACTION", margin=.0035, shape_method="AABB")
+    bpy.ops.uv.pack_islands(rotate=True, rotate_method="AXIS_ALIGNED", scale=True, margin_method="FRACTION", margin=.0022, shape_method="AABB")
     bpy.ops.object.mode_set(mode="OBJECT")
     me.uv_layers["UV0"].active_render = True
     log(f"lightmap UVs: {len(me.polygons)} faces, {n} low-density islands, {time.time() - t0:.1f}s")
@@ -994,7 +992,7 @@ def export(anchors, colliders, lm_scale, bake_info, tex_sizes):
         "lightmap": {"files": {"2048": "lightmap-2k.webp", "1024": "lightmap-1k.webp"}, "scale": round(lm_scale, 5), "encoding": "srgb",
                      "note": "texel = srgb(irradiance / scale); the runtime multiplies by scale (and pi: three.js divides indirect diffuse by pi)"},
         "materials": MATERIALS,
-        "textures": {"dir": "tex", "lowSuffix": "-512"},
+        "textures": {"dir": "tex", "lowSuffix": "-512", "low": sorted(f[:-8] for f in os.listdir(TEX) if f.endswith("-512.jpg"))},
         "anchors": {k: [round(float(x), 4) for x in v] for k, v in anchors.items()},
         "colliders": colliders,
         "bake": bake_info,

@@ -12,3 +12,5 @@ assets/characters/*-wip.*
 
 # Blender shop build: downloaded source textures and intermediate files (scripts/blender/README.md)
 scripts/blender/.cache/
+scripts/blender/__pycache__/
+scripts/blender/.venv/

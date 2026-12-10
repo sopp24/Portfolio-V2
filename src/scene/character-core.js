@@ -691,6 +691,17 @@ export function ginghamMaterial({ tier = "high", color = 0x5a7ee0 } = {}) {
   return patchCharacterMaterial(m, { detailScale: 120, detailBump: 0.5, detail: detailOf(tier), print: { scale: 40, color, amount: 0.62, pattern: "check" }, key: "gingham" });
 }
 
+// Short beard / stubble: matte, a soft sheen tinted by the hair colour (a black beard stays black, no grey veil), a fine fibre bump at close range.
+export function beardMaterial({ tier = "high" } = {}) {
+  const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.86, metalness: 0, sheen: 0.12, sheenColor: new THREE.Color(0x6a6c72), sheenRoughness: 0.7, specularIntensity: 0.25, name: "beard" });
+  return patchCharacterMaterial(m, { detailScale: 260, detailBump: 0.2, detail: detailOf(tier), env: { spec: 0.4 }, key: "beard" });
+}
+// Woven webbing (suspender straps, belts of cloth): matte, a fine weave bump at close range only (no crumpled fbm relief).
+export function webbingMaterial({ tier = "high" } = {}) {
+  const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.8, metalness: 0, sheen: 0.25, sheenColor: new THREE.Color(0xd0d0d0), sheenRoughness: 0.7, specularIntensity: 0.4, name: "webbing" });
+  return patchCharacterMaterial(m, { detail: detailOf(tier), detailBump: 0, twill: { scale: 60, bump: 0.12, tone: 0.5 }, env: { spec: 0.6 }, key: "webbing" });
+}
+
 // Every factory takes ({ tier, skinMatte }) and returns a fresh material (materials are never shared between parts).
 export const MATERIAL_FACTORY = {
   soft: (opts) => softClothMaterial({ tier: opts?.tier }),
@@ -700,6 +711,8 @@ export const MATERIAL_FACTORY = {
   wool: (opts) => woolMaterial({ tier: opts?.tier }),
   lining: (opts) => liningMaterial({ tier: opts?.tier }),
   gingham: (opts) => ginghamMaterial({ tier: opts?.tier }),
+  beard: (opts) => beardMaterial({ tier: opts?.tier }),
+  webbing: (opts) => webbingMaterial({ tier: opts?.tier }),
   denim: (opts) => denimMaterial({ tier: opts?.tier }),
   nylon: (opts) => nylonMaterial({ tier: opts?.tier }),
   metal: (opts) => metalMaterial({ tier: opts?.tier }),

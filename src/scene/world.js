@@ -13,7 +13,7 @@ import { buildRoom } from "./room.js";
 import { buildWallDisplays, buildCounter, buildShelving, buildWindowDisplay } from "./furniture.js";
 import { buildShopFit } from "./shopfit.js";
 import {
-  buildTurntable, buildCounterClutter, buildSpeakers, buildLuckyCat, buildDocuments, buildAppsRack, buildAboutCorner, buildListeningCorner, buildClutter
+  buildTurntable, buildCounterClutter, buildSpeakers, buildLuckyCat, buildDocuments, buildAppsRack, buildAboutCorner, buildListeningCorner, buildClutter, buildPlant
 } from "./props.js";
 import { buildShopkeeper, updateShopkeeper, buildCustomers, updateCustomers } from "./people.js";
 import { buildLighting, HAZE } from "./lighting.js";
@@ -21,6 +21,8 @@ import { buildDetails } from "./details.js";
 import { createPostFX } from "./postfx.js";
 import { createInteraction } from "./interaction.js";
 import { createFloorReflection } from "./reflection.js";
+import { loadBakedShop, captureShopProbe } from "./shop.js";
+import { addContactShadow } from "./kit.js";
 import { createLookControls } from "../controls/look.js";
 import { createWalkControls } from "../controls/walk.js";
 import { COUNTER } from "./layout.js";
@@ -81,7 +83,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
 
   const reducedMotion = prefersReducedMotion();
   let quality = tier || detectTier();
-  const steps = { done: 0, total: 26 };
+  const steps = { done: 0, total: 27 };
   const progress = (label) => { steps.done = Math.min(steps.total, steps.done + 1); onProgress(steps.done / steps.total, label); };
 
   // --------------------------------------------------------------------------------- renderer
@@ -126,7 +128,18 @@ export async function createWorld({ canvas, projects, categories, applications, 
 
   scene.environment = createEnvironment(renderer, { size: quality.envSize });
   materials.applyEnvironment?.(scene.environment); // glossy materials reflect the daylight stand-in a bit harder than matte ones
+  const dayEnvironment = scene.environment;
   progress("environment");
+
+  // The baked shop (assets/shop, built and light-baked in Blender: scripts/blender/README.md). It replaces the procedural room, shop fit and
+  // furniture (the builders below skip what it provides when ctx.baked is set); `?procedural=1` or a failed load keeps the procedural shop.
+  let baked = null;
+  if (!new URLSearchParams(location.search).has("procedural")) {
+    try { baked = await loadBakedShop(ctx); } catch (error) { console.warn("Baked shop unavailable: building the procedural shop.", error); }
+  }
+  ctx.baked = baked;
+  const anchorAt = (name, fallback) => baked?.anchor(name)?.toArray() || fallback;
+  progress("shop");
 
   // shared helper materials / batching
   const batcher = new StaticBatcher();
@@ -160,8 +173,8 @@ export async function createWorld({ canvas, projects, categories, applications, 
   progress("furniture");
   await nextFrame();
 
-  const turntable = buildTurntable(ctx, [2.78, 1.02 + .006, -3.64]);
-  buildTurntable(ctx, [3.33, 1.02 + .006, -3.5], { decorative: true, rotationY: -.12 });   // second deck (the owner's photos show several)
+  const turntable = buildTurntable(ctx, anchorAt("turntable", [2.78, 1.02 + .006, -3.64]));
+  buildTurntable(ctx, anchorAt("turntable-2", [3.33, 1.02 + .006, -3.5]), { decorative: true, rotationY: -.12 });   // second deck (the owner's photos show several)
   buildCounterClutter(ctx);
   buildSpeakers(ctx);
   const cat = buildLuckyCat(ctx);
@@ -171,6 +184,18 @@ export async function createWorld({ canvas, projects, categories, applications, 
   buildListeningCorner(ctx);
   buildClutter(ctx);
   buildDetails(ctx);
+  if (baked) {
+    // plants of the lounge and the back wall (procedural leaves, placed at the baked anchors), soft contact shadows under the cast
+    // (no shadow maps in the baked shop: the room's shadows are in the lightmap)
+    for (const name of ["plant-lounge", "plant-window"]) {
+      const a = baked.anchors.get(name);
+      if (a) buildPlant(ctx, a.position.x, 0, a.position.z, a.scale || 1.4, name === "plant-lounge" ? 2 : 5);
+    }
+    for (const name of ["customer-a", "customer-b", "shopkeeper"]) {
+      const p = baked.anchor(name);
+      if (p) addContactShadow(ctx, { x: p.x, z: p.z, width: .8, depth: .7, opacity: .42 });
+    }
+  }
   progress("props");
   await nextFrame();
 
@@ -186,6 +211,19 @@ export async function createWorld({ canvas, projects, categories, applications, 
 
   const lighting = buildLighting(ctx);
   progress("lighting");
+  // Baked shop: the image-based light of everything dynamic is the lit shop itself (one cube capture, lights and neon on), not the daylight
+  // stand-in; the street outside keeps the daylight one.
+  let shopProbe = null;
+  const PROBE_AT = baked?.anchor("probe") || new THREE.Vector3(ISLAND.cx, 1.3, .2);
+  if (baked) {
+    lighting.setShopLights(true, true); lighting.setNeon(true, true);
+    shopProbe = captureShopProbe(renderer, scene, PROBE_AT, { size: quality.envSize || 128, hide: [lighting.dust].filter(Boolean) });
+    if (shopProbe) {
+      scene.environment = shopProbe;
+      materials.applyEnvironment?.(shopProbe);
+      room.exterior?.traverse((o) => { if (o.material?.isMeshStandardMaterial) o.material.envMap = dayEnvironment; });
+    }
+  }
 
   const records = [...gondola.records, ...about.records];
   const apps = rack.cards;
@@ -196,7 +234,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // fixtures and sign wires hanging from it smeared into horizontal streaks) and the characters (3 skinned meshes re-drawn for a blur).
   const ceilingSheet = scene.children.find((o) => o.isMesh && o.material?.name === "ceilingSky");
   const characterRoots = [shopkeeper?.root, ...(Array.isArray(customers) ? customers.map((c) => c.char?.root || c.root) : [])].filter(Boolean);
-  const reflection = createFloorReflection({ renderer, scene, camera, material: materials.floor, hide: [room.floor, lighting.shafts, lighting.dust, ceilingSheet, ...characterRoots].filter(Boolean), scale: quality.reflScale ?? .5 });
+  const reflection = createFloorReflection({ renderer, scene, camera, material: baked?.materials.get("floor") || materials.floor, hide: [room.floor, baked?.floor, lighting.shafts, lighting.dust, ceilingSheet, ...characterRoots].filter(Boolean), scale: quality.reflScale ?? .5 });
   reflection.setEnabled(!!quality.reflections);
   // --------------------------------------------------------------------------------- post + controls + interaction
   let postfx = createPostFX({ renderer, scene, camera, quality, width: window.innerWidth, height: window.innerHeight, pixelRatio: ratio, aoHide: [lighting.shafts], reducedMotion });
@@ -438,8 +476,8 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // Room probe (tiers with quality.probe): ONE cube capture of the lit shop from the middle of the island, prefiltered like the daylight
   // environment (same size, so it shares its shader constants), then sampled by the floor along box-projected reflection rays.
   // About seven renders once, after arrival; nothing per frame.
-  let probeAt = Infinity, probeTexture = null;
-  const PROBE_POS = new THREE.Vector3(ISLAND.cx, 1.3, .2);
+  let probeAt = Infinity, probeTexture = shopProbe;   // (baked shop: the probe captured at load serves the floor too)
+  const PROBE_POS = PROBE_AT;
   function captureRoomProbe() {
     probeAt = Infinity;
     if (!quality.probe || quality.reflections) { reflection.setProbe(null); return; }
@@ -530,6 +568,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     updateCustomers(customers, dt, elapsed);
     // (no extra ramp in ?capture=1 frames, so a screenshot taken right after the open is never under-exposed, nor with reduced motion: inside() is already smooth)
     insideNow = captureMode || reducedMotion ? inside() : insideNow + (inside() - insideNow) * (1 - Math.exp(-6 * dt));
+    lighting.setInside?.(insideNow);   // baked shop: the sun lights the street, not the room (the lightmap has the daylight inside)
     postfx.setStrength({ exposure: EXPOSURE_OUT + (EXPOSURE_IN - EXPOSURE_OUT) * insideNow });
     if (state.elapsed >= probeAt) captureRoomProbe();
     reflection.update();
@@ -672,6 +711,11 @@ export async function createWorld({ canvas, projects, categories, applications, 
     setMusicPlaying(v) { state.musicPlaying = !!v; },
     getRecordCount: () => records.length,
     getProjectsInStore: () => gondola.records.map((r) => r.project.id),
+    // walking: 2D boxes { x0, z0, x1, z1 } in world metres (walls and furniture footprints) from the baked shop's colliders; null = use the
+    // floor plan (layout.js FOOTPRINTS). Anchors: where the dynamic objects stand (name -> Vector3), see docs/ARCHITECTURE.md.
+    getColliders: () => (baked ? baked.getColliders() : null),
+    getAnchor: (name) => baked?.anchor(name) || null,
+    isBaked: () => !!baked,
     stats() { return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ratio, tier: quality.id, shadowEvery: quality.shadowEvery, budget }; },
     resize: onResize,
     _debug: { scene, camera, renderer, look, walk, interaction, state, postfx: () => postfx, lighting, room, ctx, reflection },

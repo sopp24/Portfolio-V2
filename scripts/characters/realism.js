@@ -693,7 +693,7 @@ export function beardPart(head, def, q, HS, weights) {
     if (lips) { const dl = lips.d(x, y, z); m *= smoothstep(0.0008, 0.0035, dl); }
     if (y > MY && y < -0.03 && ax < 0.03) m *= 1 - 0.35 * smoothstep(0.016, 0.03, ax);
     // a little patchiness on the upper cheeks
-    m *= 1 - 0.45 * smoothstep(-0.075, -0.035, y) * smoothstep(0.03, 0.05, ax) * (0.6 + 0.4 * noise3(x * 300 + b.seed, y * 300, z * 300));
+    m *= 1 - 0.25 * smoothstep(-0.075, -0.035, y) * smoothstep(0.03, 0.05, ax);
     return clamp(m, 0, 1);
   };
   const T = (x, y, z, m) => {
@@ -720,7 +720,7 @@ export function beardPart(head, def, q, HS, weights) {
     const [lx, ly, lz] = local(p[0], p[1], p[2]);
     const m = mask(lx, ly, lz);
     const g = 0.85 + 0.3 * noise3(lx * 400, ly * 400 + 1.3, lz * 400);
-    return tintC(shade(skinC, 0.7), shade(b.color, g), smoothstep(0.02, 0.32, m) * 0.97);
+    return tintC(shade(skinC, 0.7), shade(b.color, 0.9 + 0.2 * (g - 0.85)), smoothstep(0.02, 0.22, m) * 0.98);
   };
   return {
     name: "beard", material: b.material || "skin", shape,

@@ -24,6 +24,20 @@ async function load(id, quality, { hero = false } = {}) {
   }
 }
 
+// Placement anchors, names "shopkeeper", "customer-a", "customer-b": the baked shop's anchors (ctx.baked.anchor(name), from
+// assets/shop/shop.json / shop.glb), else ctx.anchors[name] ([x, y, z]) or a scene object named "anchor:<name>"; otherwise the layout.js
+// positions are used. Returns a Vector3 or null.
+function anchorOf(ctx, name) {
+  const baked = ctx.baked?.anchor?.(name);
+  if (baked && baked.isVector3) return baked.clone();
+  const a = ctx.anchors?.[name];
+  if (Array.isArray(a) && a.length === 3 && a.every(Number.isFinite)) return new THREE.Vector3(a[0], a[1], a[2]);
+  if (a && a.isVector3) return a.clone();
+  const o = ctx.scene?.getObjectByName?.("anchor:" + name);
+  if (o) { o.updateWorldMatrix(true, false); return new THREE.Vector3().setFromMatrixPosition(o.matrixWorld); }
+  return null;
+}
+
 function addPickProxies(character, { headRadius = 0.17, headY = 0.1 } = {}) {
   const mat = new THREE.MeshBasicMaterial({ visible: false });
   const head = new THREE.Mesh(new THREE.SphereGeometry(headRadius, 12, 10), mat);
@@ -56,7 +70,8 @@ export async function buildShopkeeper(ctx) {
   if (!c) { const rig = legacy.buildShopkeeper(ctx); rig.legacy = true; return rig; }
   const anchor = new THREE.Group();
   anchor.name = "shopkeeper-anchor";
-  anchor.position.set(SHOPKEEPER_POS.x, SHOPKEEPER_POS.y + FOCUS_LIFT, SHOPKEEPER_POS.z);
+  const at = anchorOf(ctx, "shopkeeper") || SHOPKEEPER_POS;
+  anchor.position.set(at.x, at.y + FOCUS_LIFT, at.z);
   c.root.position.set(0, -FOCUS_LIFT, 0);
   c.root.rotation.y = -0.2;
   c.root.scale.setScalar(BOSS_SCALE);
@@ -71,14 +86,10 @@ export async function buildShopkeeper(ctx) {
   return { char: c, root: anchor, greeting: 0, talking: 0 };
 }
 
-export function updateShopkeeper(rig, dt, elapsed, opts) {
-  if (!rig) return;
-  if (rig.legacy) return legacy.updateShopkeeper(rig, dt, elapsed, opts);
-  const { cameraPosition, greeting = false, talking = false, beat = 0 } = opts;
-  const c = rig.char, b = c.bones;
-  rig.greeting += ((greeting ? 1 : 0) - rig.greeting) * (1 - Math.exp(-5 * dt));
-  rig.talking += ((talking ? 1 : 0) - rig.talking) * (1 - Math.exp(-6 * dt));
-  const g = ease(rig.greeting), t = rig.talking;
+// The shopkeeper's body pose (bones only; the face is animated by Character.animateFace): counter pose, breathing, greeting wave (greeting
+// 0..1, eased), gesturing while talking (talking 0..1), a little bounce to the music (beat 0..1). Exported for tests/visual/character.html.
+export function applyShopkeeperPose(c, elapsed, { greeting = 0, talking = 0, beat = 0 } = {}) {
+  const b = c.bones, g = greeting, t = talking;
   const breathe = Math.sin(elapsed * 1.5);
   b.hips.rotation.set(0, 0, Math.sin(elapsed * 0.35) * 0.015);
   b.spine.rotation.set(0.06 + breathe * 0.008, 0, 0);
@@ -91,7 +102,17 @@ export function updateShopkeeper(rig, dt, elapsed, opts) {
   b["upperArm.R"].rotation.set(-0.72 - Math.sin(elapsed * 3.1) * 0.06 * t, 0, 0.1);
   b["foreArm.R"].rotation.set(-0.62 - 0.18 * t * (0.5 + 0.5 * Math.sin(elapsed * 2.6)), 0, 0);
   b["hand.R"].rotation.set(0.15, 0, 0);
-  c.animateFace(dt, elapsed, { lookAt: cameraPosition, look: 0.5 + 0.45 * Math.max(t, g), talk: t, headYawLimit: 0.8 });
+}
+
+export function updateShopkeeper(rig, dt, elapsed, opts) {
+  if (!rig) return;
+  if (rig.legacy) return legacy.updateShopkeeper(rig, dt, elapsed, opts);
+  const { cameraPosition, greeting = false, talking = false, beat = 0 } = opts;
+  const c = rig.char, b = c.bones;
+  rig.greeting += ((greeting ? 1 : 0) - rig.greeting) * (1 - Math.exp(-5 * dt));
+  rig.talking += ((talking ? 1 : 0) - rig.talking) * (1 - Math.exp(-6 * dt));
+  applyShopkeeperPose(c, elapsed, { greeting: ease(rig.greeting), talking: rig.talking, beat });
+  c.animateFace(dt, elapsed, { lookAt: cameraPosition, look: 0.5 + 0.45 * Math.max(rig.talking, ease(rig.greeting)), talk: rig.talking, headYawLimit: 0.8 });
   b.head.rotation.x += Math.sin(elapsed * 4.2) * 0.02 * beat; // nodding to the music
 }
 
@@ -104,10 +125,11 @@ export async function buildCustomers(ctx) {
   // A browses the left wall run (crates at hip height, like the v2 floor bins his pose was made for), side-on to the visitor;
   // B reaches up to the CD rack on the right wall, in front of the counter but clear of the line from the visitor to the boss.
   const leftFace = ROOM.x0 + WALL_UNIT.depth + .012;
-  a.root.position.set(leftFace + .33, 0, Math.min(WALL_RUNS.left.z1 - .5, -1.25));
+  const atA = anchorOf(ctx, "customer-a"), atB = anchorOf(ctx, "customer-b");
+  if (atA) a.root.position.copy(atA); else a.root.position.set(leftFace + .33, 0, Math.min(WALL_RUNS.left.z1 - .5, -1.25));
   a.root.rotation.y = -Math.PI / 2 + 0.1;
   a.root.scale.setScalar(0.99);
-  b.root.position.set(ROOM.x1 - CD_RACK.depth - .4, 0, (CD_RACK.z0 + CD_RACK.z1) / 2 + .02);
+  if (atB) b.root.position.copy(atB); else b.root.position.set(ROOM.x1 - CD_RACK.depth - .4, 0, (CD_RACK.z0 + CD_RACK.z1) / 2 + .02);
   b.root.rotation.y = Math.PI / 2 - 0.1;
   b.root.scale.setScalar(0.95);
   // the record the first customer is flipping through
@@ -129,8 +151,15 @@ export function updateCustomers(customers, dt, elapsed) {
   if (!customers) return;
   if (customers.legacy) return legacy.updateCustomers(customers, dt, elapsed);
   const [A, B] = customers;
-  if (A) {
-    const c = A.char, b = c.bones;
+  if (A) applyCustomerPose(A.char, "browser", dt, elapsed);
+  if (B) applyCustomerPose(B.char, "cd", dt, elapsed);
+}
+
+// The customers' poses (bones + face): "browser" = customer A flipping through a crate, "cd" = customer B reaching to the CD shelf.
+// Exported for tests/visual/character.html.
+export function applyCustomerPose(c, kind, dt, elapsed) {
+  const b = c.bones;
+  if (kind === "browser") {
     const flip = Math.sin(elapsed * 1.1);
     b.hips.rotation.set(0, 0, Math.sin(elapsed * 0.4) * 0.01);
     // Looking down into the bin: most of the bend is in the back. A strong head-bone pitch would part the lips (the jaw follows the head
@@ -143,17 +172,15 @@ export function updateCustomers(customers, dt, elapsed) {
     b["upperArm.L"].rotation.set(-0.58 + flip * 0.08, 0, -0.1);
     b["foreArm.L"].rotation.set(-0.75, 0, 0);
     c.animateFace(dt, elapsed, { lookAt: null, look: 0, restPitch: 0.2 + Math.sin(elapsed * 0.7) * 0.04, restYaw: Math.sin(elapsed * 0.3) * 0.22 });
+    return;
   }
-  if (B) {
-    const c = B.char, b = c.bones;
-    b.hips.rotation.set(0, 0, Math.sin(elapsed * 0.35) * 0.012);
-    b.spine.rotation.set(0.04, 0, 0);
-    b.chest.rotation.set(0.02 + Math.sin(elapsed * 1.4 + 1) * 0.008, 0, 0);
-    b["upperArm.R"].rotation.set(-1.25 + Math.sin(elapsed * 0.5) * 0.05, 0, 0.12);
-    b["foreArm.R"].rotation.set(-0.55, 0, 0);
-    b["hand.R"].rotation.set(0.2, 0, 0);
-    b["upperArm.L"].rotation.set(-0.08, 0, -0.12);
-    b["foreArm.L"].rotation.set(-0.35, 0, 0);
-    c.animateFace(dt, elapsed, { lookAt: null, look: 0, restPitch: -0.03 + Math.sin(elapsed * 0.4) * 0.03, restYaw: 0.1 + Math.sin(elapsed * 0.25) * 0.12 });
-  }
+  b.hips.rotation.set(0, 0, Math.sin(elapsed * 0.35) * 0.012);
+  b.spine.rotation.set(0.04, 0, 0);
+  b.chest.rotation.set(0.02 + Math.sin(elapsed * 1.4 + 1) * 0.008, 0, 0);
+  b["upperArm.R"].rotation.set(-1.25 + Math.sin(elapsed * 0.5) * 0.05, 0, 0.12);
+  b["foreArm.R"].rotation.set(-0.55, 0, 0);
+  b["hand.R"].rotation.set(0.2, 0, 0);
+  b["upperArm.L"].rotation.set(-0.08, 0, -0.12);
+  b["foreArm.L"].rotation.set(-0.35, 0, 0);
+  c.animateFace(dt, elapsed, { lookAt: null, look: 0, restPitch: -0.03 + Math.sin(elapsed * 0.4) * 0.03, restYaw: 0.1 + Math.sin(elapsed * 0.25) * 0.12 });
 }

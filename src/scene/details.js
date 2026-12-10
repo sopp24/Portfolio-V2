@@ -21,6 +21,7 @@ function neonLight(ctx, color, intensity, distance, position) {
 }
 
 export function buildDetails(ctx) {
+  if (ctx.baked) return;   // game-hub accents of the procedural shop (toe-kick neon, neon vinyl, belt runner...): the baked shop has its own set
   const { scene, batcher: B, materials: m } = ctx;
   ctx.neonLights = ctx.neonLights || [];
   const H = ROOM.height;
