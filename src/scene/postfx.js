@@ -138,6 +138,69 @@ const GradeShader = {
     }`
 };
 
+// ---------------------------------------------------------------------------------------------
+// Temporal anti-aliasing AT REST ("lisse"): the camera of this shop stands still most of the time (it only turns and zooms). While it is
+// still (less than ~1/12 px of image motion per frame, so the idle breathing sway keeps it on), every frame is rendered with a sub-pixel
+// jitter (Halton 2,3) and blended into a history buffer: static edges, thin rack beams, sleeve rows and text converge to a supersampled
+// image. Moving things (characters breathing, VU meters, neon flicker) cannot ghost: the history is clamped to the current 3x3
+// neighbourhood before blending. When the camera moves, the pass is skipped (zero cost) and the grade's FXAA-lite takes over.
+// Cost while active: one 9-tap resolve + one copy at full resolution (no extra scene pass).
+const TAA_SHADER = {
+  uniforms: { tCurrent: { value: null }, tHistory: { value: null }, uTexel: { value: new THREE.Vector2() }, uWeight: { value: 1 } },
+  vertexShader: /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tCurrent, tHistory; uniform vec2 uTexel; uniform float uWeight; varying vec2 vUv;
+    vec3 comp(vec3 c) { return c / (1. + max(c.r, max(c.g, c.b))); }
+    vec3 uncomp(vec3 c) { return c / (1. - min(max(c.r, max(c.g, c.b)), .995)); }
+    void main() {
+      vec3 cur = comp(texture2D(tCurrent, vUv).rgb);
+      if (uWeight > .999) { gl_FragColor = vec4(uncomp(cur), 1.); return; }
+      vec3 mn = cur, mx = cur;
+      for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        if (x == 0 && y == 0) continue;
+        vec3 s = comp(texture2D(tCurrent, vUv + vec2(float(x), float(y)) * uTexel).rgb);
+        mn = min(mn, s); mx = max(mx, s);
+      }
+      vec3 hist = clamp(comp(texture2D(tHistory, vUv).rgb), mn, mx);
+      gl_FragColor = vec4(uncomp(mix(hist, cur, uWeight)), 1.);
+    }`
+};
+const HALTON = Array.from({ length: 8 }, (_, i) => {
+  const h = (n, b) => { let f = 1, r = 0; for (n += 1; n > 0; n = Math.floor(n / b)) { f /= b; r += f * (n % b); } return r; };
+  return [h(i, 2) - .5, h(i, 3) - .5];
+});
+
+function createTAAPass() {
+  const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const geo = new THREE.PlaneGeometry(2, 2);
+  const resolve = new THREE.ShaderMaterial({ ...TAA_SHADER, uniforms: THREE.UniformsUtils.clone(TAA_SHADER.uniforms), depthTest: false, depthWrite: false });
+  const copy = new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false, toneMapped: false });
+  const quad = new THREE.Mesh(geo, resolve);
+  const opts = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+  let a = new THREE.WebGLRenderTarget(2, 2, opts), b = new THREE.WebGLRenderTarget(2, 2, opts);
+  const pass = {
+    enabled: true, needsSwap: true, clear: false, renderToScreen: false,
+    active: false, weight: 1,
+    setSize(w, h) { a.setSize(w, h); b.setSize(w, h); resolve.uniforms.uTexel.value.set(1 / w, 1 / h); pass.reset(); },
+    reset() { pass.valid = false; },
+    valid: false,
+    render(renderer, writeBuffer, readBuffer) {
+      if (!pass.active) { pass.needsSwap = false; pass.valid = false; return; }
+      pass.needsSwap = true;
+      const u = resolve.uniforms;
+      u.tCurrent.value = readBuffer.texture; u.tHistory.value = a.texture; u.uWeight.value = pass.valid ? pass.weight : 1;
+      quad.material = resolve;
+      renderer.setRenderTarget(b); renderer.render(quad, quadCam);
+      copy.map = b.texture; quad.material = copy;
+      renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); renderer.render(quad, quadCam);
+      [a, b] = [b, a];
+      pass.valid = true;
+    },
+    dispose() { a.dispose(); b.dispose(); geo.dispose(); resolve.dispose(); copy.dispose(); }
+  };
+  return pass;
+}
+
 export function createPostFX({ renderer, scene, camera, quality, width, height, pixelRatio, aoHide = [], reducedMotion = false }) {
   const target = new THREE.WebGLRenderTarget(width * pixelRatio, height * pixelRatio, {
     type: THREE.HalfFloatType, samples: quality.msaa || 0
@@ -148,6 +211,8 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
   const state = { ao: null, bloom: null, bokeh: null, smaa: null, dof: 0 };
 
   composer.addPass(new RenderPass(scene, camera));
+  let taa = null;
+  if (quality.taa) { taa = createTAAPass(); composer.addPass(taa); state.taa = taa; }
 
   if (quality.ao) {
     try {
@@ -212,6 +277,10 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
     } catch (error) { console.warn("SMAA unavailable.", error); }
   }
 
+  const taaQ = new THREE.Quaternion(), taaPrevQ = new THREE.Quaternion(), taaSize = new THREE.Vector2();
+  const taaP = new THREE.Vector3(), taaPrevP = new THREE.Vector3();
+  let taaPrevFov = camera.fov, taaStill = 0, taaFrames = 0;
+
   return {
     composer, grade, state,
     render(dt, elapsed) {
@@ -221,7 +290,28 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
         state.bokeh.enabled = amount > .02;
         state.bokeh.uniforms.aperture.value = .0017 * amount;
       }
-      composer.render(dt);
+      if (!taa) { composer.render(dt); return; }
+      // image motion since the last frame, in pixels: rotation, zoom and (walking mode) travel, as the parallax of a surface ~1.5 m away
+      camera.updateMatrixWorld();
+      camera.getWorldQuaternion(taaQ);
+      camera.getWorldPosition(taaP);
+      const size = renderer.getDrawingBufferSize(taaSize);
+      const angle = 2 * Math.acos(Math.min(1, Math.abs(taaQ.dot(taaPrevQ))));
+      const pxPerRad = size.y / THREE.MathUtils.degToRad(camera.fov);
+      const motion = angle * pxPerRad + Math.abs(camera.fov - taaPrevFov) * 40 + (taaP.distanceTo(taaPrevP) / 1.5) * pxPerRad;
+      taaPrevQ.copy(taaQ); taaPrevFov = camera.fov; taaPrevP.copy(taaP);
+      taaStill = motion < .08 ? taaStill + 1 : 0;
+      taa.active = taaStill >= 2;
+      if (taa.active) {
+        taaFrames = taa.valid ? taaFrames + 1 : 0;
+        taa.weight = Math.max(1 / (taaFrames + 1), .1);
+        const [jx, jy] = HALTON[taaFrames % HALTON.length];
+        camera.setViewOffset(size.x, size.y, jx, jy, size.x, size.y);
+      } else taaFrames = 0;
+      // FXAA only while moving (the converged history is already anti-aliased); a touch of sharpening offsets the supersampling softness
+      grade.uniforms.uFxaa.value = quality.fxaa && !(taa.active && taa.valid) ? 1 : 0;
+      grade.uniforms.uSharpen.value = (quality.sharpen || 0) + (taa.active && taa.valid ? .07 : 0);
+      try { composer.render(dt); } finally { if (taa.active) camera.clearViewOffset(); }
     },
     setFocus(distance) { if (state.bokeh) state.bokeh.uniforms.focus.value = distance; },
     setDof(amount) { state.dof = amount; },

@@ -1,5 +1,5 @@
 // Picking + physical handling of records and application cases.
-//  - pointer ray picking (mouse hover / tap) against registered pick roots
+//  - pointer ray picking (mouse hover / tap) against registered pick roots, or a centre ray (the walking crosshair, `setAim("center")`)
 //  - subtle hover reaction (records lift, cases slide out) — no outlines, no icons
 //  - "present": a record is slid out of its bin, arcs to the camera, can be dragged (springs to a face),
 //    flipped to Side B, opened (gatefold flap swings, disc slides out) and returned to its slot.
@@ -17,7 +17,7 @@ function findPick(object) {
   return null;
 }
 
-export function createInteraction({ scene, camera, canvas, pickRoots, records, apps, quality, getLanguage, postfx: postfxArg, getPostfx, look, onHover, onSelect, onHeldChange, onSound, onHold, reducedMotion }) {
+export function createInteraction({ scene, camera, canvas, pickRoots, records, apps, quality, getLanguage, postfx: postfxArg, getPostfx, look, onHover, onSelect, onHeldChange, onSound, onHold, onEmptyClick, reducedMotion }) {
   // the post-processing chain is rebuilt on every quality-tier change: always go through the getter, never keep a stale reference
   const fx = () => (getPostfx ? getPostfx() : postfxArg);
   const raycaster = new THREE.Raycaster();
@@ -33,6 +33,10 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
   const markers = new Map();
   const pulses = [];
   let pickTimer = 0;
+  // "pointer": the mouse / finger position picks (fixed view, free cursor). "center": the screen centre picks (walking crosshair), within
+  // arm's-and-a-few-steps reach so sweeping the view across the shop does not light up (and chirp) everything in sight.
+  let aim = "pointer";
+  const CENTER_REACH = 4.5;
 
   // capture rest transforms of non-record pick roots for hover animation
   for (const root of pickRoots) {
@@ -76,8 +80,9 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
   // picking
   // ------------------------------------------------------------------------------------------
   function pick() {
-    if (!active || held || !pointer.active) return null;
-    ndc.set(pointer.nx, pointer.ny);
+    if (!active || held) return null;
+    if (aim === "center") { ndc.set(0, 0); raycaster.far = CENTER_REACH; }
+    else { if (!pointer.active) return null; ndc.set(pointer.nx, pointer.ny); raycaster.far = 40; }
     raycaster.setFromCamera(ndc, camera);
     const hits = raycaster.intersectObjects(pickRoots, true);
     for (const hit of hits) {
@@ -100,8 +105,10 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
   function setHovered(root) {
     if (hovered === root) return;
     hovered = root;
-    canvas.style.cursor = root ? "pointer" : "";
-    onHover(root ? { ...root.userData.pick, x: pointer.x, y: pointer.y } : null);
+    canvas.style.cursor = root && aim === "pointer" ? "pointer" : "";
+    let x = pointer.x, y = pointer.y;
+    if (aim === "center") { const rect = canvas.getBoundingClientRect(); x = rect.left + rect.width / 2; y = rect.top + rect.height / 2; }
+    onHover(root ? { ...root.userData.pick, x, y, aim } : null);
     if (root && (root.userData.pick.kind === "project" || root.userData.pick.kind === "music" || root.userData.pick.kind === "app")) onSound("hover");
   }
 
@@ -117,9 +124,27 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
   function handleClick(event) {
     if (event.button !== 0 || !active || held) return;
     if (performance.now() - lastTap < 600) return; // the click synthesized after a touch tap: already handled
+    // pointer locked (walking): the crosshair is the pointer
+    if (document.pointerLockElement === canvas) { const root = hovered || pick(); if (root) activate(root); return; }
+    setAim("pointer");
     setPointer({ x: event.clientX, y: event.clientY, type: "mouse" });
     const root = pick();
     if (root) activate(root);
+    else onEmptyClick?.(event);   // walking: a click on empty canvas engages mouse look
+  }
+  // E / Enter while walking: exactly what a click does on the aimed object. Returns whether something was activated.
+  function activateAimed() {
+    if (!active || held) return false;
+    const root = hovered || pick();
+    if (root) { activate(root); return true; }
+    return false;
+  }
+  function setAim(mode) {
+    const next = mode === "center" ? "center" : "pointer";
+    if (next === aim) return;
+    aim = next;
+    pointer.dirty = true; pickTimer = 1;
+    setHovered(null);
   }
 
   function activate(root) {
@@ -323,7 +348,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
   function update(dt, elapsed) {
     if (destroyed) return;
     pickTimer += dt;
-    if (active && !held && pointer.active && (pointer.dirty || pickTimer > .12)) {
+    if (active && !held && (pointer.active || aim === "center") && (pointer.dirty || pickTimer > (aim === "center" ? .08 : .12))) {
       pickTimer = 0; pointer.dirty = false;
       setHovered(pick());
     }
@@ -367,6 +392,8 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     setPointer,
     handleTap,
     setActive(v) { active = !!v; if (!active) { setHovered(null); } },
+    setAim, getAim: () => aim, activateAimed,
+    getHovered: () => (hovered ? { ...hovered.userData.pick } : null),
     present: (id) => { const root = pickRoots.find((r) => r.userData.pick && r.userData.pick.id === id && (r.userData.pick.kind === "project" || r.userData.pick.kind === "music" || r.userData.pick.kind === "app")); if (root && !held) activate(root); return !!root; },
     flip, toggleOpen, release, refreshLanguage,
     isHeld: () => !!held,

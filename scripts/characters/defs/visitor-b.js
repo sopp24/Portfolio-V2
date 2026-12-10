@@ -1,33 +1,34 @@
-// Customer B (decor) — art direction v2, revised cast: a woman in 1980s clothes (docs/ART_DIRECTION.md section 6.3).
-// Outfit from the owner's reference sheet: big voluminous golden-blond feathered hair, black leather biker jacket (wide notched lapels,
-// diagonal zip, epaulettes, studs) over a black scoop top, wide black belt with a silver buckle, high-waisted tapered leopard-print trousers,
-// black pointed ankle boots, gold hoop earrings, a small red ribbon pin on the lapel. The photograph is used ONLY for the clothes, materials,
-// colours, silhouette and pose: the face is an original design (head-visitor-b.js), no real person is depicted or meant to be recognisable.
-import { buildHeadVisitorB } from "../head-visitor-b.js";
-import { bigHair, garments } from "../parts-visitor-b.js";
+// Customer B (decor, browsing the wall shelves / CD cubes) — phase-5 cast, realistic style (docs/ART_DIRECTION.md section 6.3): a woman.
+// Outfit from the owner's reference renders: a mustard-yellow cropped blazer (sleeves pushed up) over a white tank, light-blue high-waisted jeans,
+// brown boots, big voluminous curly light-brown / honey hair. The references are used ONLY for the clothes, colours, silhouette, the generic hair
+// type and the skin finish: the face is an original design (head-visitor-b.js), no real person is depicted or meant to be recognisable.
+import { buildHeadVisitorB, VB_LIDS, VB_SKIN } from "../head-visitor-b.js";
+import { curlyVolumeHair, garments } from "../parts-visitor-b.js";
 
-const SKIN = [0.82, 0.64, 0.54];
-// golden blond: a warm honey base, pale champagne highlight streaks, a few deeper honey lowlights, slightly darker roots
-const HAIR = { base: [0.85, 0.69, 0.43], light: [1.0, 0.93, 0.75], dark: [0.6, 0.44, 0.24], root: [0.58, 0.43, 0.24] };
-function hair(ctx) { return bigHair(ctx, HAIR); }
+const SKIN = VB_SKIN;
+// brows: hair-like strands (realism kit), her own shape: groomed, a soft arch at two thirds, a tapered tail; dark brown
+const BROWS = { strands: true, color: [0.12, 0.075, 0.05], x0: 0.0122, x1: 0.0562, y: 0.0276, arch: 0.0055, tail: 0.0024, peak: 0.64, h: 0.0038, density: 1.0, len: 0.85, lift: 0.0002, seed: 21 };
+// honey-brown curls: a warm light-brown base, honey highlights, darker roots and crevices
+const HAIR = { base: [0.5, 0.32, 0.16], light: [0.76, 0.54, 0.3], dark: [0.26, 0.15, 0.07], root: [0.2, 0.12, 0.06] };
+function hair(ctx) { return curlyVolumeHair(ctx, HAIR); }
 
 export default {
   id: "visitor-b",
   skin: SKIN,
-  headScale: 1.1,
+  headScale: 1.0, // real proportions: about 22 cm chin to crown
   headBuilder: buildHeadVisitorB,
   headAO: 0.3,
-  handSize: 0.93,
-  handCurl: 0.7,
-  // budgets: hi <= about 1.7 MB / 110k tris (high tier only), lo <= about 650 KB / 35k tris (medium and low tiers)
+  hands: { real: true, size: 0.9, width: 0.9, curl: 0.7, spread: 0.9, thumbOut: 0.2, palm: [0.78, 0.6, 0.5], nail: [0.72, 0.5, 0.45] },
+  // budgets: lo <= 650 KB / ~35k tris (the shop always loads lo for the customers); hi is kept for the harness
   lods: {
-    hi: { head: { h: 0.0015, tris: 19000 }, brow: { h: 0.0011, tris: 700 }, hair: { h: 0.0021, tris: 24000 }, hand: { h: 0.0026, tris: 2800 } },
-    lo: { head: { h: 0.0021, tris: 6700 }, brow: { h: 0.0014, tris: 300 }, hair: { h: 0.0034, tris: 7400 }, hand: { h: 0.004, tris: 800 } }
+    hi: { head: { h: 0.0013, tris: 17000 }, brow: { h: 0.0011, tris: 1200 }, hair: { h: 0.0022, tris: 26000 }, hand: { h: 0.0021, tris: 3000 } },
+    lo: { head: { h: 0.002, tris: 6200 }, brow: { h: 0.0014, tris: 380 }, hair: { h: 0.0032, tris: 10000 }, hand: { h: 0.0032, tris: 900 } }
   },
-  head: { skin: SKIN, faceW: 1.0, jaw: 1.0, chin: 1.0, cheek: 1.0, nose: 0.92, noseTip: 0.95, lip: 1.0, lipFull: 1.0, mouthW: 1.0, neck: 1.0, browRidge: 0.8, eyeR: 0.0139, blush: 0.5 },
-  brows: { slab: true, color: [0.42, 0.3, 0.17], thick: 0.6, arch: 0.75, tilt: -0.15, length: 0.96, inner: 0.66, y: -0.0032 },
-  eyes: { iris: [0.34, 0.44, 0.5], size: 1.03, lid: 0.42, lowerLid: 0.0, irisR: 44, pupil: 0.42, lidScale: 1.1, catch: 0.12 },
-  style: { skin: SKIN, skinMatte: 0.5, lidRim: [0.07, 0.045, 0.04] },
+  head: { skin: SKIN, lids: VB_LIDS, brows: BROWS },
+  brows: BROWS,
+  // real eyes (realism kit): a 23.6 mm globe (head P.eyeR), irisR 29.5 deg = an ~11.6 mm iris, dark brown, mascara'd lashes
+  eyes: { real: true, iris: [0.24, 0.14, 0.08], irisR: 29.5, pupil: 0.38, lashes: { upper: 30, lower: 12, length: 0.0068, color: [0.035, 0.03, 0.028] }, seed: 17 },
+  style: { skin: SKIN, skinMatte: 0.65, lidRim: [0.16, 0.1, 0.08], lipGloss: 0.5, hairGloss: 0.45 },
   hair,
   garments
 };

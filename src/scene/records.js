@@ -211,7 +211,8 @@ export function createFillerSystem({ decorAtlas, quality, edgeMaterial, capacity
       .replace("#include <uv_vertex>", "#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = instanceUV.xy + vMapUv * instanceUV.zw;\n#endif");
   };
   faceMat.customProgramCacheKey = () => "fillerFace";
-  const back = new THREE.MeshStandardMaterial({ color: 0xe6dcc6, roughness: .9, name: "fillerBack" });
+  // plain back paper: a warm mid grey (a light cream read as glowing blocks in the baked shop, seen from behind the crates)
+  const back = new THREE.MeshStandardMaterial({ color: 0xb3a892, roughness: .9, name: "fillerBack" });
   const mesh = new THREE.InstancedMesh(geometry, [edgeMaterial, edgeMaterial, edgeMaterial, edgeMaterial, faceMat, back], capacity);
   mesh.geometry.setAttribute("instanceUV", uvAttr);
   mesh.castShadow = true; mesh.receiveShadow = true;
@@ -226,7 +227,9 @@ export function createFillerSystem({ decorAtlas, quality, edgeMaterial, capacity
   // and lean backwards by `lean` radians.
   const rotation = new THREE.Quaternion();
   const local = new THREE.Vector3();
-  function addRow(parent, { origin, rotY = 0, width = S, count, lean = .16, pitch = .0105, skip = 0, jitter = .004 }) {
+  // backFirst: the first N sleeves stand back to front (plain back paper toward the visitor), e.g. the front of a crate column that holds
+  // no project, so it never passes for a clickable project record
+  function addRow(parent, { origin, rotY = 0, width = S, count, lean = .16, pitch = .0105, skip = 0, jitter = .004, backFirst = 0 }) {
     rotation.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
     for (let i = 0; i < count; i++) {
       if (n >= capacity) { console.warn("Filler sleeves: capacity reached, some records are not drawn."); break; }
@@ -238,7 +241,7 @@ export function createFillerSystem({ decorAtlas, quality, edgeMaterial, capacity
       dummy.position.set(origin[0] + local.x, origin[1] + local.y, origin[2] + local.z);
       dummy.quaternion.copy(rotation);
       dummy.rotateX(-l);
-      dummy.rotateY((rand() - .5) * .03);
+      dummy.rotateY((rand() - .5) * .03 + (i < backFirst ? Math.PI : 0));
       dummy.scale.set(width / S, 1, 1);
       dummy.updateMatrix();
       mesh.setMatrixAt(n, dummy.matrix);

@@ -9,7 +9,7 @@
 // ctx.filler, and every tab, card, gold record, clock and stored-record strip a cell of ONE localized atlas: one material, one draw.
 // Nothing here copies the photos' artwork: every label, plaque and record face is original (fictional or SIDE A branding).
 import * as THREE from "three";
-import { ROOM, CRATE, ISLAND, WALL_UNIT, WALL_RUNS, LEDGE } from "./layout.js";
+import { ROOM, CRATE, ISLAND, WALL_UNIT, WALL_RUNS, LEDGE, labelOf, planIsland as planIslandGeometry } from "./layout.js";
 import { rng, createCanvas, roundRectPath, mixHex } from "./util.js";
 import { SLEEVE, createRecord } from "./records.js";
 import { atlasPlane } from "./assets.js";
@@ -22,16 +22,6 @@ const ZERO = [0, 0, 0];
 const LEAN = .15;
 const INK = "#15183a", MARKER_BLUE = "#1f3fae", MARKER_RED = "#c8312b";
 
-// Short category names for the divider cards (keyed by the data's category ids; any other category falls back to its data label).
-const TAB_LABELS = {
-  communication: { fr: "COMMUNICATION", en: "COMMUNICATION" },
-  "graphic-design": { fr: "DESIGN & DA", en: "DESIGN & ART DIR." },
-  "audiovisual-music": { fr: "AUDIOVISUEL", en: "AUDIOVISUAL" },
-  "web-development": { fr: "WEB & APPS", en: "WEB & APPS" },
-  data: { fr: "DATA", en: "DATA" },
-  "project-management": { fr: "PROJETS & ÉVÉNEMENTS", en: "PROJECTS & EVENTS" }
-};
-const labelOf = (cat, lang) => TAB_LABELS[cat.id]?.[lang] || String(cat[lang] || cat.fr || cat.id).toUpperCase();
 // one game-hub accent per category: tints the index card and the strip of tape on the crate
 const ACCENTS = [PAL.coral, PAL.violet, PAL.cyan, PAL.mint, PAL.sun, PAL.sky];
 
@@ -197,6 +187,7 @@ function sideGeometry(frontRatio) {
 
 // An open crate (floor, low front, sloped sides, back). Origin = bottom centre; the opening faces +z (the entrance).
 function crate(ctx, { x, y, z, width, depth, front = CRATE.front, side = CRATE.side, back = CRATE.back }) {
+  if (ctx.baked) return;           // the baked shop (shop.js) has the crates, stands, storage boxes and ledges
   const B = ctx.batcher, m = ctx.materials.crateWhite, t = CRATE.wall;
   const flat = { bevel: 0, tile: .7 };
   B.box(width, CRATE.floor, depth, m, [x, y + CRATE.floor / 2, z], ZERO, flat);
@@ -208,6 +199,7 @@ function crate(ctx, { x, y, z, width, depth, front = CRATE.front, side = CRATE.s
 
 // Blue steel rack under a run of crates: slotted uprights, top beams all round at `top`, a lower shelf deck at `lower`.
 function rack(ctx, { x0, x1, z0, z1, top, lower = .12, every = 1.25 }) {
+  if (ctx.baked) return;
   const B = ctx.batcher, m = ctx.materials.rackBlue;
   const lx = x1 - x0, lz = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   const alongX = lx >= lz, len = alongX ? lx : lz;
@@ -234,6 +226,7 @@ function rack(ctx, { x0, x1, z0, z1, top, lower = .12, every = 1.25 }) {
 
 // Lower-shelf storage: low crates of stored records (a strip of sleeve edges seen from above)
 function lowerCrates(ctx, atlas, { x0, x1, z0, z1, y, alongX = true, seed = 1 }) {
+  if (ctx.baked) return;
   const rand = rng(seed);
   const len = alongX ? x1 - x0 : z1 - z0, across = alongX ? z1 - z0 : x1 - x0;
   const n = Math.max(1, Math.round(len / .56));
@@ -251,8 +244,8 @@ function lowerCrates(ctx, atlas, { x0, x1, z0, z1, y, alongX = true, seed = 1 })
 }
 
 // one record column: filler sleeves behind an optional project record, packed toward the back (records face +z)
-function fillColumn(ctx, { x, floorY, frontZ, count, skip = 0, jitter = .005 }) {
-  ctx.filler.addRow(ctx.scene, { origin: [x, floorY, frontZ], width: SLEEVE.size, count, lean: LEAN, skip, pitch: CRATE.pitch, jitter });
+function fillColumn(ctx, { x, floorY, frontZ, count, skip = 0, jitter = .005, backFirst = 0 }) {
+  ctx.filler.addRow(ctx.scene, { origin: [x, floorY, frontZ], width: SLEEVE.size, count, lean: LEAN, skip, pitch: CRATE.pitch, jitter, backFirst });
 }
 
 // a divider card standing in a stack at `slot` (records lean back by LEAN): its top shows `above` metres over the sleeves' top edge
@@ -266,27 +259,10 @@ function placeTab(ctx, atlas, key, { x, floorY, frontZ, slot, w, h, above, tilt 
 // The island plan: two rows of category crates sharing one column pattern (so the crates line up down the island), filler tail behind
 // ---------------------------------------------------------------------------------------------
 function planIsland(projects, categories) {
-  const byCat = new Map(categories.map((c) => [c.id, projects.filter((p) => p.categories[0] === c.id)]));
-  // Row 1's cards may hang lower than row 2's (only the frame's bottom edge limits them), so they are taller and can take two lines: the
-  // categories with the longest labels go to row 1. Each row keeps the data's order from left to right.
-  const len = (cat) => Math.max(labelOf(cat, "fr").length, labelOf(cat, "en").length);
-  const half = Math.ceil(categories.length / 2);
-  const longest = new Set(categories.slice().sort((a, b) => len(b) - len(a) || categories.indexOf(a) - categories.indexOf(b)).slice(0, half));
-  const rows = [categories.filter((c) => longest.has(c)), categories.filter((c) => !longest.has(c))].map((cats) => cats.map((cat) => {
-    const items = byCat.get(cat.id) || [];
-    if (items.length > 6) console.warn(`Category "${cat.id}" has ${items.length} projects; only 6 fit one crate.`);
-    return { cat, items: items.slice(0, 6), cols: Math.max(2, Math.min(6, items.length)), accent: ACCENTS[categories.indexOf(cat) % ACCENTS.length] };
-  }));
-  // shared column pattern (element-wise max) so the crates line up down the island; pad to the minimum width (extra column: middle crate)
-  const k = Math.max(...rows.map((r) => r.length));
-  const pattern = Array.from({ length: k }, (_, i) => Math.max(...rows.map((r) => r[i]?.cols || 0)));
-  while (pattern.reduce((a, b) => a + b, 0) < ISLAND.cols) pattern[Math.floor(k / 2)]++;
-  for (const r of rows) r.forEach((c, i) => { c.cols = pattern[i]; });
-  const widths = pattern.map((cols) => cols * CRATE.col + 2 * CRATE.wall);
-  const span = widths.reduce((a, b) => a + b, 0) + CRATE.gap * (k - 1);
-  const xs = []; let x = ISLAND.cx - span / 2;
-  for (const w of widths) { xs.push(x + w / 2); x += w + CRATE.gap; }
-  return { rows, pattern, widths, xs, span };
+  // geometry and the row split live in layout.js (shared with the Blender build); the accent tints are decoration
+  const plan = planIslandGeometry(projects, categories);
+  for (const row of plan.rows) for (const c of row) c.accent = ACCENTS[categories.indexOf(c.cat) % ACCENTS.length];
+  return plan;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -349,7 +325,7 @@ function buildIsland(ctx, plan, atlas) {
       const bx = plan.xs[i], width = plan.widths[i], cz = (z0 + z1) / 2;
       // row 1 is shallow-walled (its back board must not hide row 2's covers); row 2 is a full crate
       crate(ctx, { x: bx, y: def.rackTop, z: cz, width, depth: def.depth, front: CRATE.front, side: front ? .2 : CRATE.side, back: front ? .2 : CRATE.back });
-      ctx.batcher.box(width - 2 * CRATE.wall - .004, CRATE.riser, def.depth - 2 * CRATE.wall - .01, m.crateWhite, [bx, def.rackTop + CRATE.floor + CRATE.riser / 2, cz], ZERO, { bevel: 0, cast: false });
+      if (!ctx.baked) ctx.batcher.box(width - 2 * CRATE.wall - .004, CRATE.riser, def.depth - 2 * CRATE.wall - .01, m.crateWhite, [bx, def.rackTop + CRATE.floor + CRATE.riser / 2, cz], ZERO, { bevel: 0, cast: false });
       pal.add(width + .004, .014, CRATE.wall + .006, c.accent, [bx, def.rackTop + CRATE.front - .007, z1 - CRATE.wall / 2]);   // accent tape along the front
       const floorY = def.rackTop + CRATE.floor + CRATE.riser;
       const frontSlotZ = z1 - CRATE.wall - .03;
@@ -358,7 +334,8 @@ function buildIsland(ctx, plan, atlas) {
       for (let ci = 0; ci < c.cols; ci++) {
         const colX = bx - width / 2 + CRATE.wall + (ci + .5) * CRATE.col;
         const project = c.items[ci - start];
-        fillColumn(ctx, { x: colX, floorY, frontZ: frontSlotZ, count: project ? 34 : 38, skip: project ? 2 : 0, jitter: .004 });
+        // a column without a project shows the back of its first sleeve: plain paper, so it never reads as a project cover
+        fillColumn(ctx, { x: colX, floorY, frontZ: frontSlotZ, count: project ? 34 : 38, skip: project ? 2 : 0, jitter: .004, backFirst: project ? 0 : 1 });
         if (!project) continue;
         const rec = createRecord({ project, index: recordIndex++, quality: ctx.quality, materials: m, edgeMaterial: ctx.edgeMaterial, paperNormal: ctx.paperNormal });
         const g = rec.group;
@@ -399,7 +376,7 @@ function buildIsland(ctx, plan, atlas) {
       }
     });
   }
-  addContactShadow(ctx, { x: ISLAND.cx, z: (ISLAND.head[0].frontZ + ISLAND.backZ) / 2, width: plan.span + .5, depth: ISLAND.head[0].frontZ - ISLAND.backZ + .5, opacity: .42 });
+  if (!ctx.baked) addContactShadow(ctx, { x: ISLAND.cx, z: (ISLAND.head[0].frontZ + ISLAND.backZ) / 2, width: plan.span + .5, depth: ISLAND.head[0].frontZ - ISLAND.backZ + .5, opacity: .42 });
   return out;
 }
 
@@ -437,7 +414,7 @@ function buildWallRuns(ctx, atlas) {
     }
     // LP ledges: warm wood shelf + lip on small brackets, records displayed face-out leaning on the wall
     const len = run.z1 - run.z0, cz = (run.z0 + run.z1) / 2;
-    for (const y of run.ledges) {
+    for (const y of ctx.baked ? [] : run.ledges) {
       B.box(LEDGE.depth, .022, len, m.oak, [wallX + nx * LEDGE.depth / 2, y, cz], ZERO, { bevel: .003, grain: "z", tile: .9 });
       B.box(.012, LEDGE.lip, len, m.oak, [wallX + nx * (LEDGE.depth - .006), y + LEDGE.lip / 2, cz], ZERO, { bevel: .002, grain: "z", tile: .9 });
       for (let z = run.z0 + .2; z < run.z1; z += 1.15) B.box(.05, .045, .012, m.blackMetal, [wallX + nx * .026, y - .033, z], ZERO, { bevel: 0, cast: false });

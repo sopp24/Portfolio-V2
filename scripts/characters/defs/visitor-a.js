@@ -1,38 +1,41 @@
-// Customer A (decor) — art direction v2, revised cast: a slim, tall young man in 1980s clothes (docs/ART_DIRECTION.md section 6.2).
-// Outfit from the owner's reference sheet: orange quilted down vest over a stone-washed denim jacket with the sleeves rolled back
-// (cream lining; the brief's small dot print is not baked, it aliased at this vertex density), pale blue / white check shirt with the collar out, high-waisted straight stone-washed jeans, brown belt,
-// white high-top sneakers. Short feathered light-brown hair with a lifted quiff. The photograph is used ONLY for the clothes, colours,
-// silhouette and pose: the face is an original design (head-visitor-a.js), no real person is depicted or meant to be recognisable.
-import { buildHeadVisitorA } from "../head-visitor-a.js";
-import { featheredHair, denimParts, vestParts, shirtParts, cuffParts, jeansParts, sneakerParts, trimParts } from "../parts-visitor-a.js";
+// Customer A (decor, browsing the crates) — phase-5 cast, realistic style (docs/ART_DIRECTION.md section 6.2): a slim young man.
+// Outfit from the owner's reference renders: a stone-washed blue denim jacket with the cuffs rolled back over a pale dotted lining and a pin or
+// two (generic shapes), a pale blue / white check shirt, high-waisted straight jeans, white leather sneakers with a plain red side panel (no
+// brand mark), short brown feathered hair. The references are used ONLY for the clothes, colours, silhouette and generic hair type: the face is
+// an original design (head-visitor-a.js), no real person is depicted or meant to be recognisable.
+import { buildHeadVisitorA, VA_LIDS, VA_SKIN } from "../head-visitor-a.js";
+import { featheredHair, denimParts, shirtParts, cuffParts, jeansPartsA, sneakerParts, trimParts } from "../parts-visitor-a.js";
 
-const SKIN = [0.79, 0.62, 0.55];
+const SKIN = VA_SKIN;
+// brows: hair-like strands (realism kit), customer A's own shape: fairly straight and full, a low arch, a short tail; a little darker than his hair
+const BROWS = { strands: true, color: [0.17, 0.11, 0.07], x0: 0.0118, x1: 0.0572, y: 0.0281, arch: 0.0038, tail: 0.0018, peak: 0.6, h: 0.0048, density: 1.15, len: 0.82, lift: 0.0002, seed: 13 };
 
-const HAIR = { base: [0.64, 0.51, 0.34], light: [0.84, 0.72, 0.52], dark: [0.38, 0.29, 0.18] };
+// medium brown, warm; lighter sun-faded tips, darker roots
+const HAIR = { base: [0.33, 0.22, 0.13], light: [0.5, 0.36, 0.22], dark: [0.17, 0.11, 0.065] };
 function hair(ctx) { return featheredHair(ctx, HAIR); }
 function garments(ctx) {
   const { q } = ctx;
-  const D = denimParts(q), V = vestParts(q);
-  const S = shirtParts(q, D.shape), J = jeansParts(q, V.shape, D.shape);
-  return [...D.parts, ...V.parts, ...S.parts, ...cuffParts(q, SKIN), ...J.parts, ...sneakerParts(q), ...trimParts(q, V.shape, D.shape)];
+  const D = denimParts(q);
+  const S = shirtParts(q, D.shape), J = jeansPartsA(q, D.shape);
+  return [...D.parts, ...S.parts, ...cuffParts(q, SKIN), ...J.parts, ...sneakerParts(q), ...trimParts(q, D.shape)];
 }
 
 export default {
   id: "visitor-a",
   skin: SKIN,
-  headScale: 1.05,
+  headScale: 1.0, // real proportions: the head is ~23 cm chin to crown (about 1/7.7 of his height), ~15 cm wide
   headBuilder: buildHeadVisitorA,
   headAO: 0.3,
-  handSize: 1.04,
-  handCurl: 0.7,
+  hands: { real: true, size: 1.0, width: 1.0, curl: 0.75, spread: 0.9, thumbOut: 0.15 },
+  // budgets: lo <= 650 KB / ~35k tris (the shop always loads lo for the customers); hi is kept for the harness
   lods: {
-    hi: { head: { h: 0.0015, tris: 17000 }, hair: { h: 0.0021, tris: 22000 }, brow: { h: 0.0011, tris: 700 }, hand: { h: 0.0026, tris: 3000 } },
-    lo: { head: { h: 0.0021, tris: 5800 }, brow: { h: 0.0014, tris: 340 }, hair: { h: 0.0033, tris: 5200 }, hand: { h: 0.004, tris: 1000 } }
+    hi: { head: { h: 0.0013, tris: 17000 }, hair: { h: 0.0021, tris: 20000 }, brow: { h: 0.0011, tris: 1300 }, hand: { h: 0.0022, tris: 3200 } },
+    lo: { head: { h: 0.002, tris: 6200 }, brow: { h: 0.0014, tris: 400 }, hair: { h: 0.0033, tris: 5000 }, hand: { h: 0.0034, tris: 1000 } }
   },
-  head: { skin: SKIN, faceW: 1.03, lowerW: 1.08, faceLen: 0.92, jaw: 1.1, chin: 1.08, cheek: 0.9, neck: 1.02, nose: 0.86, noseLen: 0.75, noseTip: 0.95, lip: 1.04, lipFull: 1.1, blush: 0.3, ear: 0.88, eyeGap: 0.031, eyeSock: 1.04, eyeDepth: 0.0094, lipColor: [0.6, 0.3, 0.29] },
-  brows: { slab: true, color: [0.42, 0.3, 0.18], thick: 0.78, inner: 0.72, arch: 0.65, tilt: -0.05, length: 1.0, y: 0.0028 },
-  eyes: { iris: [0.3, 0.36, 0.2], size: 0.9, lid: 0.44, lowerLid: 0.06, irisR: 50, pupil: 0.42, lidScale: 1.035, catch: 0.12 },
-  // skinMatte 0.35: still matte, but the matte path's warm shift (calibrated for deep-brown skin) pushed this light skin towards orange at 0.6
-  style: { skin: [0.74, 0.57, 0.5], skinMatte: 0.35, lidRim: [0.42, 0.27, 0.24] },
+  head: { skin: SKIN, lids: VA_LIDS, brows: BROWS },
+  brows: BROWS,
+  // real eyes (realism kit): a 24 mm globe (head P.eyeR = 12 mm) with a bulged cornea; irisR 29 deg on that globe = an ~11.6 mm iris
+  eyes: { real: true, iris: [0.3, 0.36, 0.26], irisR: 29, pupil: 0.38, lashes: { upper: 22, lower: 9, length: 0.005, color: [0.12, 0.08, 0.05] }, seed: 9 },
+  style: { skin: SKIN, skinMatte: 0.3, lidRim: [0.5, 0.34, 0.31], lipGloss: 0.25 },
   hair, garments
 };

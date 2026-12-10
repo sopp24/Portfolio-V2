@@ -42,6 +42,48 @@ What changed:
   is off, and the bloom mip chain runs at half resolution.
 - **Characters.** Only the shopkeeper uses the hi mesh, and only on high; customers always use lo.
 
+## The baked shop (phase 5)
+
+The static environment is now a Blender-built, light-baked GLB (`docs/ARCHITECTURE.md`, `scripts/blender/README.md`). Its light is a
+texture fetch: no shadow maps at all, fewer real-time lights, ~20 draws for the whole static shop. Counted with the probe (1280×720, one
+full frame), the procedural shop of phase 4 (`?procedural=1`, still the fallback) vs the baked shop:
+
+| Tier | View | Lights | Draw calls (shadow pass) | Triangles |
+| --- | --- | --- | --- | --- |
+| high | home | 23 → **7** | 955 (277) → **599 (0)** | 1.12 M → **541 k** |
+| **medium** | home | 9 → **5** | 520 (179) → **308 (0)** | 462 k → **215 k** |
+| medium | left (40°) / right (-50°) | 9 → 5 | 381 / 452 → **192 / 245** | 423 k / 438 k → **178 k / 193 k** |
+| low | home | 6 → **3** | 435 (110) → **292 (0)** | 458 k → **215 k** |
+
+- Real-time lights in baked mode: the street sun (fades to 0 inside, kept in the loop so no shader recompiles), the track spots that
+  light dynamic objects (`TRACKS.spots[].live`: 2 on low, 4 on medium), + the shopkeeper's rim and the floor lamp on high. On baked
+  surfaces they only add specular (the shader patch in `shop.js` drops their diffuse, already in the bake).
+- Payload of the shop: medium / high ≈ 2.2 MB (GLB 0.21 MB, 2K lightmap 0.46 MB, 1K textures ≈ 1.5 MB); low ≈ 0.9 MB (1K lightmap,
+  512 px albedo, no normal / roughness maps). Add-ons bundle +74 KB (GLTFLoader + meshopt decoder).
+- Load: one cube capture of the lit shop at load (`captureShopProbe`, ~7 small renders) replaces the daylight probe for dynamic objects
+  and the floor's box-projected gloss; nothing per frame.
+- The remaining cost at the home view is the dynamic layer: records, filler sleeves, tabs, apps, signs and the characters (~250 draws of
+  the 308 on medium, and most of the triangles: the characters).
+
+Open issues (honest): the storefront, the street and a few props (speakers, window display, arcade, the SOPP AGENTS sign) are still in the
+stylised v2 language; filler sleeves and records are lit by the probe and spots, not by the lightmap (no per-object GI, so a sleeve deep in
+a crate is as bright as one at the front); the lightmap is a single 2K atlas (≈ 1-2 cm per texel on big surfaces, coarser on small parts),
+so contact shadows of thin parts are soft; the "lights off" intro state only dims the bake (a second bake would be needed for a true
+daylight-only state); no fps measured on real hardware.
+
+## Image quality at no per-frame cost (phase 4)
+
+- **Temporal anti-aliasing at rest** (medium, `quality.taa`, `postfx.js`). The camera stands still most of the time (it only turns and
+  zooms). While image motion stays under ~1/12 px per frame, each frame is rendered with a Halton sub-pixel jitter and blended into a
+  history buffer clamped to the current 3×3 neighbourhood (animated characters do not ghost). Cost while active: one 9-tap resolve and
+  one copy at full resolution; while the camera moves the pass is skipped and the grade's FXAA-lite takes over.
+- **Room probe** (medium, `quality.probe`, `world.js` + `reflection.js`). One cube capture of the lit shop (about seven renders, once,
+  after arrival), prefiltered at the daylight environment's size, sampled by the floor's clearcoat along box-projected rays: the island,
+  the window and the tubes glint in the tiles where they really are. High keeps the planar mirror; when the mirror is off its taps are
+  skipped.
+- **Baked coffer shading**: the ceiling panels darken into their corners and along the beams through a mask painted once at load.
+- **Sun angle**: high enough that the dappled window patches land on the floor, never on the project covers.
+
 ## The 60 fps governor (`src/scene/governor.js`)
 
 Pure logic, unit-tested with simulated devices (`tests/governor.test.mjs`). Every frame's delta is fed in; decisions are taken on 1 s

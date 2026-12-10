@@ -34,17 +34,23 @@ The text version is generated from `src/data` by `npm run sync` (never edit it b
 
 ## Controls
 
-| | Desktop | Smartphone |
-| --- | --- | --- |
-| Look around | Move the mouse (view follows the pointer, calm in the centre); arrow keys | Drag; optional gyroscope (permission) |
-| Zoom | Mouse wheel; `+` / `-` | Pinch |
-| Pick | Click a record, app case, the shopkeeper, the CV folder, business cards, the about plaque… | Tap |
-| Handle a record | Drag to spin; buttons: flip (Side B), open sleeve, details, put back | Same, via on-screen buttons |
-| Menu / header | `Esc` | Menu button |
-| Re-centre | Header button | Header button |
-| Position | Never changes (look and zoom only) | Never changes |
+On a desktop (mouse + keyboard) the visitor **walks around the shop**; touch devices keep the fixed camera. The menu ("Vue") switches
+between "Se balader" and "Vue fixe" on desktop (stored preference, walking by default).
 
-Mouse/keyboard shortcuts and mobile controls are implemented in `src/controls/look.js` and `src/ui/*`.
+| | Desktop: walking (default) | Desktop: fixed view | Smartphone / tablet |
+| --- | --- | --- | --- |
+| Move | `W A S D` (`Z Q S D` on AZERTY), arrow up / down; Shift = faster | — | — |
+| Look around | Mouse with pointer lock (click on the shop to engage, `Esc` releases); arrow left / right turn; Page Up / Page Down tilt | Move the mouse (view follows the pointer, calm in the centre); arrow keys | Drag; optional gyroscope (permission) |
+| Zoom | Mouse wheel | Mouse wheel; `+` / `-` | Pinch |
+| Pick | Centre crosshair + `E` (or click); without the lock, hover + click as in the fixed view | Click a record, app case, the shopkeeper, the CV folder, business cards, the about plaque… | Tap |
+| Handle a record | Drag to spin; `F` flip, `O` open, `D` details, `R` put back (walking pauses meanwhile) | Same | Same, via on-screen buttons |
+| Menu | `Esc` (also releases the mouse look) | `Esc` | Menu button |
+| Re-centre | Menu | Menu | Menu / on-screen button |
+| Position | Free inside the shop (collisions against the shop's colliders; never through the counter) | Fixed at the entrance | Fixed at the entrance |
+
+Walking lives in `src/controls/walk.js` (pure movement / collision maths in `walk-core.js`, tested by `tests/walk.test.mjs`), the fixed
+view in `src/controls/look.js`, the HUD and menu in `src/ui/*`. Keyboard-only use and the accessibility notes:
+[docs/ACCESSIBILITY_PERFORMANCE.md](docs/ACCESSIBILITY_PERFORMANCE.md) §1.8.
 
 ## Structure
 
@@ -61,7 +67,8 @@ src/scene/            world, layout, room, furniture, props, details (neon, stic
                       characters; people-legacy.js: fallback), records, artwork, assets, textures, materials, environment (day IBL),
                       reflection (planar floor, high tier), lighting (sun + coloured fills), postfx (single grade pass), interaction,
                       quality (tiers), util, kit
-src/controls/look.js  fixed-position look controls
+src/controls/look.js  fixed-position look controls (touch, "Vue fixe")
+src/controls/walk.js  desktop walking (walk-core.js: pure movement / collisions)
 src/audio/            synthesized SFX/ambience + YouTube music (README inside)
 src/ai/               shopkeeper client + local FAQ
 src/data/             projects, applications, profile, knowledge  ← edit content here
@@ -95,10 +102,10 @@ Legend: **V** = built and verified in headless Chromium (software renderer) only
 | Area | State | Notes |
 | --- | --- | --- |
 | 3D shop, laid out after the owner's photos (central island of crates with the 6 category crates in front, wall runs with LP ledges, blue back window, counter, SOPP rack, about corner, listening corner) | V | Renders with no console errors; look/composition checked by screenshots. Frame rate on real GPUs: **D**. |
-| Art direction v2: day lighting (sun, coloured shadows, daylight IBL), saturated colour-blocked set, neon, punchy filmic grade, planar floor reflection (high tier) | V (headless) / D | Checked by screenshots at 1280×720 and 390×844 (headless Chromium, software renderer). The result is a stylised game-hub look, **not** console/GTA-grade: no baked GI, one shadow-casting light, procedural assets. |
+| Baked realistic shop (phase 5): static set built and light-baked in Blender (CC0 Poly Haven textures, one 2K lightmap), loaded as a meshopt GLB; dynamic records, signs and characters lit by a capture of the baked shop | V (headless) / D | Checked by screenshots on the software renderer; rebuilt with `npm run bake:shop` (about 11 min). Frame rate on real GPUs: **D**. |
 | Type system and HUD UI (Unbounded display, Space Grotesk UI, JetBrains Mono HUD; frosted-paper cards, keycap chips, corner brackets) | V (headless) | Text contrast on the real rendered pixels was measured for the intro (desktop and phone) and fixed where it fell under 4.5:1. Screen-reader and real-device passes: **D**. |
-| Rigged 3D characters: the shop boss (red leather jacket with black bands and quilted stand collar, red trousers, white socks, matte skin, short curly black hair) and two decorative 1980s customers (denim jacket + orange quilted vest; black biker jacket + leopard-print trousers + big hair); 18-bone skeleton, blink / eye + head tracking / jaw while talking, breathing, arm poses; hi LOD on the high tier, lo LOD otherwise | V (headless) / D | Renders and animates with no console errors on the three tiers (390 px mobile included). Outfits, materials and proportions were designed from the owner's reference images; the faces are **original** and no character depicts a real person. Sculpted-stylised, **not** photoreal: faces, skin and hair are far simpler than a hand-made game character, and cloth and hair do not simulate. Cost on a real GPU: **D**. Pipeline and limits in `docs/CHARACTERS.md`. |
-| Fixed camera, mouse look, zoom, recenter, keyboard look | V (harness) / D | Pointer behaviour needs a real mouse/trackpad pass. |
+| Rigged 3D characters: the shop boss (blue flat cap, striped knit sweater, suspenders, jeans) and two decorative 1980s customers (denim jacket with rolled cuffs; mustard blazer and big curly hair), all with original faces | V (headless) / D | Procedural SDF sculpts; believable at shop distance and in the chat zoom, simpler than hand-sculpted characters. |
+| Desktop walking (ZQSD/WASD/arrows, mouse look with pointer lock, collisions, crosshair + E) and the fixed camera (touch devices, or "Vue fixe" in the menu) | V (headless) / D | Pointer lock checked with synthetic events only; needs a real mouse/trackpad pass in Chrome, Firefox and Safari. |
 | Touch look/pinch/tap and gyroscope | D | Code complete; no real phone tested; iOS permission flow untested. |
 | Pick, hover, extract, spin, flip, open sleeve, return | V (harness API) / D | |
 | Intro: closed → open sequence with doors, neon, dolly | V (harness) | Audio cues need a listening pass: **D**. |

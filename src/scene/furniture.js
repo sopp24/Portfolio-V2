@@ -44,14 +44,15 @@ export function buildWallDisplays(ctx, assets) {
     [7, 2.22, 2.78, .9], [1, 2.86, 2.82, .9], [2, 3.42, 2.79, .78]
   ];
   const interactive = [];
-  layout.forEach(([ci, x, y, s]) => {
+  // (baked shop: the static posters are part of the GLB, painted with this same atlas; only the two interactive prints stay here)
+  if (!ctx.baked) layout.forEach(([ci, x, y, s]) => {
     placePoster(pcells[ci], x, y, zb, 0, s, "back");
   });
   // left wall (street end, above the floor lamp)
-  [[0, 2.0, 2.75, 1.1], [5, 2.06, 3.5, 1.05], [2, 1.98, 4.25, 1.0], [6, 2.72, 3.12, .85], [3, 2.7, 3.88, .85], [7, 2.72, 4.58, .78]]
+  if (!ctx.baked) [[0, 2.0, 2.75, 1.1], [5, 2.06, 3.5, 1.05], [2, 1.98, 4.25, 1.0], [6, 2.72, 3.12, .85], [3, 2.7, 3.88, .85], [7, 2.72, 4.58, .78]]
     .forEach(([ci, y, z, s]) => placePoster(pcells[ci], ROOM.x0 + .03, y, z, Math.PI / 2, s, "left"));
   // right wall: one over the CD rack (the wall above the LP ledges carries gold records and a clock, see shopfit.js)
-  [[1, 2.8, (CD_RACK.z0 + CD_RACK.z1) / 2, .75]].forEach(([ci, y, z, s]) => placePoster(pcells[ci], ROOM.x1 - .03, y, z, -Math.PI / 2, s, "right"));
+  if (!ctx.baked) [[1, 2.8, (CD_RACK.z0 + CD_RACK.z1) / 2, .75]].forEach(([ci, y, z, s]) => placePoster(pcells[ci], ROOM.x1 - .03, y, z, -Math.PI / 2, s, "right"));
   // two interactive framed prints on the left wall above the LP ledges: slim ink frames on a paper mat
   const printDefs = [pcells[3], pcells[6]];
   const frameMat = pickMat(m, "lacquerInk", "paintedInk");
@@ -112,6 +113,7 @@ function drawCounterLogo(lang) {
 }
 
 export function buildCounter(ctx) {
+  if (ctx.baked) return { counterTop: COUNTER.height };   // the baked shop has the counter, the register and the staff-picks wall
   const B = ctx.batcher, m = ctx.materials;
   const { x, z, width, depth, height } = COUNTER;
   const ink = pickMat(m, "paintedInk", "paintedGreen");
@@ -238,6 +240,7 @@ export function buildCounter(ctx) {
 
 // Right wall CD / cassette rack between the LP ledges and the counter: ink back, cream shelves, day-palette spines, cyan glow on two levels
 export function buildShelving(ctx) {
+  if (ctx.baked) return { zMin: CD_RACK.z0, zMax: CD_RACK.z1 };   // the baked CD cube shelf
   const B = ctx.batcher, m = ctx.materials;
   const rand = rng(61);
   const ink = pickMat(m, "paintedInk", "paintedGreen");

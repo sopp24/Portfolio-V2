@@ -13,7 +13,7 @@ import { buildRoom } from "./room.js";
 import { buildWallDisplays, buildCounter, buildShelving, buildWindowDisplay } from "./furniture.js";
 import { buildShopFit } from "./shopfit.js";
 import {
-  buildTurntable, buildCounterClutter, buildSpeakers, buildLuckyCat, buildDocuments, buildAppsRack, buildAboutCorner, buildListeningCorner, buildClutter
+  buildTurntable, buildCounterClutter, buildSpeakers, buildLuckyCat, buildDocuments, buildAppsRack, buildAboutCorner, buildListeningCorner, buildClutter, buildPlant
 } from "./props.js";
 import { buildShopkeeper, updateShopkeeper, buildCustomers, updateCustomers } from "./people.js";
 import { buildLighting, HAZE } from "./lighting.js";
@@ -21,7 +21,11 @@ import { buildDetails } from "./details.js";
 import { createPostFX } from "./postfx.js";
 import { createInteraction } from "./interaction.js";
 import { createFloorReflection } from "./reflection.js";
+import { loadBakedShop, captureShopProbe } from "./shop.js";
+import { addContactShadow } from "./kit.js";
 import { createLookControls } from "../controls/look.js";
+import { createWalkControls } from "../controls/walk.js";
+import { COUNTER } from "./layout.js";
 import { ensureRecordDetail } from "./records.js";
 import { MUSIC_PROJECTS } from "../data/music.js";
 
@@ -79,7 +83,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
 
   const reducedMotion = prefersReducedMotion();
   let quality = tier || detectTier();
-  const steps = { done: 0, total: 26 };
+  const steps = { done: 0, total: 27 };
   const progress = (label) => { steps.done = Math.min(steps.total, steps.done + 1); onProgress(steps.done / steps.total, label); };
 
   // --------------------------------------------------------------------------------- renderer
@@ -124,7 +128,18 @@ export async function createWorld({ canvas, projects, categories, applications, 
 
   scene.environment = createEnvironment(renderer, { size: quality.envSize });
   materials.applyEnvironment?.(scene.environment); // glossy materials reflect the daylight stand-in a bit harder than matte ones
+  const dayEnvironment = scene.environment;
   progress("environment");
+
+  // The baked shop (assets/shop, built and light-baked in Blender: scripts/blender/README.md). It replaces the procedural room, shop fit and
+  // furniture (the builders below skip what it provides when ctx.baked is set); `?procedural=1` or a failed load keeps the procedural shop.
+  let baked = null;
+  if (!new URLSearchParams(location.search).has("procedural")) {
+    try { baked = await loadBakedShop(ctx); } catch (error) { console.warn("Baked shop unavailable: building the procedural shop.", error); }
+  }
+  ctx.baked = baked;
+  const anchorAt = (name, fallback) => baked?.anchor(name)?.toArray() || fallback;
+  progress("shop");
 
   // shared helper materials / batching
   const batcher = new StaticBatcher();
@@ -158,7 +173,8 @@ export async function createWorld({ canvas, projects, categories, applications, 
   progress("furniture");
   await nextFrame();
 
-  const turntable = buildTurntable(ctx, [2.78, 1.02 + .006, -3.64]);
+  const turntable = buildTurntable(ctx, anchorAt("turntable", [2.78, 1.02 + .006, -3.64]));
+  buildTurntable(ctx, anchorAt("turntable-2", [3.33, 1.02 + .006, -3.5]), { decorative: true, rotationY: -.12 });   // second deck (the owner's photos show several)
   buildCounterClutter(ctx);
   buildSpeakers(ctx);
   const cat = buildLuckyCat(ctx);
@@ -168,6 +184,18 @@ export async function createWorld({ canvas, projects, categories, applications, 
   buildListeningCorner(ctx);
   buildClutter(ctx);
   buildDetails(ctx);
+  if (baked) {
+    // plants of the lounge and the back wall (procedural leaves, placed at the baked anchors), soft contact shadows under the cast
+    // (no shadow maps in the baked shop: the room's shadows are in the lightmap)
+    for (const name of ["plant-lounge", "plant-window"]) {
+      const a = baked.anchors.get(name);
+      if (a) buildPlant(ctx, a.position.x, 0, a.position.z, a.scale || 1.4, name === "plant-lounge" ? 2 : 5);
+    }
+    for (const name of ["customer-a", "customer-b", "shopkeeper"]) {
+      const p = baked.anchor(name);
+      if (p) addContactShadow(ctx, { x: p.x, z: p.z, width: .8, depth: .7, opacity: .42 });
+    }
+  }
   progress("props");
   await nextFrame();
 
@@ -183,6 +211,19 @@ export async function createWorld({ canvas, projects, categories, applications, 
 
   const lighting = buildLighting(ctx);
   progress("lighting");
+  // Baked shop: the image-based light of everything dynamic is the lit shop itself (one cube capture, lights and neon on), not the daylight
+  // stand-in; the street outside keeps the daylight one.
+  let shopProbe = null;
+  const PROBE_AT = baked?.anchor("probe") || new THREE.Vector3(ISLAND.cx, 1.3, .2);
+  if (baked) {
+    lighting.setShopLights(true, true); lighting.setNeon(true, true);
+    shopProbe = captureShopProbe(renderer, scene, PROBE_AT, { size: quality.envSize || 128, hide: [lighting.dust].filter(Boolean) });
+    if (shopProbe) {
+      scene.environment = shopProbe;
+      materials.applyEnvironment?.(shopProbe);
+      room.exterior?.traverse((o) => { if (o.material?.isMeshStandardMaterial) o.material.envMap = dayEnvironment; });
+    }
+  }
 
   const records = [...gondola.records, ...about.records];
   const apps = rack.cards;
@@ -193,7 +234,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // fixtures and sign wires hanging from it smeared into horizontal streaks) and the characters (3 skinned meshes re-drawn for a blur).
   const ceilingSheet = scene.children.find((o) => o.isMesh && o.material?.name === "ceilingSky");
   const characterRoots = [shopkeeper?.root, ...(Array.isArray(customers) ? customers.map((c) => c.char?.root || c.root) : [])].filter(Boolean);
-  const reflection = createFloorReflection({ renderer, scene, camera, material: materials.floor, hide: [room.floor, lighting.shafts, lighting.dust, ceilingSheet, ...characterRoots].filter(Boolean), scale: quality.reflScale ?? .5 });
+  const reflection = createFloorReflection({ renderer, scene, camera, material: baked?.materials.get("floor") || materials.floor, hide: [room.floor, baked?.floor, lighting.shafts, lighting.dust, ceilingSheet, ...characterRoots].filter(Boolean), scale: quality.reflScale ?? .5 });
   reflection.setEnabled(!!quality.reflections);
   // --------------------------------------------------------------------------------- post + controls + interaction
   let postfx = createPostFX({ renderer, scene, camera, quality, width: window.innerWidth, height: window.innerHeight, pixelRatio: ratio, aoHide: [lighting.shafts], reducedMotion });
@@ -207,8 +248,32 @@ export async function createWorld({ canvas, projects, categories, applications, 
     onPointer: (p) => interaction?.setPointer(p),
     onTap: (p) => interaction?.handleTap(p)
   });
+  // ---- navigation: "fixed" (look.js: the fixed camera, touch and the "Vue fixe" option) or "walk" (walk.js: desktop first-person walking).
+  // The app picks the mode (world.setNavigation); interaction.js talks to whichever is active through `controls`.
+  let nav = "fixed";
+  let navBlend = null;        // a short camera blend when the mode changes inside the shop
+  let apiRef = null;          // the public API (below): the environment exposes its colliders there (getColliders)
+  const walkBlockers = (Array.isArray(customers) ? customers : []).map((c) => c?.char?.root || c?.root).filter(Boolean);
+  const walkTmp = new THREE.Vector3();
+  const walk = createWalkControls({
+    camera, canvas, reducedMotion,
+    getColliders: () => (apiRef && typeof apiRef.getColliders === "function" ? apiRef.getColliders() : null),
+    // the decorative customers stand in the aisles: the visitor walks around them, not through them
+    getDynamicColliders: () => walkBlockers.map((o) => { o.getWorldPosition(walkTmp); return { x0: walkTmp.x - .22, z0: walkTmp.z - .22, x1: walkTmp.x + .22, z1: walkTmp.z + .22 }; }),
+    onInteract: () => interaction?.activateAimed(),
+    onEscape: () => emit("walk-escape", {}),
+    onState: (s) => { if (nav === "walk") interaction?.setAim(s.aim); emit("walk", { ...s, mode: nav }); }
+  });
+  walk.setEnabled(false);
+  const controls = {
+    setPointerLock: (v) => (nav === "walk" ? walk : look).setPointerLock(v),
+    setZoom: (fov) => (nav === "walk" ? walk : look).setZoom(fov),
+    getHome: () => (nav === "walk" ? walk : look).getHome(),
+    getTargetFov: () => (nav === "walk" ? walk : look).getTargetFov()
+  };
   interaction = createInteraction({
-    scene, camera, canvas, pickRoots, records, apps, quality, getLanguage: () => ctx.lang, getPostfx: () => postfx, look, reducedMotion,
+    scene, camera, canvas, pickRoots, records, apps, quality, getLanguage: () => ctx.lang, getPostfx: () => postfx, look: controls, reducedMotion,
+    onEmptyClick: () => { if (nav === "walk") walk.requestLock(); },
     onHover: (info) => emit("hover", info),
     onSelect: (info) => emit("select", info),
     onHeldChange: (info) => emit("held", info),
@@ -323,6 +388,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     interaction.release();
     interaction.setActive(false);
     look.setPointerLock(false);
+    walk.setActive(false); walk.setPointerLock(false); navBlend = null;
     state.open = false;
     cues.length = 0;
     schedule(.1, "doors-close");
@@ -356,8 +422,10 @@ export async function createWorld({ canvas, projects, categories, applications, 
         state.transition = null;
         camera.position.copy(CAMERA.position);
         look.recenter();
+        if (nav === "walk") { walk.place(CAMERA.position.x, CAMERA.position.z, 0, look.getHome().pitch); walk.setActive(true); }
         interaction.setActive(true);
         state.active = true;
+        probeAt = state.elapsed + .8;   // capture the lit shop for the floor's box-projected reflections, once the lights have settled
         emit("arrived", {});
       }
     } else {
@@ -405,9 +473,76 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // --------------------------------------------------------------------------------- loop + governor
   const clock = { last: performance.now(), getDelta() { const now = performance.now(); const d = (now - this.last) / 1000; this.last = now; return d; }, start() { this.last = performance.now(); } };
   let governor = null;   // created below, once setQuality / applySize exist (see governor.js)
+  // Room probe (tiers with quality.probe): ONE cube capture of the lit shop from the middle of the island, prefiltered like the daylight
+  // environment (same size, so it shares its shader constants), then sampled by the floor along box-projected reflection rays.
+  // About seven renders once, after arrival; nothing per frame.
+  let probeAt = Infinity, probeTexture = shopProbe;   // (baked shop: the probe captured at load serves the floor too)
+  const PROBE_POS = PROBE_AT;
+  function captureRoomProbe() {
+    probeAt = Infinity;
+    if (!quality.probe || quality.reflections) { reflection.setProbe(null); return; }
+    if (!probeTexture) {
+      const size = quality.envSize || 128;
+      const cube = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
+      const cubeCamera = new THREE.CubeCamera(.05, 40, cube);
+      cubeCamera.position.copy(PROBE_POS);
+      const veils = [lighting.shafts, lighting.dust].filter(Boolean);
+      const was = veils.map((o) => o.visible);
+      veils.forEach((o) => { o.visible = false; });
+      try {
+        cubeCamera.update(renderer, scene);
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        probeTexture = pmrem.fromCubemap(cube.texture).texture;
+        pmrem.dispose();
+      } catch (error) { console.warn("Room probe unavailable.", error); }
+      finally { veils.forEach((o, i) => { o.visible = was[i]; }); cube.dispose(); }
+    }
+    if (probeTexture) reflection.setProbe(probeTexture, { min: new THREE.Vector3(ROOM.x0, 0, ROOM.zBack), max: new THREE.Vector3(ROOM.x1, ROOM.height, ROOM.zFront), position: PROBE_POS, strength: baked ? .55 : 2.2 });   // (the baked floor already carries its light: a gentler gloss)
+  }
   let raf = 0;
   let paused = false;
   const camPos = new THREE.Vector3();
+
+  // ---- navigation mode (see `controls` above)
+  const navQuat = new THREE.Quaternion();
+  function updateControls(dt) {
+    if (nav === "walk") walk.update(dt); else look.update(dt);
+    if (navBlend) {
+      navBlend.t = Math.min(1, navBlend.t + dt / (reducedMotion ? .3 : .9));
+      const e = easeIO(navBlend.t);
+      navQuat.copy(camera.quaternion);
+      camera.position.lerpVectors(navBlend.from, camera.position, e);
+      camera.quaternion.slerpQuaternions(navBlend.fromQuat, navQuat, e);
+      if (navBlend.t >= 1) navBlend = null;
+    }
+  }
+  function setNavigation(mode) {
+    const next = mode === "walk" ? "walk" : "fixed";
+    if (next === nav) return nav;
+    const inside = state.open && !state.transition;
+    const from = camera.position.clone(), fromQuat = camera.quaternion.clone();
+    if (next === "walk") {
+      // start walking from the fixed spot, looking where the fixed view looked
+      const s = look.getState();
+      walk.place(CAMERA.position.x, CAMERA.position.z, s.yaw, s.pitch);
+      walk.setZoom(look.getTargetFov());
+    } else {
+      const s = walk.getState();
+      walk.releaseLock();
+      look.setPose(s.yaw, s.pitch);
+    }
+    nav = next;
+    look.setEnabled(nav === "fixed");
+    walk.setEnabled(nav === "walk");
+    walk.setActive(nav === "walk" && inside);
+    const holding = interaction.isHeld();     // a record in hand freezes whichever controls are active
+    look.setPointerLock(nav === "fixed" && holding);
+    walk.setPointerLock(nav === "walk" && holding);
+    interaction.setAim(nav === "walk" ? walk.getAim() : "pointer");
+    if (inside) navBlend = { from, fromQuat, t: 0 };
+    emit("walk", { enabled: nav === "walk", active: nav === "walk" && inside, locked: walk.isLocked(), aim: walk.getAim(), blocked: walk.isBlocked(), mode: nav });
+    return nav;
+  }
 
   function frame() {
     raf = requestAnimationFrame(frame);
@@ -418,7 +553,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     runCues();
     const transitioning = updateTransition(dt);
     if (!transitioning) {
-      if (state.open) look.update(dt);
+      if (state.open) updateControls(dt);
       else placeCameraExterior(elapsed);
     }
     for (const fn of room.updaters) fn(dt, elapsed);
@@ -433,7 +568,9 @@ export async function createWorld({ canvas, projects, categories, applications, 
     updateCustomers(customers, dt, elapsed);
     // (no extra ramp in ?capture=1 frames, so a screenshot taken right after the open is never under-exposed, nor with reduced motion: inside() is already smooth)
     insideNow = captureMode || reducedMotion ? inside() : insideNow + (inside() - insideNow) * (1 - Math.exp(-6 * dt));
+    lighting.setInside?.(insideNow);   // baked shop: the sun lights the street, not the room (the lightmap has the daylight inside)
     postfx.setStrength({ exposure: EXPOSURE_OUT + (EXPOSURE_IN - EXPOSURE_OUT) * insideNow });
+    if (state.elapsed >= probeAt) captureRoomProbe();
     reflection.update();
     renderer.shadowMap.needsUpdate = (shadowFrame++ % (quality.shadowEvery || 1)) === 0;
     renderer.info.reset();
@@ -471,6 +608,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     quality = next;
     ctx.quality = next;
     reflection.setEnabled(!!next.reflections);
+    if (state.active) captureRoomProbe(); else reflection.setProbe(null);
     lighting.setQuality?.(next);
     ratio = Math.min(deviceRatio, quality.dprCap);
     postfx.dispose();
@@ -503,9 +641,15 @@ export async function createWorld({ canvas, projects, categories, applications, 
     setQuality: (id) => TIERS[id] && setQuality(TIERS[id]),
     setLanguage, openStore, closeStore,
     isOpen: () => state.open && !state.transition,
-    recenter: () => look.recenter(),
+    recenter: () => (nav === "walk" ? walk.recenter() : look.recenter()),
     setPresentShift: (v) => interaction.setScreenShift(v),
-    zoomBy: (delta) => look.setZoom(look.getTargetFov() + delta),
+    zoomBy: (delta) => controls.setZoom(controls.getTargetFov() + delta),
+    // navigation: "walk" (desktop first-person walking, walk.js) or "fixed" (look.js); the app chooses (device + stored preference)
+    setNavigation, getNavigation: () => nav,
+    // the UI has a panel / dialog / menu / chat open: walking pauses and the pointer lock is released (closing resumes)
+    setWalkSuspended: (v) => walk.setBlocked("ui", !!v),
+    requestWalkLock: () => (nav === "walk" ? walk.requestLock() : false),
+    getWalkState: () => ({ mode: nav, locked: walk.isLocked(), aim: walk.getAim(), blocked: walk.isBlocked(), colliders: walk.getColliderSource(), ...walk.getState() }),
     setPaused(v) { paused = !!v; if (!paused) clock.start(); },
     setHints: (v) => interaction.setHints(v),
     enableGyro: () => look.enableGyroscope(),
@@ -516,7 +660,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     releaseHeld: () => interaction.release(),
     getHeld: () => interaction.getHeld(),
     presentProject: (id) => interaction.present(id),
-    setActive: (v) => interaction.setActive(v && state.open && !state.transition),
+    setActive: (v) => { const on = !!v && state.open && !state.transition; interaction.setActive(on); walk.setActive(nav === "walk" && on); },
     // point the camera at something and pulse it (used for the shopkeeper's recommendations and the chat).
     // Framing hints, all optional (the framing is safe when they are absent):
     //   root.userData.focusFov = vertical fov of the framing (default: shopkeeper 27, everything else 40),
@@ -543,7 +687,12 @@ export async function createWorld({ canvas, projects, categories, applications, 
         const panel = shortLandscape ? Math.min(380, w * .46) : Math.min(430, w - 29);
         shift = isKeeper && !sheet ? (panel + 22) / (2 * w) : 0;
       }
-      look.lookAtPoint(point, { fov, hold: isKeeper ? 600 : 4.5, lift, shift });
+      if (nav === "walk") {
+        // walking: step up to the counter when the way is free (and come back when the chat closes), otherwise frame him from here;
+        // the fixed-view fov is rescaled by distance so the framing stays the same
+        const spot = isKeeper ? { x: COUNTER.x - .2, z: COUNTER.z + COUNTER.depth / 2 + .95 } : null;
+        walk.focusOn(point, { fov, reference: CAMERA.position, spot, lift, shift, hold: isKeeper ? 600 : 4.5, restore: isKeeper });
+      } else look.lookAtPoint(point, { fov, hold: isKeeper ? 600 : 4.5, lift, shift });
       interaction.pulse(root.userData.pick.kind, id, 5);
       return true;
     },
@@ -555,27 +704,33 @@ export async function createWorld({ canvas, projects, categories, applications, 
         left: new THREE.Vector3(ROOM.x0, 1.6, (WALL_RUNS.left.z0 + WALL_RUNS.left.z1) / 2), back: new THREE.Vector3((BACK_WINDOW.x0 + BACK_WINDOW.x1) / 2, 1.8, ROOM.zBack)
       };
       const p = regions[name];
-      if (p) look.lookAtPoint(p, { fov: 46, hold: 6 });
+      if (p) (nav === "walk" ? walk : look).lookAtPoint(p, { fov: 46, hold: 6 });
     },
     setShopkeeper({ greeting, talking } = {}) { if (greeting !== undefined) state.greeting = !!greeting; if (talking !== undefined) state.talking = !!talking; },
     greetShopkeeper() { state.greeting = true; schedule(2.2, "greet-end"); },
     setMusicPlaying(v) { state.musicPlaying = !!v; },
     getRecordCount: () => records.length,
     getProjectsInStore: () => gondola.records.map((r) => r.project.id),
+    // walking: 2D boxes { x0, z0, x1, z1 } in world metres (walls and furniture footprints) from the baked shop's colliders; null = use the
+    // floor plan (layout.js FOOTPRINTS). Anchors: where the dynamic objects stand (name -> Vector3), see docs/ARCHITECTURE.md.
+    getColliders: () => (baked ? baked.getColliders() : null),
+    getAnchor: (name) => baked?.anchor(name) || null,
+    isBaked: () => !!baked,
     stats() { return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ratio, tier: quality.id, shadowEvery: quality.shadowEvery, budget }; },
     resize: onResize,
-    _debug: { scene, camera, renderer, look, interaction, state, postfx: () => postfx, lighting, room, ctx, reflection },
+    _debug: { scene, camera, renderer, look, walk, interaction, state, postfx: () => postfx, lighting, room, ctx, reflection },
     dispose() {
       disposed = true;
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
       document.removeEventListener("visibilitychange", onVisibility);
       canvas.removeEventListener("webglcontextlost", onContextLost);
-      interaction.destroy(); look.destroy(); postfx.dispose();
+      interaction.destroy(); look.destroy(); walk.destroy(); postfx.dispose();
       disposeObject(scene);
       materials.dispose();
       renderer.dispose();
     }
   };
+  apiRef = api;
   return api;
 }

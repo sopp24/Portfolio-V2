@@ -221,6 +221,34 @@ function backWindowCanvas(ppm) {
   return c;
 }
 
+// Mask over the whole ceiling plane (u: x0 -> x1, v: zBack -> zFront): 1 in the open middle of each coffer, darker toward the beams
+// and the perimeter, a little darker still in the corners.
+function cofferMask(width) {
+  const C = CEILING, W = width, H = Math.round(width * ROOM.depth / ROOM.width);
+  const c = createCanvas(W, H), g = c.getContext("2d");
+  const X = (x) => (x - ROOM.x0) / ROOM.width * W, Z = (z) => (ROOM.zFront - z) / ROOM.depth * H;   // canvas row 0 = front (texture v = 1)
+  g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+  const p = C.perimeter, soft = .34;
+  const xEdges = [ROOM.x0 + p, ...C.xBeams.flatMap((x) => [x - C.beam / 2, x + C.beam / 2]), ROOM.x1 - p].sort((a, b) => a - b);
+  const zEdges = [ROOM.zFront - p, ...C.zBeams.flatMap((z) => [z + C.beam / 2, z - C.beam / 2]), ROOM.zBack + .1].sort((a, b) => b - a);
+  g.globalCompositeOperation = "multiply";
+  const band = (x0, y0, x1, y1, fromX, fromY, toX, toY) => {
+    const gr = g.createLinearGradient(fromX, fromY, toX, toY);
+    gr.addColorStop(0, "rgb(120,120,128)"); gr.addColorStop(.45, "rgb(205,205,210)"); gr.addColorStop(1, "#fff");
+    g.fillStyle = gr; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+  };
+  for (let i = 0; i < xEdges.length; i += 2) for (let j = 0; j < zEdges.length; j += 2) {
+    const ax = X(xEdges[i]), bx = X(xEdges[i + 1]), az = Z(zEdges[j]), bz = Z(zEdges[j + 1]);
+    const sx = soft / ROOM.width * W, sz = soft / ROOM.depth * H;
+    band(ax, az, ax + sx, bz, ax, 0, ax + sx, 0); band(bx - sx, az, bx, bz, bx, 0, bx - sx, 0);
+    band(ax, az, bx, az + sz, 0, az, 0, az + sz); band(ax, bz - sz, bx, bz, 0, bz, 0, bz - sz);
+  }
+  g.globalCompositeOperation = "source-over";
+  const tex = textureFrom(c, { srgb: false, repeat: false });
+  tex.colorSpace = THREE.NoColorSpace;
+  return tex;
+}
+
 export function buildRoom(ctx) {
   const { scene, batcher: B, materials: m, quality } = ctx;
   const out = { updaters: [], texturesToDispose: [] };
@@ -230,6 +258,10 @@ export function buildRoom(ctx) {
   const inkLacquer = pickMat(m, "lacquerInk", "paintedInk");
   const neonCyan = neonShared(ctx, NEON.cyan, 3.3), neonCoral = neonShared(ctx, NEON.coral, 3.1);
 
+  // Baked shop (ctx.baked, shop.js): the floor, walls, ceiling, back window and the interior of the front wall come from the GLB; this file
+  // then only builds the storefront (frames, sills, glass, doors, open/closed card) and the street.
+  out.floor = null;
+  if (!ctx.baked) {
   // ---------------------------------------------------------------- floor: light grey patterned cement tiles, ~0.31 m, aligned to the room
   const floorGeo = new THREE.PlaneGeometry(ROOM.width, ROOM.depth);
   floorGeo.setAttribute("uv1", floorGeo.attributes.uv.clone());
@@ -276,21 +308,28 @@ export function buildRoom(ctx) {
   }
   B.box(ROOM.width, .09, .03, frame, [ROOM.cx, .045, ROOM.zBack + .02], [0, 0, 0], { bevel: .004 });
 
-  // ---------------------------------------------------------------- front wall with openings (interior face cream, bulkheads ink)
+}
+    // ---------------------------------------------------------------- front wall with openings (interior face cream, bulkheads ink)
   const T = .3;
   const zc = zF + T / 2;
   const pillar = (x0, x1) => B.add(applyBoxUV(new THREE.BoxGeometry(x1 - x0, H, T), 1.6), m.wall, [(x0 + x1) / 2, H / 2, zc]);
-  pillar(ROOM.x0 - .3, FRONT.windowA.x0);
-  pillar(FRONT.windowA.x1, FRONT.door.x0);
-  pillar(FRONT.door.x1, FRONT.windowB.x0);
-  pillar(FRONT.windowB.x1, ROOM.x1 + .3);
+  if (!ctx.baked) {
+    pillar(ROOM.x0 - .3, FRONT.windowA.x0);
+    pillar(FRONT.windowA.x1, FRONT.door.x0);
+    pillar(FRONT.door.x1, FRONT.windowB.x0);
+    pillar(FRONT.windowB.x1, ROOM.x1 + .3);
+  }
   const bulk = (x0, x1) => B.add(applyBoxUV(new THREE.BoxGeometry(x1 - x0, FRONT.sill, T), 1.6), pickMat(m, "paintedInk", "paintedGreen"), [(x0 + x1) / 2, FRONT.sill / 2, zc]);
-  bulk(FRONT.windowA.x0, FRONT.windowA.x1);
-  bulk(FRONT.windowB.x0, FRONT.windowB.x1);
+  if (!ctx.baked) {
+    bulk(FRONT.windowA.x0, FRONT.windowA.x1);
+    bulk(FRONT.windowB.x0, FRONT.windowB.x1);
+  }
   const header = (x0, x1, y0) => B.add(applyBoxUV(new THREE.BoxGeometry(x1 - x0, H - y0, T), 1.6), m.wall, [(x0 + x1) / 2, y0 + (H - y0) / 2, zc]);
-  header(FRONT.windowA.x0, FRONT.windowA.x1, FRONT.lintel);
-  header(FRONT.windowB.x0, FRONT.windowB.x1, FRONT.lintel);
-  header(FRONT.door.x0, FRONT.door.x1, FRONT.lintel);
+  if (!ctx.baked) {
+    header(FRONT.windowA.x0, FRONT.windowA.x1, FRONT.lintel);
+    header(FRONT.windowB.x0, FRONT.windowB.x1, FRONT.lintel);
+    header(FRONT.door.x0, FRONT.door.x1, FRONT.lintel);
+  }
   // exterior skin: teal pillars and headers so the shop-front reads as one bold colour block (coral awnings + kick panels, ink frames)
   {
     const skin = new THREE.MeshStandardMaterial({ color: 0x0c8693, roughness: .85, name: "facadeTeal" }); // deeper than the interior teal: it sits in direct sun
@@ -385,11 +424,19 @@ export function buildRoom(ctx) {
   string.position.y = .13; signPivot.add(string);
   scene.add(signPivot);
 
+  if (!ctx.baked) {
   // ---------------------------------------------------------------- ceiling (owner's plans, photos 23-24): deep-blue coffers between sky-blue
   // downstand beams, two long fluorescent tubes in white housings per coffer. The coffer field is one plane (it blocks the sun: daylight
   // enters through the windows only); beams, housings and tubes are static-batched (3 draws). The spot lights of lighting.js sit inside the
   // coffers and read as the tubes' light.
   const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.width, ROOM.depth), pickMat(m, "ceilingDeep", "ceilingPlain"));   // material name "ceilingSky": left out of the floor mirror
+  // baked coffer shading: each coffer darkens softly into its corners and along the beams (painted once into a mask that multiplies the
+  // colour AND the glow), so the ceiling reads as recessed panels instead of one flat blue sheet. No per-frame cost.
+  if (ceiling.material.name === "ceilingSky") {
+    const mask = cofferMask(quality.id === "low" ? 256 : 512);
+    ceiling.material.map = mask; ceiling.material.emissiveMap = mask; ceiling.material.needsUpdate = true;
+    ctx.owned.push(mask);
+  }
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.set(ROOM.cx, H, ROOM.cz);
   ceiling.receiveShadow = false;
@@ -434,7 +481,8 @@ export function buildRoom(ctx) {
     for (const x of [w.x0 - .025, w.x1 + .025]) B.box(.05, wh + .1, .05, steel, [x, (w.y0 + w.y1) / 2, ROOM.zBack + .025], [0, 0, 0], { bevel: .004, cast: false });
   }
 
-  // ---------------------------------------------------------------- exterior: facade, awnings, pavement, street
+}
+    // ---------------------------------------------------------------- exterior: facade, awnings, pavement, street
   const exterior = new THREE.Group();
   const facade = new THREE.Mesh(applyBoxUV(new THREE.BoxGeometry(ROOM.width + 1.2, 1.3, .24), 1.6), frame);
   facade.position.set(ROOM.cx, H + .62, zF + .12); facade.castShadow = true; facade.receiveShadow = true; exterior.add(facade);

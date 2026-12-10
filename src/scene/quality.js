@@ -8,6 +8,8 @@
 //   smaa        - SMAA edge anti-aliasing after the grade (3 extra full-screen passes: no tier uses it any more, high has 4x MSAA)
 //   fxaa        - edge-adaptive FXAA-lite inside the grade pass (medium and low: 0 extra passes, 4 taps on flat areas)
 //   bloomStrength / bloomRadius / bloomThreshold - HDR bloom (neon + windows + sun glints)
+//   probe       - box-projected reflections of the lit shop on the floor (one cube capture after arrival; tiers without the planar mirror)
+//   taa         - temporal anti-aliasing while the camera is still (postfx.js): supersampled edges at rest for ~2 cheap full-screen passes
 //   bloomScale  - resolution factor of the bloom chain (.5 on medium: the glow is soft anyway, the chain costs a quarter)
 //   skyFill     - cool shadow-free "sky" directional fill (coloured shadows). Cheap (no shadow map), so every tier has it
 //   rim         - narrow cool spot that outlines the shopkeeper against the warm key (a SpotLight: medium / high only)
@@ -32,7 +34,7 @@ export const TIERS = {
   medium: {
     id: "medium", textureSize: 1024, coverSize: 768, shadowMap: 1024, dprCap: 1.5, msaa: 0,
     ao: false, reflections: false, bloom: true, grade: 1, dof: false, shafts: true, dust: 220, spots: 3, anisotropy: 4, spotShadows: 0,
-    sharpen: 0, smaa: false, fxaa: true, bloomStrength: .15, bloomRadius: .5, bloomThreshold: 2.5, bloomScale: .5, skyFill: true, rim: true, streetBounce: false, hazeFog: true, envSize: 128, sunSoft: 2, dapple: true,
+    sharpen: 0, smaa: false, fxaa: true, taa: true, probe: true, bloomStrength: .15, bloomRadius: .5, bloomThreshold: 2.5, bloomScale: .5, skyFill: true, rim: true, streetBounce: false, hazeFog: true, envSize: 128, sunSoft: 2, dapple: true,
     aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false
   },
   low: {

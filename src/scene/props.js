@@ -30,10 +30,12 @@ const lacquer = (ctx, hex, rough = .35) => { const mat = new THREE.MeshPhysicalM
 // ---------------------------------------------------------------------------------------------
 // Turntable on the counter (modern deck: ink body, cream plate, spinning record, tonearm resting on the groove)
 // ---------------------------------------------------------------------------------------------
-export function buildTurntable(ctx, position) {
+// decorative: a second deck (the photos' counters carry several): no pick, no animation, merged per material (a few draws)
+export function buildTurntable(ctx, position, { decorative = false, rotationY = 0 } = {}) {
   const m = ctx.materials;
   const group = new THREE.Group();
   group.position.set(...position);
+  group.rotation.y = rotationY;
   const ink = pickMat(m, "lacquerInk", "plasticBlack");
   mesh(woodBox(.46, .06, .37, { bevel: .02, tile: .5 }), ink, { position: [0, .03, 0], parent: group });
   mesh(woodBox(.44, .012, .35, { bevel: .005, tile: .5 }), pickMat(m, "lacquerPaper", "plasticBeige"), { position: [0, .066, 0], parent: group });
@@ -84,6 +86,13 @@ export function buildTurntable(ctx, position) {
   vu.forEach((bar) => { bar.geometry = bar.geometry.clone(); bar.geometry.translate(0, .01, 0); bar.position.y = .073; });
   ctx.pulse = ctx.pulse || [];
   let amp = 0;
+  if (decorative) {
+    platter.rotation.y = 1.3; arm.rotation.y = -.3;
+    for (const sub of [platter, arm]) { sub.updateMatrix(); bakeStatic(sub); }
+    bakeStatic(group, [platter, arm]);
+    ctx.scene.add(group);
+    return group;
+  }
   group.userData.pick = { kind: "turntable", id: "main" };
   group.userData.update = (dt, elapsed, state) => {
     if (state.playing) platter.rotation.y -= dt * 3.49;
@@ -130,8 +139,9 @@ export function buildCounterClutter(ctx) {
   const y = COUNTER.height;
   const x0 = COUNTER.x, z0 = COUNTER.z;
   const ink = pickMat(m, "lacquerInk", "plasticBlack");
-  // POS tablet on a stand (screen glows)
+  // POS tablet on a stand (screen glows); the baked shop has a cash register there instead
   const rx = x0 - .84, rz = z0 - .02;
+  if (!ctx.baked) {
   B.add(new THREE.CylinderGeometry(.11, .12, .02, 28), m.steel, [rx, y + .01, rz]);
   B.add(new THREE.CylinderGeometry(.018, .022, .2, 12), m.steel, [rx, y + .12, rz]);
   const tablet = new THREE.Group();
@@ -146,6 +156,7 @@ export function buildCounterClutter(ctx) {
   B.add(new THREE.CylinderGeometry(.012, .012, .006, 12), pickMat(m, "plasticCoral", "paintedCoral"), [rx + .27, y + .025, rz + .1], [0, 0, 0], { cast: false });
   B.box(.14, .1, .12, pickMat(m, "plasticBeige", "paintedCream"), [rx - .26, y + .05, rz], [0, .2, 0], { bevel: .012 });
   B.box(.1, .004, .05, m.paper, [rx - .26, y + .102, rz - .01], [.35, .2, 0], { bevel: .001, cast: false });
+  }
   // pen cup + call bell (sun) + mug (coral)
   const cup = new THREE.CylinderGeometry(.035, .03, .08, 16);
   B.add(cup, pickMat(m, "paintedInk", "paintedGreen"), [x0 - .62, y + .04, z0 - .22]);
@@ -329,30 +340,35 @@ export function buildAppsRack(ctx, applications) {
   const cols = 4, rows = Math.ceil(applications.length / cols);
   const pitch = .62, rowGap = .9, w = pitch * cols + .14;
   const baseY = .98;
-  const ink = pickMat(m, "paintedInk", "paintedGreen");
-  const cream = pickMat(m, "lacquerPaper", "paintedCream");
+  // baked shop: the rack is joinery in the shop's dark-stained timber (no lacquer colour blocks, no light lines); the SOPP AGENTS sign stays
+  const wood = ctx.baked?.plainMaterial("wood_dark"), woodMid = ctx.baked?.plainMaterial("wood");
+  const ink = wood || pickMat(m, "paintedInk", "paintedGreen");
+  const cream = woodMid || pickMat(m, "lacquerPaper", "paintedCream");
   const neonMint = neonOf(ctx, NEON.mint, 3), neonCyan = neonOf(ctx, NEON.cyan, 3.2);
   const caseInk = m.blackMetal;
+  const lines = !ctx.baked;
   // unit: ink back board, cream ledges, ink side cheeks, vertical light lines
   B.box(.05, 2.45, w, ink, [x + .02, 1.7, zc], [0, 0, 0], { bevel: .006 });
-  B.add(new THREE.BoxGeometry(.04, 2.45, w - .06), pickMat(m, "lacquerViolet", "paintedViolet"), [x - .005, 1.7, zc]);
+  B.add(new THREE.BoxGeometry(.04, 2.45, w - .06), wood ? ctx.baked.plainMaterial("pegboard") : pickMat(m, "lacquerViolet", "paintedViolet"), [x - .005, 1.7, zc]);
   for (let r = 0; r <= rows; r++) B.box(.26, .04, w, cream, [x - .12, baseY + r * rowGap, zc], [0, 0, 0], { bevel: .006, grain: "z" });
-  for (let r = 0; r <= rows; r++) B.add(new THREE.BoxGeometry(.012, .012, w - .1), r % 2 ? neonMint : neonCyan, [x - .25, baseY + r * rowGap - .028, zc], [0, 0, 0], { cast: false, receive: false });
+  if (lines) for (let r = 0; r <= rows; r++) B.add(new THREE.BoxGeometry(.012, .012, w - .1), r % 2 ? neonMint : neonCyan, [x - .25, baseY + r * rowGap - .028, zc], [0, 0, 0], { cast: false, receive: false });
   for (const sz of [-w / 2 + .02, w / 2 - .02]) B.box(.26, 2.45, .04, ink, [x - .12, 1.7, zc + sz], [0, 0, 0], { bevel: .006, grain: "y" });
-  for (const sz of [-w / 2 + .045, w / 2 - .045]) B.add(new THREE.BoxGeometry(.012, 2.3, .012), neonCyan, [x - .252, 1.7, zc + sz], [0, 0, 0], { cast: false, receive: false });
+  if (lines) for (const sz of [-w / 2 + .045, w / 2 - .045]) B.add(new THREE.BoxGeometry(.012, 2.3, .012), neonCyan, [x - .252, 1.7, zc + sz], [0, 0, 0], { cast: false, receive: false });
   // storage cabinet under the rack: ink carcass, colour-blocked lacquer doors (mint / coral) with ink pulls, a cyan rim under the cream top,
   // a sun kick stripe and two stickers (v1 had four plain navy doors that read as a dead mass)
   B.box(.34, .9, w - .04, ink, [x - .13, .45, zc], [0, 0, 0], { bevel: .008 });
   const doors = 4, doorW = (w - .14) / doors;
-  const doorMats = [pickMat(m, "lacquerMint", "paintedMint"), pickMat(m, "lacquerCoral", "paintedCoral")];
+  const doorMats = woodMid ? [woodMid, woodMid] : [pickMat(m, "lacquerMint", "paintedMint"), pickMat(m, "lacquerCoral", "paintedCoral")];
   const pullMat = pickMat(m, "lacquerInk", "paintedInk");
   for (let i = 0; i < doors; i++) {
     const dz = zc - w / 2 + .07 + doorW * (i + .5);
     B.box(.012, .74, doorW - .035, doorMats[i % 2], [x - .303, .45, dz], [0, 0, 0], { bevel: .004 });
     B.box(.014, .1, .012, pullMat, [x - .318, .55, dz + (i % 2 ? -1 : 1) * (doorW / 2 - .06)], [0, 0, 0], { bevel: .003 });
   }
-  B.box(.012, .03, w - .12, pickMat(m, "lacquerCyan", "paintedCyan"), [x - .306, .861, zc], [0, 0, 0], { bevel: .003 });
-  B.box(.012, .035, w - .12, pickMat(m, "lacquerSun", "paintedSun"), [x - .306, .045, zc], [0, 0, 0], { bevel: .003 });
+  if (lines) {
+    B.box(.012, .03, w - .12, pickMat(m, "lacquerCyan", "paintedCyan"), [x - .306, .861, zc], [0, 0, 0], { bevel: .003 });
+    B.box(.012, .035, w - .12, pickMat(m, "lacquerSun", "paintedSun"), [x - .306, .045, zc], [0, 0, 0], { bevel: .003 });
+  }
   ctx.sticker(3, [x - .311, .3, zc - doorW * 1.5 - .02], [0, -PI / 2, .05], .15);
   ctx.sticker(15, [x - .311, .62, zc + doorW * .5 + .04], [0, -PI / 2, -.06], .15);
   B.box(.36, .035, w - .02, cream, [x - .13, .915, zc], [0, 0, 0], { bevel: .006, grain: "z" });
@@ -371,7 +387,7 @@ export function buildAppsRack(ctx, applications) {
       g.fillText(lang === "fr" ? "APPLICATIONS WEB · RAYON INDÉPENDANT" : "WEB APPLICATIONS · INDEPENDENT RACK", 768, 205);
       return c;
     },
-    width: 2.1, height: .35, position: [x - .26, 3.02, zc], rotationY: -PI / 2, emissive: .9
+    width: 2.1, height: .35, position: [x - .26, ctx.baked ? 2.84 : 3.02, zc], rotationY: -PI / 2, emissive: .9   // (baked: under the ceiling beams)
   });
   // cases
   applications.forEach((app, i) => {
@@ -694,6 +710,7 @@ function rugTexture() {
 }
 
 export function buildListeningCorner(ctx) {
+  if (ctx.baked) return;   // the baked shop's lounge (leather sofa on a rug) replaces the armchair corner
   const m = ctx.materials, B = ctx.batcher;
   const x = -2.25, z = -4.55;
   const ink = pickMat(m, "paintedInk", "paintedGreen");

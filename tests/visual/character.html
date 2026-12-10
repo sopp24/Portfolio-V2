@@ -17,6 +17,11 @@
 //   mat=<material>:<part,part|*|clothes>[:<rrggbb>]   force a material on parts (repeatable). `clothes` = every part that is not skin / hair / shoes.
 //                    The optional colour re-tints the vertex colours (keeps the baked AO) so red / black / orange leather and nylon can be tested on
 //                    the old characters. e.g. mat=leather:jacket:c8141e&mat=metal:shoeL,shoeR:d4af37
+//   light=warm       a neutral warm interior rig (tungsten key from above-front, warm bounce, dim cool fill, env 0.3, neutral tone map at
+//                    exposure 0.9): a stand-in for the baked, warm shop lighting, to check the characters under both rigs
+//   pose=counter|wave|talk|browse|cd   the exact poses of the shop (src/scene/people.js applyShopkeeperPose / applyCustomerPose):
+//                    counter = the shopkeeper at rest, wave = greeting wave, talk = talking (gestures + jaw), browse = customer A at the crate,
+//                    cd = customer B reaching to the CD shelf.  t=<seconds> freezes the animation clock (repeatable screenshots).
 //   swatch=<material>[:<rrggbb>],...   material swatches (a folded cloth cylinder + a sphere per entry, no character loaded), e.g.
 //                    swatch=leather:c8141e,leather:15151a,denim:4a6890,nylon:f08a1e,metal:d4af37,metal:c8ccd2,skin:6b4630,hair:101014
 import * as THREE from "three";
@@ -25,21 +30,30 @@ import { createCharacterMaterial } from "../../src/scene/character-core.js";
 const q = new URLSearchParams(location.search);
 window.__logs = [];
 window.addEventListener("error", (e) => window.__logs.push("ERR " + e.message));
-const day = q.get("light") === "day";
+const day = q.get("light") === "day", warm = q.get("light") === "warm";
 const canvas = document.getElementById("c");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight, false);
-renderer.toneMapping = day ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = +(q.get("exp") || (day ? 0.8 : 1));
+renderer.toneMapping = day || warm ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = +(q.get("exp") || (day ? 0.8 : warm ? 0.9 : 1));
 renderer.shadowMap.enabled = true;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(q.get("bg") ? "#" + q.get("bg") : day ? 0xbcd3e4 : 0x202226);
-scene.environment = createEnvironment(renderer); scene.environmentIntensity = +(q.get("env") || (day ? 0.36 : 0.5));
+scene.background = new THREE.Color(q.get("bg") ? "#" + q.get("bg") : day ? 0xbcd3e4 : warm ? 0x3a2c22 : 0x202226);
+scene.environment = createEnvironment(renderer); scene.environmentIntensity = +(q.get("env") || (day ? 0.36 : warm ? 0.3 : 0.5));
 const swatchSpec = q.get("swatch");
 const cam = (q.get("cam") || (swatchSpec ? "0,0.9,2.3" : "0,1.68,.7")).split(",").map(Number), tgt = (q.get("target") || (swatchSpec ? "0,0.55,0" : "0,1.66,0")).split(",").map(Number);
 const camera = new THREE.PerspectiveCamera(+(q.get("fov") || (swatchSpec ? 32 : 28)), innerWidth / innerHeight, .05, 50);
 camera.position.set(...cam); camera.lookAt(...tgt);
-if (day) {
+if (warm) {
+  // warm interior: track spots / pendant lamps (about 3000 K) from above and in front, a warm floor and wood bounce, a dim neutral fill
+  const key = new THREE.DirectionalLight(0xffc98f, +(q.get("key") || 4.2)); key.position.set(0.8, 2.6, 2.0); key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02;
+  Object.assign(key.shadow.camera, { left: -1.4, right: 1.4, top: 2.2, bottom: -0.4, near: 0.5, far: 9 }); key.shadow.camera.updateProjectionMatrix();
+  const bounce = new THREE.DirectionalLight(0xe8a066, 0.8); bounce.position.set(-0.3, -1.0, 1.4);
+  const fill = new THREE.DirectionalLight(0xd8d2c8, 0.45); fill.position.set(-1.6, 1.6, 0.6);
+  const back = new THREE.DirectionalLight(0xffd2a0, 0.9); back.position.set(-0.8, 2.2, -1.8);
+  scene.add(key, bounce, fill, back);
+} else if (day) {
   // the shop's sun comes through the storefront (front, left, high), the cool sky fill from the other side, the warm bounce from the floor
   const sun = new THREE.DirectionalLight(0xffdba6, +(q.get("key") || 6)); sun.position.set(-1.7, 1.9, 2.6); sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
@@ -59,6 +73,8 @@ const linear = (hex) => new THREE.Color("#" + hex);
 let ch = null;
 const look = new THREE.Vector3(...(q.get("look") || "0.6,1.7,3").split(",").map(Number));
 const pose = q.get("pose");
+const fixedT = q.get("t") === null ? null : +q.get("t");
+const people = ["counter", "wave", "talk", "browse", "cd"].includes(pose) ? await import("../../src/scene/people.js") : null;
 
 if (swatchSpec) {
   // ---- material swatches ------------------------------------------------------------------------------
@@ -130,7 +146,12 @@ window.__ready = true;
 let last = performance.now(), t = 0;
 function frame() {
   const now = performance.now(); const dt = Math.min(.05, (now - last) / 1000); last = now; t += dt;
-  if (ch) ch.animateFace(dt, t, { lookAt: look, look: 1, talk: pose === 'talk' ? 1 : 0 });
+  const tt = fixedT ?? t;
+  if (ch && people && (pose === "browse" || pose === "cd")) { for (let i = 0; i < (fixedT !== null ? 20 : 1); i++) people.applyCustomerPose(ch, pose === "browse" ? "browser" : "cd", fixedT !== null ? 0.05 : dt, tt); }
+  else if (ch && people) {
+    people.applyShopkeeperPose(ch, tt, { greeting: pose === "wave" ? 1 : 0, talking: pose === "talk" ? 1 : 0 });
+    ch.animateFace(dt, tt, { lookAt: look, look: 0.8, talk: pose === "talk" ? 1 : 0, headYawLimit: 0.8 });
+  } else if (ch) ch.animateFace(dt, tt, { lookAt: look, look: 1, talk: pose === 'talk' ? 1 : 0 });
   renderer.render(scene, camera); requestAnimationFrame(frame);
 }
 frame();
