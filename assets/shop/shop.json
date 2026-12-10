@@ -7,7 +7,7 @@
    "2048": "lightmap-2k.webp",
    "1024": "lightmap-1k.webp"
   },
-  "scale": 4.79834,
+  "scale": 3.45624,
   "encoding": "srgb",
   "note": "texel = srgb(irradiance / scale); the runtime multiplies by scale (and pi: three.js divides indirect diffuse by pi)"
  },
@@ -476,9 +476,9 @@
   }
  ],
  "bake": {
-  "size": 1024,
-  "samples": 32,
-  "seconds": 139,
+  "size": 2048,
+  "samples": 80,
+  "seconds": 936,
   "denoise": "OIDN (compositor, normal guide)",
   "blender": "5.3.0",
   "faces": 4132
