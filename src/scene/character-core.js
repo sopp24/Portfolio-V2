@@ -51,6 +51,12 @@ export function buildGeometry(manifest, part, buffer) {
   g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   g.setAttribute("skinIndex", new THREE.BufferAttribute(skinIndex, 4));
   g.setAttribute("skinWeight", new THREE.BufferAttribute(skinWeight, 4));
+  // optional per-vertex density (one byte; the beard's hair density, see beardMaterial)
+  if (part.dens !== undefined) {
+    const d8 = new Uint8Array(buffer, part.dens, n), dens = new Float32Array(n);
+    for (let v = 0; v < n; v++) dens[v] = d8[v] / 255;
+    g.setAttribute("density", new THREE.BufferAttribute(dens, 1));
+  }
   g.setIndex(new THREE.BufferAttribute(new Uint16Array(idx), 1));
   g.computeBoundingSphere();
   g.computeBoundingBox();
@@ -238,6 +244,53 @@ function knitTexture() {
   knitTex.userData.mean = meanG / (W * H);
   return knitTex;
 }
+// Stubble / short beard hairs: STUBBLE_HAIRS short, slightly curved, tapered strokes per tile (a tile is ~9 mm on the face at the beard's scale:
+// hairs ~1.5-2.4 mm long, ~0.12 mm thick), lying roughly along the texture's v axis (down the face in the front and side projections).
+// R = height (round hair profile, tapering to the tip), G = coverage (anti-aliased stroke mask), B = the random id (0..1) of the lowest-id hair
+// covering the texel (1 = bare skin): the shader shows a hair where its id is below the local density, so a sparse edge has fewer hairs, not
+// lighter ones. userData.k: the Poisson constant of the coverage, cover(density) = 1 - exp(-k density) (the average tone at distance).
+export const STUBBLE_HAIRS = 22;   // hairs across one tile (spacing), for the footprint fade
+let stubbleTex = null;
+function stubbleTexture() {
+  if (stubbleTex) return stubbleTex;
+  const S = 256, rnd = rng(4242), N = 460;
+  const Hh = new Float32Array(S * S), G = new Float32Array(S * S), B = new Float32Array(S * S).fill(1);
+  for (let k = 0; k < N; k++) {
+    const id = rnd();
+    const cx = rnd() * S, cy = rnd() * S;
+    const L = (0.16 + 0.1 * rnd()) * S, ang = (rnd() - 0.5) * 0.9, bend = (rnd() - 0.5) * 0.16 * L, w0 = (0.006 + 0.0025 * rnd()) * S;
+    const dx = Math.sin(ang), dy = Math.cos(ang);
+    const pts = [];
+    for (let i = 0; i <= 6; i++) { const t = i / 6 - 0.5; const b = bend * (1 - 4 * t * t); pts.push([cx + dx * L * t + dy * b, cy + dy * L * t - dx * b]); }
+    const minX = Math.floor(Math.min(...pts.map((q) => q[0])) - w0 - 2), maxX = Math.ceil(Math.max(...pts.map((q) => q[0])) + w0 + 2);
+    const minY = Math.floor(Math.min(...pts.map((q) => q[1])) - w0 - 2), maxY = Math.ceil(Math.max(...pts.map((q) => q[1])) + w0 + 2);
+    for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
+      let best = Infinity, bt = 0;
+      for (let i = 0; i < 6; i++) {
+        const a = pts[i], b = pts[i + 1], ex = b[0] - a[0], ey = b[1] - a[1], l2 = ex * ex + ey * ey || 1e-6;
+        const t = Math.min(1, Math.max(0, ((x + 0.5 - a[0]) * ex + (y + 0.5 - a[1]) * ey) / l2));
+        const d = Math.hypot(x + 0.5 - a[0] - ex * t, y + 0.5 - a[1] - ey * t);
+        if (d < best) { best = d; bt = (i + t) / 6; }
+      }
+      const w = w0 * (1 - 0.65 * bt);                           // root at the top end (hair lies down), tapering to the tip
+      if (best > w + 1) continue;
+      const o = (((y % S) + S) % S) * S + (((x % S) + S) % S);
+      const m = Math.min(1, Math.max(0, w + 0.5 - best));
+      const h = Math.sqrt(Math.max(0, 1 - (best / Math.max(w, 0.5)) ** 2)) * (1 - 0.4 * bt);
+      G[o] = Math.max(G[o], m); Hh[o] = Math.max(Hh[o], h);
+      if (m > 0.3) B[o] = Math.min(B[o], id);
+    }
+  }
+  const data = new Uint8Array(S * S * 4);
+  let cover = 0;
+  for (let o = 0; o < S * S; o++) {
+    data[o * 4] = Math.round(Hh[o] * 255); data[o * 4 + 1] = Math.round(G[o] * 255); data[o * 4 + 2] = Math.round(B[o] * 255); data[o * 4 + 3] = 255;
+    cover += G[o];
+  }
+  stubbleTex = dataTexture(data, S);
+  stubbleTex.userData.k = -Math.log(Math.max(1e-3, 1 - cover / (S * S)));
+  return stubbleTex;
+}
 function blurWrapped2(src, W, H) {
   const out = new Float32Array(src.length);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -326,15 +379,18 @@ const colorOf = (c) => new THREE.Color(c);
 export function patchCharacterMaterial(material, opts = {}) {
   const o = {
     detailScale: 60, detailBump: 0.4, detailAlbedo: 0.0, sss: null, rim: null, key: "char", detail: 2,
-    env: null, sat: 1, floor: 0, sheenTint: 0, grain: null, twill: null, knit: null, print: null, wash: null, pores: null, adapt: null, rimOcc: 0, lips: null, ...opts
+    env: null, sat: 1, floor: 0, sheenTint: 0, grain: null, twill: null, knit: null, print: null, wash: null, pores: null, adapt: null, rimOcc: 0, lips: null,
+    stubble: null, ...opts
   };
   const detail = o.detail;
   const legacyBump = detail >= 1 && o.detailBump > 0;
   const legacyAlbedo = detail >= 2 && o.detailAlbedo > 0;
   const useGrain = !!o.grain && detail >= 1, useTwill = !!o.twill && detail >= 1, useWash = !!o.wash && detail >= 1, usePores = !!o.pores && detail >= 2;
   const useKnit = !!o.knit && detail >= 1, usePrint = !!o.print && detail >= 1;
+  // stubble: the density attribute is always read (low tier: the average tone only); the hair strokes need a texture fetch (medium and up)
+  const stub = o.stubble, useStubTex = !!stub && detail >= 1;
   const useFbm = legacyBump || legacyAlbedo || useWash || usePores;
-  const useTri = useFbm || useGrain || useTwill || useKnit || usePrint;
+  const useTri = useFbm || useGrain || useTwill || useKnit || usePrint || useStubTex;
   const sss = o.sss, rim = o.rim, adapt = o.adapt, lips = o.lips, rimOcc = o.rimOcc > 0 && !!rim;
   const twillMean = useTwill ? twillTexture().userData.mean.toFixed(4) : "0.25";
   const knitMean = useKnit ? knitTexture().userData.mean.toFixed(4) : "0.3";
@@ -354,6 +410,11 @@ export function patchCharacterMaterial(material, opts = {}) {
   if (rimOcc) uniforms.uRimOcc = { value: o.rimOcc };
   if (lips) Object.assign(uniforms, { uLipC: { value: new THREE.Vector3(...lips.c) }, uLipR: { value: new THREE.Vector3(...lips.r) }, uLipGloss: { value: lips.gloss ?? 0.6 }, uLipRatio: { value: lips.ratio ?? 2 } });
   if (usePores) Object.assign(uniforms, { uPoreScale: { value: o.pores.scale }, uPoreBump: { value: o.pores.bump } });
+  if (stub) Object.assign(uniforms, {
+    uStubHair: { value: stub.hair instanceof THREE.Color ? stub.hair : colorOf(stub.hair) }, uStubK: { value: stubbleTexture().userData.k }, uStubScale: { value: stub.scale ?? 110 }, uStubBump: { value: stub.bump ?? 0.5 },
+    uStubSkin: { value: stub.skin ?? 0.85 }
+  });
+  if (useStubTex) uniforms.tStub = { value: stubbleTexture() };
   if (useGrain) Object.assign(uniforms, {
     tGrain: { value: grainTexture() }, uGrainScale: { value: o.grain.scale }, uGrainBump: { value: o.grain.bump }, uGrainTone: { value: o.grain.tone ?? 0.05 }, uGrainRough: { value: o.grain.rough ?? 0.15 }
   });
@@ -375,7 +436,8 @@ export function patchCharacterMaterial(material, opts = {}) {
   });
 
   // ---- vertex ----
-  const vertexHook = "#include <begin_vertex>\nvObjPos = position; vObjNrm = normal;";
+  const vertexHook = "#include <begin_vertex>\nvObjPos = position; vObjNrm = normal;" + (stub ? " vDens = density;" : "");
+  const vertPars = VERT_PARS + (stub ? "\nattribute float density; varying float vDens;" : "");
 
   // ---- fragment: declarations ----
   let pars = `
@@ -388,6 +450,7 @@ ${PERTURB}`;
   if (useFbm) pars += "\nuniform sampler2D tDetail; uniform float uDetailScale; uniform float uDetailBump; uniform float uDetailAlbedo;";
   if (useWash) pars += "\nuniform float uWashScale; uniform float uWash;";
   if (usePores) pars += "\nuniform float uPoreScale; uniform float uPoreBump;";
+  if (stub) pars += "\nvarying float vDens; uniform vec3 uStubHair; uniform float uStubK; uniform float uStubScale; uniform float uStubBump; uniform float uStubSkin;" + (useStubTex ? " uniform sampler2D tStub;" : "");
   if (useGrain) pars += "\nuniform sampler2D tGrain; uniform float uGrainScale; uniform float uGrainBump; uniform float uGrainTone; uniform float uGrainRough;";
   if (useTwill) pars += "\nuniform sampler2D tTwill; uniform float uTwillScale; uniform float uTwillBump; uniform float uTwillTone;";
   if (rimOcc) pars += "\nuniform float uRimOcc;";
@@ -433,6 +496,20 @@ ${PERTURB}`;
     diffuseColor.rgb = mix(diffuseColor.rgb, uPrintColor * pl * 1.6, mix(${printMean}, pd, pf) * uPrintAmount * smoothstep(0.3, 0.55, pl));   // light lining only (not the denim roll)
   }
 `;
+  if (stub) {
+    // the vertex colour holds the skin under the beard, vDens the hair density. Far: the average tone (Poisson coverage of the hairs); near: each
+    // hair whose id is below the local density is drawn in the hair colour over the (slightly shadowed) skin, faded in by pixel footprint.
+    albedo += `  float cDens = clamp(vDens, 0.0, 1.0);
+  vec3 cSkinU = diffuseColor.rgb * uStubSkin;
+  float cCover = 1.0 - exp(-uStubK * cDens);
+`;
+    if (useStubTex) albedo += `  vec3 cStub = triTex(tStub, vObjPos * uStubScale, cW);
+  float cStubFade = 1.0 - smoothstep(0.6, 1.6, cFoot * uStubScale * ${STUBBLE_HAIRS}.0);   // hair spacings per pixel
+  float cHairM = cStub.g * (1.0 - smoothstep(cDens - 0.06, cDens + 0.02, cStub.b));
+  diffuseColor.rgb = mix(mix(cSkinU, uStubHair, cCover), mix(cSkinU, uStubHair * (0.75 + 0.5 * cStub.r), cHairM), cStubFade);
+`;
+    else albedo += "  diffuseColor.rgb = mix(cSkinU, uStubHair, cCover);\n";
+  }
   if (legacyAlbedo) albedo += "  diffuseColor.rgb *= 1.0 + (triTex(tDetail, vObjPos * uDetailScale * 0.5, cW).r - 0.5) * uDetailAlbedo;\n";
   if (adapt) albedo += `  float cDark = 1.0 - smoothstep(0.012, 0.075, dot(diffuseColor.rgb, ${GLSL_LUMA}));   // near-black hair (1) .. blond / light hair (0)
   gSSS = mix(uSSSLight, uSSSDark, cDark);
@@ -452,11 +529,12 @@ ${PERTURB}`;
 
   // ---- fragment: normal stage ----
   let normalStage = "#include <normal_fragment_maps>\n";
-  if (legacyBump || useGrain || useTwill || usePores || useKnit) {
+  if (legacyBump || useGrain || useTwill || usePores || useKnit || useStubTex) {
     normalStage += "  {\n    vec2 dHn = vec2(0.0);   // distance-independent slopes (height per cell/thread length), faded by footprint\n";
     if (useGrain) normalStage += `    dHn += vec2(dFdx(cGrain.r), dFdy(cGrain.r)) * (uGrainBump * cGrainFade / max(cFoot * uGrainScale * ${GRAIN_CELLS}.0, 1e-5));\n`;
     if (useTwill) normalStage += `    dHn += vec2(dFdx(cTwill.r), dFdy(cTwill.r)) * (uTwillBump * cTwillFade / max(cFoot * uTwillScale * ${TWILL_THREADS}.0, 1e-5));\n`;
     if (useKnit) normalStage += `    dHn += vec2(dFdx(cKnit.r), dFdy(cKnit.r)) * (uKnitBump * cKnitFade / max(cFoot * uKnitScale * ${KNIT_COLS}.0, 1e-5));\n`;
+    if (useStubTex) normalStage += `    { float sh = cStub.r * (1.0 - smoothstep(cDens - 0.06, cDens + 0.02, cStub.b)); dHn += vec2(dFdx(sh), dFdy(sh)) * (uStubBump * cStubFade / max(cFoot * uStubScale * ${STUBBLE_HAIRS}.0, 1e-5)); }\n`;
     if (usePores) normalStage += `    {
       float ph = triTex(tDetail, vObjPos * uPoreScale, cW).r;
       float pf = 1.0 - smoothstep(0.3, 0.75, cFoot * uPoreScale * 64.0);   // finest fbm cells per pixel
@@ -493,12 +571,12 @@ ${PERTURB}`;
   if (uRimStrength > 0.0) totalEmissiveRadiance += ${rimColor} * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), uRimPower) * uRimStrength${rimOcc ? ` * pow(clamp(dot(diffuseColor.rgb, ${GLSL_LUMA}) / uRimOcc, 0.0, 1.0), 2.0)` : ""};`;
 
   const sssTarget = "reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );";
-  const signature = hash32([pars, albedo, roughness, normalStage, physicalStage, envStage, rimStage, sss ? "sss" : "", hasPhysicalStage ? "ps" : ""].join("|"));
+  const signature = hash32([vertPars, vertexHook, pars, albedo, roughness, normalStage, physicalStage, envStage, rimStage, sss ? "sss" : "", hasPhysicalStage ? "ps" : ""].join("|"));
 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\n" + VERT_PARS)
+      .replace("#include <common>", "#include <common>\n" + vertPars)
       .replace("#include <begin_vertex>", vertexHook);
     let physical = THREE.ShaderChunk.lights_physical_pars_fragment;
     if (sss) {
@@ -691,10 +769,21 @@ export function ginghamMaterial({ tier = "high", color = 0x5a7ee0 } = {}) {
   return patchCharacterMaterial(m, { detailScale: 120, detailBump: 0.5, detail: detailOf(tier), print: { scale: 40, color, amount: 0.62, pattern: "check" }, key: "gingham" });
 }
 
-// Short beard / stubble: matte, a soft sheen tinted by the hair colour (a black beard stays black, no grey veil), a fine fibre bump at close range.
-export function beardMaterial({ tier = "high" } = {}) {
-  const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.86, metalness: 0, sheen: 0.12, sheenColor: new THREE.Color(0x6a6c72), sheenRoughness: 0.7, specularIntensity: 0.25, name: "beard" });
-  return patchCharacterMaterial(m, { detailScale: 260, detailBump: 0.2, detail: detailOf(tier), env: { spec: 0.4 }, key: "beard" });
+// Short beard / stubble (realism kit): the part's vertex colour is the skin under the beard and its density attribute the hair density
+// (scripts/characters/realism.js beardPart). The shader draws short hairs (stubbleTexture) over the skin, as many as the density asks for, so the
+// edge is sparse instead of a painted slab; far away the average tone. Matte: very rough, a faint neutral sheen (a black beard stays black), a
+// fine hair bump at close range, drawn slightly in front of the skin (polygon offset) where its shell thins out over it.
+// hair: sRGB [r, g, b] of the beard hair (manifest style.beard.hair).
+export function beardMaterial({ tier = "high", hair = null } = {}) {
+  const m = new THREE.MeshPhysicalMaterial({
+    vertexColors: true, roughness: 0.9, metalness: 0, sheen: 0.18, sheenColor: new THREE.Color(0x5a5c62), sheenRoughness: 0.6, specularIntensity: 0.18, name: "beard",
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4
+  });
+  const h = hair || [0.03, 0.026, 0.025];
+  return patchCharacterMaterial(m, {
+    detail: detailOf(tier), detailBump: 0, env: { spec: 0.3 }, sss: { wrap: 0.35, color: 0x8a3a2a },
+    stubble: { hair: new THREE.Color().setRGB(h[0], h[1], h[2], THREE.SRGBColorSpace), scale: 110, bump: 0.55, skin: 0.82 }, key: "beard"
+  });
 }
 // Woven webbing (suspender straps, belts of cloth): matte, a fine weave bump at close range only (no crumpled fbm relief).
 export function webbingMaterial({ tier = "high" } = {}) {
@@ -711,7 +800,7 @@ export const MATERIAL_FACTORY = {
   wool: (opts) => woolMaterial({ tier: opts?.tier }),
   lining: (opts) => liningMaterial({ tier: opts?.tier }),
   gingham: (opts) => ginghamMaterial({ tier: opts?.tier }),
-  beard: (opts) => beardMaterial({ tier: opts?.tier }),
+  beard: (opts) => beardMaterial({ tier: opts?.tier, hair: opts?.beard?.hair ?? null }),
   webbing: (opts) => webbingMaterial({ tier: opts?.tier }),
   denim: (opts) => denimMaterial({ tier: opts?.tier }),
   nylon: (opts) => nylonMaterial({ tier: opts?.tier }),

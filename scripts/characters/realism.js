@@ -661,45 +661,72 @@ export function realHandPart(o) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// FACIAL HAIR (head-local mask, character-space part). beardPart(): a short, trimmed beard and moustache: a shell 1.5 .. 3.5 mm thick over the
-// skin inside a soft mask (moustache over the upper lip, the chin and the jaw line up to the sideburns), with a fine curly relief, thinning to
-// nothing at the edges so the skin shows through (no slab edge). Skinned with the head's own weights (jaw included), so it follows the jaw
-// while talking. b = { color, thick (m), moustache (m), cheek (y of the cheek line at the face front), neck (y of the neck line), relief, seed }
+// FACIAL HAIR (head-local mask, character-space part). A short trimmed beard and moustache as HAIR DENSITY rather than a painted slab:
+//   beardDensity(head, def) -> (x, y, z) head-local -> 0..1: the density of the beard hairs (moustache over the upper lip, the chin and the jaw line
+//     up to the sideburns), dense in the middle, thinning over ~1 cm at the cheek line and the neckline into sparse hairs, a little patchy on the
+//     upper cheeks, a thin bare margin at the lips;
+//   beardShadow(head, def) -> (p, c) => c: the faint shadow the sparse hairs leave on the skin itself (the head's colour, also under the shell);
+//   beardPart(): a shell over the skin, as thick as the density allows (1.2 .. 1.5 mm where dense, a soft lumpy relief), sinking under the skin
+//     where the density is low (no slab edge: the shell surfaces gradually). Its vertex colour is the SKIN under the beard and its `density`
+//     channel the hair density: the runtime beard material draws that many short hairs over the skin (character-core.js beardMaterial), so up
+//     close the edge is sparse hairs, far away the average tone. Skinned with the head's own weights (jaw included): it follows the jaw.
+// def.beard = { color (hair, sRGB), thick (m), moustache (m), relief (m), top ([[x, y], ...]: the cheek line), neck (y of the neckline), seed, tris }
 // ---------------------------------------------------------------------------------------------
-export function beardPart(head, def, q, HS, weights) {
-  const hc = HEAD_C;
-  const b = { color: [0.03, 0.025, 0.024], thick: 0.0028, moustache: 0.0024, relief: 0.0007, seed: 3, ...(def.beard || {}) };
-  const sk = head.raw;
+export function beardDensity(head, def) {
+  const b = { seed: 3, ...(def.beard || {}) };
   const L = head.landmarks || {};
+  void L;
   const MY = head.P.mouthY ?? -0.06;
-  const hi = q.brow.h < 0.0013;
+  const lips = head.lips;
   const line = (pts, x) => { // piecewise-linear y(x) through [[x, y], ...]
     if (x <= pts[0][0]) return pts[0][1];
     for (let i = 0; i < pts.length - 1; i++) if (x <= pts[i + 1][0]) return mix(pts[i][1], pts[i + 1][1], smoothstep(pts[i][0], pts[i + 1][0], x));
     return pts[pts.length - 1][1];
   };
   const top = b.top || [[0, -0.0375], [0.016, -0.04], [0.03, -0.047], [0.045, -0.036], [0.056, -0.016], [0.064, 0.006]];
-  const lips = head.lips;
-  const mask = (x, y, z) => {
+  return (x, y, z) => {
     const ax = Math.abs(x);
-    const yt = line(top, ax);
-    let m = smoothstep(yt + 0.002, yt - 0.006, y);                      // under the cheek line
+    // the cheek line, a little irregular (hairs do not stop on a ruled line)
+    const yt = line(top, ax) + (noise3(x * 160 + b.seed, y * 40, z * 160) - 0.5) * 0.004;
+    let m = smoothstep(yt + 0.004, yt - 0.009, y);
     // the lower edge: under the chin / jaw, fading on the neck (a trimmed neckline)
     const yn = mix(b.neck ?? -0.112, -0.085, smoothstep(0.02, 0.06, ax)) + (z < 0 ? 0.03 * smoothstep(0.0, -0.03, z) : 0);
-    m *= smoothstep(yn - 0.008, yn + 0.006, y);
-    m *= smoothstep(-0.04, -0.015, z);                                    // not behind the jaw angle
-    if (ax > 0.058) m *= smoothstep(-0.03, -0.005, z) * (1 - smoothstep(0.004, 0.012, y - yt)); // sideburns stop at the ear
-    // keep the lips clear (a thin bare margin) and thin the moustache at the corners
-    if (lips) { const dl = lips.d(x, y, z); m *= smoothstep(0.0008, 0.0035, dl); }
-    if (y > MY && y < -0.03 && ax < 0.03) m *= 1 - 0.35 * smoothstep(0.016, 0.03, ax);
-    // a little patchiness on the upper cheeks
-    m *= 1 - 0.25 * smoothstep(-0.075, -0.035, y) * smoothstep(0.03, 0.05, ax);
+    m *= smoothstep(yn - 0.01, yn + 0.008, y);
+    m *= smoothstep(-0.042, -0.012, z);                                   // not behind the jaw angle
+    if (ax > 0.058) m *= smoothstep(-0.032, -0.004, z) * (1 - smoothstep(0.002, 0.012, y - yt)); // sideburns stop at the ear
+    // keep the lips clear (a thin bare margin) and thin the moustache towards the corners
+    if (lips) { const dl = lips.d(x, y, z); m *= smoothstep(0.0006, 0.0034, dl); }
+    if (y > MY && y < -0.03 && ax < 0.03) m *= 1 - 0.3 * smoothstep(0.014, 0.03, ax);
+    // patchy upper cheeks and a soft density variation everywhere (hair grows in patches)
+    m *= 1 - 0.3 * smoothstep(-0.075, -0.035, y) * smoothstep(0.028, 0.05, ax);
+    m *= 0.86 + 0.14 * noise3(x * 90, y * 90 + b.seed, z * 90);
     return clamp(m, 0, 1);
   };
+}
+export function beardShadow(head, def) {
+  const dens = beardDensity(head, def);
+  const hair = (def.beard && def.beard.color) || [0.03, 0.026, 0.025];
+  return (p, c) => {
+    const m = dens(p[0], p[1], p[2]);
+    if (m <= 0.002) return c;
+    // sparse hairs read as a cool, darker shadow on the skin; under the dense beard the skin is a little darker still
+    return tintC(c, [mix(c[0], hair[0], 0.3), mix(c[1], hair[1], 0.3), mix(c[2], hair[2], 0.25)], 0.55 * smoothstep(0.0, 0.5, m));
+  };
+}
+export function beardPart(head, def, q, HS, weights, skinColor = null) {
+  const hc = HEAD_C;
+  const b = { color: [0.03, 0.025, 0.024], thick: 0.0028, moustache: 0.0024, relief: 0.0007, seed: 3, ...(def.beard || {}) };
+  const sk = head.raw;
+  const MY = head.P.mouthY ?? -0.06;
+  const hi = q.brow.h < 0.0013;
+  const dens = beardDensity(head, def);
+  const sink = 0.0002;
   const T = (x, y, z, m) => {
-    const mu = y > MY - 0.002 && y < -0.032 && Math.abs(x) < 0.03 ? b.moustache : b.thick * (y < -0.075 ? 1.15 : 1);
-    const rel = (noise3(x * 520 + b.seed, y * 520, z * 520) - 0.5) * b.relief + (noise3(x * 220, y * 220 + b.seed, z * 220) - 0.5) * b.relief * 0.8;
-    return Math.max(0, (mu + rel) * Math.pow(m, 0.7));
+    const mu = y > MY - 0.002 && y < -0.032 && Math.abs(x) < 0.03 ? b.moustache : b.thick * (y < -0.075 ? 1.12 : 1);
+    // soft lumps (hair clumps), no fine noise: the hairs themselves are drawn by the shader
+    const rel = (noise3(x * 220, y * 220 + b.seed, z * 220) - 0.5) * b.relief + (noise3(x * 95 + b.seed, y * 95, z * 95) - 0.5) * b.relief * 0.8;
+    const k = smoothstep(0.14, 0.75, m);
+    return (mu + sink) * Math.pow(k, 0.8) + rel * k;
   };
   const local = (x, y, z) => [(x - hc[0]) / HS, (y - hc[1]) / HS, (z - hc[2]) / HS];
   const shape = {
@@ -709,23 +736,24 @@ export function beardPart(head, def, q, HS, weights) {
       if (ly > 0.02 || ly < -0.15 || lz < -0.06) return 0.01;
       const ds = sk.d(lx, ly, lz);
       if (ds > 0.008 || ds < -0.006) return Math.abs(ds) * HS;
-      const m = mask(lx, ly, lz);
-      if (m < 0.03) return Math.max(0.0015, Math.abs(ds)) * HS;
+      const m = dens(lx, ly, lz);
+      if (m < 0.1) return Math.max(0.0015, Math.abs(ds)) * HS;
       const t = T(lx, ly, lz, m);
-      return Math.max(ds - 0.00012 - t, -(ds + 0.0006), (0.05 - m) * 0.004) * HS;
+      return Math.max(ds + sink - t, -(ds + 0.0007), (0.12 - m) * 0.004) * HS;
     }
   };
-  const skinC = def.skin;
+  // vertex colour: the skin under the beard (the head's own colour, with the beard's shadow): the hairs are added by the runtime material
+  const shadow = beardShadow(head, def);
+  const skinAt = skinColor || ((lp) => (head.colorFn ? head.colorFn(lp) : def.skin));
   const color = (p) => {
-    const [lx, ly, lz] = local(p[0], p[1], p[2]);
-    const m = mask(lx, ly, lz);
-    const g = 0.85 + 0.3 * noise3(lx * 400, ly * 400 + 1.3, lz * 400);
-    return tintC(shade(skinC, 0.7), shade(b.color, 0.9 + 0.2 * (g - 0.85)), smoothstep(0.02, 0.22, m) * 0.98);
+    const lp = local(p[0], p[1], p[2]);
+    return shadow(lp, skinAt(lp));
   };
   return {
-    name: "beard", material: b.material || "skin", shape,
+    name: "beard", material: b.material || "beard", shape,
     min: [-0.075 * HS + hc[0], -0.135 * HS + hc[1], -0.045 * HS + hc[2]], max: [0.075 * HS + hc[0], 0.015 * HS + hc[1], 0.115 * HS + hc[2]],
     h: hi ? 0.0009 : 0.0013, tris: hi ? (b.tris?.[0] ?? 5000) : (b.tris?.[1] ?? 1300), lipschitz: 1.4, error: hi ? 0.03 : 0.05,
-    color: withAO(color, shape, { small: 0.0015, large: 0.006, strength: 0.25 }), weights, lockBorder: false
+    color: withAO(color, shape, { small: 0.0015, large: 0.006, strength: 0.18 }), weights, lockBorder: false,
+    density: (p) => { const lp = local(p[0], p[1], p[2]); return dens(lp[0], lp[1], lp[2]); }
   };
 }

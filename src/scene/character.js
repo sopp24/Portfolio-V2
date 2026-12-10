@@ -365,7 +365,7 @@ export class Character {
       const geometries = parts.map((part) => buildGeometry(manifest, part, buffer));
       const geometry = geometries.length === 1 ? geometries[0] : mergeGeometries(geometries);
       // unknown material names fall back to cloth inside createCharacterMaterial (never undefined, never invisible)
-      const mat = createCharacterMaterial(parts[0].material, { tier: this.tier, skinMatte: this.skinMatte, skinDepth: this.skinDepth, skinRimRef: this.skinRimRef, lips: this.lips, hairGloss: manifest.style?.hairGloss ?? 1 });
+      const mat = createCharacterMaterial(parts[0].material, { tier: this.tier, skinMatte: this.skinMatte, skinDepth: this.skinDepth, skinRimRef: this.skinRimRef, lips: this.lips, hairGloss: manifest.style?.hairGloss ?? 1, beard: manifest.style?.beard ?? null });
       const mesh = new THREE.SkinnedMesh(geometry, mat);
       mesh.name = parts.map((part) => part.name).join("+");
       mesh.bind(this.skeleton);
@@ -564,9 +564,11 @@ export async function loadCharacter(id, { lod = "hi", base = "assets/characters/
   return c.build(manifest, buffer, { quality, lod, skinMatte, merge, eyeDetail });
 }
 
-// Concatenates skinned part geometries that share a material (same attribute layout: position, normal, color, skinIndex, skinWeight).
+// Concatenates skinned part geometries that share a material (same attribute layout: position, normal, color, skinIndex, skinWeight, plus the
+// optional density channel when every part carries it).
 function mergeGeometries(geometries) {
   const names = ["position", "normal", "color", "skinIndex", "skinWeight"];
+  if (geometries.every((g) => g.attributes.density)) names.push("density");
   let vertices = 0, indices = 0;
   for (const g of geometries) { vertices += g.attributes.position.count; indices += g.index.count; }
   const out = new THREE.BufferGeometry();

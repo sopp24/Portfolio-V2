@@ -11,7 +11,9 @@ const srgb = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
  * spec: {
  *   name, material, shape (sdf shape), min, max (bbox), h (voxel), tris (target triangles),
  *   color(p,n) -> [r,g,b] 0..1 (sRGB), weights(p) -> {index:[4], weight:[4]}  OR rigid: "boneName",
- *   lockBorder: bool
+ *   lockBorder: bool,
+ *   density(p) -> 0..1 (optional): an extra per-vertex channel (one byte), read by the runtime as the "density" attribute (the beard's hair
+ *   density: the shader draws that many hairs over the vertex colour, which then holds the skin under the beard)
  * }
  */
 export function bakePart(spec) {
@@ -53,6 +55,7 @@ export function bakePart(spec) {
   // final attributes at the (possibly moved) simplified vertices
   const n = keep.length;
   const normals = new Int8Array(n * 3), colors = new Uint8Array(n * 3), sIdx = new Uint8Array(n * 4), sWgt = new Uint8Array(n * 4);
+  const dens = spec.density ? new Uint8Array(n) : null;
   let minP = [Infinity, Infinity, Infinity], maxP = [-Infinity, -Infinity, -Infinity];
   for (let v = 0; v < n; v++) {
     const p = [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]];
@@ -61,6 +64,7 @@ export function bakePart(spec) {
     normals[v * 3] = Math.round(g[0] * 127); normals[v * 3 + 1] = Math.round(g[1] * 127); normals[v * 3 + 2] = Math.round(g[2] * 127);
     const c = spec.color ? spec.color(p, g) : [0.8, 0.8, 0.8];
     colors[v * 3] = srgb(c[0]); colors[v * 3 + 1] = srgb(c[1]); colors[v * 3 + 2] = srgb(c[2]);
+    if (dens) dens[v] = srgb(spec.density(p, g));
     if (spec.rigid) { sIdx[v * 4] = BONE_INDEX[spec.rigid]; sWgt[v * 4] = 255; }
     else {
       const w = spec.weights(p, g);
@@ -75,7 +79,7 @@ export function bakePart(spec) {
   console.log(`  ${spec.name.padEnd(14)} raw ${String(raw).padStart(7)} tris -> ${String(idx.length / 3).padStart(6)} tris, ${String(n).padStart(6)} verts  (${Date.now() - t0} ms)`);
   return {
     name: spec.name, material: spec.material, rigid: spec.rigid || null, vertexCount: n, indexCount: idx.length,
-    min: minP, max: maxP, quant, normals, colors, sIdx, sWgt, idx, extra: spec.extra || null
+    min: minP, max: maxP, quant, normals, colors, sIdx, sWgt, idx, dens, extra: spec.extra || null
   };
 }
 
@@ -94,7 +98,8 @@ export function packParts(parts, manifestBase) {
   };
   const manifestParts = parts.map((p) => ({
     name: p.name, material: p.material, rigid: p.rigid, vertexCount: p.vertexCount, indexCount: p.indexCount, min: p.min, max: p.max, extra: p.extra,
-    pos: push(p.quant), nrm: push(p.normals), col: push(p.colors), sIdx: push(p.sIdx), sWgt: push(p.sWgt), idx: push(p.idx)
+    pos: push(p.quant), nrm: push(p.normals), col: push(p.colors), sIdx: push(p.sIdx), sWgt: push(p.sWgt), idx: push(p.idx),
+    ...(p.dens ? { dens: push(p.dens) } : {})
   }));
   const total = new Uint8Array(offset);
   let o = 0;

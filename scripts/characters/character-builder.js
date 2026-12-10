@@ -4,7 +4,7 @@ import { HEAD_C, proximityWeights, boneManifest, BONE_INDEX } from "./rig.js";
 import { translate, placeHead, sub3, add3, scale3, norm3 } from "./util.js";
 import { strand, ribbon, smoothstep, clamp, mix, union } from "./sdf.js";
 import { buildHand, withAO, boundsFrom, tint } from "./parts.js";
-import { browStrandParts, realHandPart, beardPart } from "./realism.js";
+import { browStrandParts, realHandPart, beardPart, beardShadow } from "./realism.js";
 
 export const LODS = {
   hi: { head: { h: 0.0016, tris: 20000 }, brow: { h: 0.0011, tris: 900 }, hair: { h: 0.003, tris: 13000 }, hand: { h: 0.0026, tris: 3200 }, body: { h: 0.0055, tris: 22000 }, legs: { h: 0.0055, tris: 12000 }, shoe: { h: 0.0038, tris: 2200 }, small: { h: 0.002, tris: 900 } },
@@ -103,7 +103,10 @@ export function buildCharacter(def, lod = "hi") {
   const headShape = placeHead(head.shape, hc, HS);
   const local = (p) => [(p[0] - hc[0]) / HS, (p[1] - hc[1]) / HS, (p[2] - hc[2]) / HS];
   const parts = [];
-  const hcolor = (p) => head.colorFn(local(p));
+  // realism kit: a bearded face carries the faint shadow of the sparse hairs at the beard's edge in its own colour (beardShadow)
+  const bShadow = def.beard ? beardShadow(head, def) : null;
+  const skinAt = bShadow ? (lp) => bShadow(lp, head.colorFn(lp)) : (lp) => head.colorFn(lp);
+  const hcolor = (p) => skinAt(local(p));
   parts.push({
     name: "head", material: "skin", shape: headShape,
     min: [-0.12 * HS + hc[0], -0.27 * HS + hc[1], -0.14 * HS + hc[2]], max: [0.12 * HS + hc[0], 0.15 * HS + hc[1], 0.16 * HS + hc[2]],
@@ -116,13 +119,14 @@ export function buildCharacter(def, lod = "hi") {
   });
   parts.push(...browParts(head, def, q, HS));
   // realism kit: def.beard -> a short trimmed beard and moustache, skinned like the face (it follows the jaw)
-  if (def.beard) parts.push(beardPart(head, def, q, HS, headWeights(head, HS)));
+  if (def.beard) parts.push(beardPart(head, def, q, HS, headWeights(head, HS), (lp) => head.colorFn(lp)));
   parts.push(...handParts(def, q));
   const ctx = { head, hc, q, def, headShape, HS, local, place: (shape) => placeHead(shape, hc, HS) };
   if (def.hair) parts.push(...def.hair(ctx));
   if (def.garments) parts.push(...def.garments(ctx));
   // realism kit: def.style.lipGloss (0..1) -> the skin shader makes the lips a little glossier inside this ellipsoid (character space)
   const style = { ...(def.style || {}) };
+  if (def.beard) style.beard = { hair: def.beard.color || [0.03, 0.026, 0.025] };
   if (style.lipGloss && head.lipRegion) {
     const L = head.lipRegion;
     style.lips = { c: [L.c[0] * HS + hc[0], L.c[1] * HS + hc[1], L.c[2] * HS + hc[2]], r: L.r.map((v) => v * HS), gloss: style.lipGloss, tone: def.head?.lipColor || null };
