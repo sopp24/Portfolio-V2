@@ -187,3 +187,26 @@ Room unchanged (x -3.7..3.7, z 4.9 front .. -5.5 back, 3.3 m high); camera uncha
 - **Game-hub accents kept**: the SIDE A neon, the counter's coral bezel and logo, the SOPP AGENTS rack, the arcade cabinet, the neon vinyl,
   stickers, the coloured tape on the category crates, the palette in every sleeve, card and poster.
 
+
+## 9. The baked shop (phase 5: "SIDE A RECORDS", realistic and warm)
+
+> Status: implemented (December 2026). The owner sent target renders of this shop (`images/25.jpg`, `27.jpg`, `28.jpg`, `30.jpg`,
+> `35.jpg`) and real-shop photos for materials (`20-24`, `29`, `31`, `34`, `36`). The environment moved from the stylised daylight
+> game hub to a realistic, warm record shop, built and light-baked in Blender (`scripts/blender/`, `docs/ARCHITECTURE.md`). Nothing is
+> copied from the images beyond architecture, furniture types, materials and light: no album cover, artist, logo, brand or person.
+> Every cover, poster and gold record is original (`artwork.js`); the people are the characters pipeline's original cast.
+
+- **Room**: warm grey-beige plaster walls with a soft patina, a white 0.6 m suspended ceiling under dark-stained timber beams (two long
+  beams, four cross beams, a cornice), dark timber baseboards. Floor: ~0.4 m encaustic cement tiles (cream-grey, a dark ring-and-dot
+  "target" per tile and quarter rings forming circles across the joints), sealed: a soft sheen that reflects the room probe.
+- **Light**: black track rails with warm (2900 K) spots painting pools on the walls and the island, bare fluorescent tubes in the bays,
+  the SIDE A RECORDS neon and a coral / cyan target neon on the back wall, daylight from the storefront and the street behind the big
+  gridded back window. All of it is baked (GI, soft shadows, AO); a few real-time spots light the records and the cast to match.
+- **Furniture** (`layout.js`): the central island of category crates in two tiers facing the entrance (stained wood crates on dark
+  timber stands, cardboard storage boxes of records below), wall runs of crates on both sides with LP ledges above, the wooden counter
+  back right with a vintage cash register and the decks, the staff-picks wall with a pegboard bay behind the boss, a CD / cassette cube
+  shelf on the right wall, a worn leather sofa on a medallion rug back left, plants.
+- **Kept from v2**: the in-world typography, the hand-lettered tabs and cards, the original artwork, the SOPP AGENTS sign (its rack is
+  now dark timber), the storefront and street (still stylised: see the open issues in `docs/PERFORMANCE.md`).
+- Textures: CC0 (Poly Haven), listed with authors in `assets/shop/CREDITS.md`; the tile motif, rug, street view, CD spines, record stacks,
+  pegboard and cardboard are drawn by the build.

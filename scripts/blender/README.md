@@ -49,9 +49,9 @@ through the compositor's Denoise node, forced to the CPU device (a GPU composito
 | Engine | Cycles, CPU, light tree, 6 bounces (4 diffuse), indirect clamp 6 |
 | Bake | DIFFUSE, direct + indirect, no colour: the lightmap stores irradiance; albedo comes from the runtime textures |
 | Lightmap | one atlas, 2048² (1024² derived for the low tier), smart-project UVs, texel density scaled per face (big surfaces get the texels, board edges 0.35×, small faces 0.55×, the ceiling 0.6×), 8 px margin |
-| Samples | 80 (full) / 32 (draft), then OIDN with the baked normals as guide |
+| Samples | 96 (shipped bake) / 32 (draft), then OIDN with the baked normals as guide |
 | Encoding | `srgb(irradiance / scale)` in WebP (q92); `scale` (99.6th percentile) goes to `shop.json`; the runtime sets `lightMapIntensity = π·scale` |
-| Time | draft 1K / 32 samples ≈ 2.5 min; full 2K / 80 samples ≈ 15-20 min (bake log: `shop.json` → `bake`) |
+| Time | draft 1K / 32 samples ≈ 1-2.5 min; full 2K / 96 samples: bake 625 s, whole build 645 s (bake log: `shop.json` → `bake`) |
 
 Lights in the bake: the track spots of `layout.js TRACKS` (warm 2900 K spot lights), the emissive tubes, the target neon, a stand-in for
 the SIDE A sign's glow, the street plane behind the back window (emissive) and a sky world lighting the storefront. Bake-only stand-ins

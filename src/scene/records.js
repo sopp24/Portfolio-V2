@@ -211,7 +211,8 @@ export function createFillerSystem({ decorAtlas, quality, edgeMaterial, capacity
       .replace("#include <uv_vertex>", "#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = instanceUV.xy + vMapUv * instanceUV.zw;\n#endif");
   };
   faceMat.customProgramCacheKey = () => "fillerFace";
-  const back = new THREE.MeshStandardMaterial({ color: 0xe6dcc6, roughness: .9, name: "fillerBack" });
+  // plain back paper: a warm mid grey (a light cream read as glowing blocks in the baked shop, seen from behind the crates)
+  const back = new THREE.MeshStandardMaterial({ color: 0xb3a892, roughness: .9, name: "fillerBack" });
   const mesh = new THREE.InstancedMesh(geometry, [edgeMaterial, edgeMaterial, edgeMaterial, edgeMaterial, faceMat, back], capacity);
   mesh.geometry.setAttribute("instanceUV", uvAttr);
   mesh.castShadow = true; mesh.receiveShadow = true;

@@ -33,7 +33,7 @@ PH = os.path.join(CACHE, "polyhaven")
 ap = argparse.ArgumentParser()
 ap.add_argument("--stage", default="all")
 ap.add_argument("--lightmap", type=int, default=2048)
-ap.add_argument("--samples", type=int, default=160)
+ap.add_argument("--samples", type=int, default=96)        # the shipped bake
 ap.add_argument("--preview", default="")          # comma list of preview views to render after building the scene
 ap.add_argument("--preview-samples", type=int, default=48)
 args = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
