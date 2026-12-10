@@ -23,14 +23,14 @@ export const APPLICATIONS = [
   },
   {
     id: "dressopp",
-    name: "DRESSOPP",
+    name: "SLEEK",
     category: { fr: "Mode & style", en: "Fashion & style" },
     description: {
       fr: "Assistant personnel de style : découverte de vêtements, préférences, garde-robe et tenues.",
       en: "A personal style assistant for discovering clothes, refining preferences, building a wardrobe and composing outfits."
     },
-    url: "https://sopp24.github.io/DRESSOPP/",
-    repository: "https://github.com/sopp24/DRESSOPP"
+    url: "https://sopp24.github.io/SLEEK/",
+    repository: "https://github.com/sopp24/SLEEK"
   },
   {
     id: "genis",
