@@ -10,7 +10,7 @@ export async function buildAssets(quality, applications, onStep = () => {}, lang
   const decorTexture = textureFrom(decor.canvas, { srgb: true, repeat: false, anisotropy: quality.anisotropy });
   onStep("covers");
   const posterSize = quality.id === "low" ? [256, 360] : [512, 720];
-  const poster = drawPosterAtlas(...posterSize, 4, 2, lang);
+  const poster = drawPosterAtlas(...posterSize, 4, 3, lang);
   const posterTexture = textureFrom(poster.canvas, { srgb: true, repeat: false, anisotropy: quality.anisotropy });
   onStep("posters");
   const sticker = drawStickerAtlas(quality.id === "low" ? 128 : 256);
@@ -19,7 +19,7 @@ export async function buildAssets(quality, applications, onStep = () => {}, lang
   return {
     decor: { ...decor, texture: decorTexture },
     // the posters' décor notices are localized: world.js registers `redraw` with the other localized textures
-    poster: { ...poster, texture: posterTexture, redraw: (l) => drawPosterAtlas(...posterSize, 4, 2, l).canvas },
+    poster: { ...poster, texture: posterTexture, redraw: (l) => drawPosterAtlas(...posterSize, 4, 3, l).canvas },
     sticker: { ...sticker, texture: stickerTexture },
     applications
   };

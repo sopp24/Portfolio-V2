@@ -19,7 +19,7 @@ import { buildShopkeeper, updateShopkeeper, buildCustomers, updateCustomers } fr
 import { buildLighting, HAZE } from "./lighting.js";
 import { buildDetails } from "./details.js";
 import { buildDressing } from "./dressing.js";
-import { createPostFX } from "./postfx.js";
+import { createPostFX, markCrisp } from "./postfx.js";
 import { createInteraction } from "./interaction.js";
 import { createFloorReflection } from "./reflection.js";
 import { loadBakedShop, captureShopProbe } from "./shop.js";
@@ -302,6 +302,20 @@ export async function createWorld({ canvas, projects, categories, applications, 
     onHold: (amount) => lighting.setHold(amount)
   });
   progress("controls");
+
+  // --------------------------------------------------------------------------------- crisp mask (phase 8 painted look)
+  // the paint stage of postfx.js smooths the image into paint patches, except where text and artwork must stay sharp: project sleeves,
+  // every localized canvas (signs, cards, tabs, apps, plaque, CV, contact cards, the poster atlas), the neon boards and the fascia
+  if (quality.paint) {
+    const crispMaps = new Set(ctx.localized.map((l) => l.texture));
+    const CRISP_NAMES = new Set(["sleeveFace", "sleeveBack", "sleeveInner", "poster", "x_sign", "signUnlit"]);
+    scene.traverse((o) => {
+      if (!o.isMesh) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (m && (CRISP_NAMES.has(m.name) || (m.map && (crispMaps.has(m.map) || m.map.userData?.crisp)))) markCrisp(m);
+      }
+    });
+  }
 
   // --------------------------------------------------------------------------------- draw budget + shadow cadence
   const budget = applyDetailBudget(scene, quality);

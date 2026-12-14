@@ -12,6 +12,7 @@ import math
 
 import numpy as np
 
+import paint as PAINT
 import shoplib as S
 
 # Runtime material table (shop.json -> materials). `lightmap: "ext"` = the exterior atlas; colours are linear and multiply the map.
@@ -225,12 +226,21 @@ def render_sky(sun_dir, out_path, CACHE):
     n = S.fbm(1024, 6, 71, 5)[:512] * .65 + S.fbm(1024, 14, 72, 3)[:512] * .35
     elev = (256 - yy) / 256                                           # 1 = zenith, 0 = horizon
     band = _smooth(.03, .16, elev) * _smooth(.75, .35, elev)
-    cover = _smooth(.52, .7, n) * band
-    shade = _smooth(.45, .75, n)
-    cloud = np.stack([.96 - .14 * (1 - shade), .95 - .12 * (1 - shade), .94 - .06 * (1 - shade)], -1)
+    # phase 8, a painted sky: a deeper blue toward the zenith, and big cumulus with clean edges, sunlit white tops and soft lavender-grey
+    # undersides (the top of a cloud is where the noise rises going up)
+    lum = S.luminance(sky)[..., None]
+    sky = lum + (sky - lum) * 1.3
+    cover = _smooth(.5, .555, n) * band
+    up = np.roll(n, 9, axis=0)
+    lit = np.clip((n - up) * 7 + .5, 0, 1) * .75 + _smooth(.56, .75, n) * .25
+    hi, lo = np.array([1.0, .975, .93]), np.array([.66, .7, .84])
+    cloud = lo[None, None] + (hi - lo)[None, None] * lit[..., None]
     sky = sky * (1 - cover[..., None]) + cloud * cover[..., None]
     sky[256:] = np.array([.42, .4, .37])
-    S.save_image(S.linear_to_srgb(np.clip(sky, 0, 1)), out_path, 84)
+    out = S.linear_to_srgb(np.clip(sky, 0, 1))
+    out[:256] = PAINT.paintify(out[:256], kuwa=2, axis="x", stroke=0, tint=.03, value_var=.02, poster=0, pool=.04, dab=.02,
+                               dab_hue=.015, dab_along=16, dab_across=30, dab_soft=2, seed=40)
+    S.save_image(out, out_path, 84)
     return strength
 
 

@@ -67,60 +67,58 @@ price tags may keep a marker face only if it clearly adds value; otherwise use J
   and cards on the crates (§8), sticker accents, game-hub clarity: interactive objects must remain readable (no clutter that hides records).
 - **Perf**: keep the three tiers (high / medium / low). New effects must be gated by tier.
 
-## 6. Characters — phase-5 cast (realistic style, new outfits)
+## 6. Characters — phase-8 cast (anime style, same outfits)
 
-The owner replaced the cast with a **realistic** style and new outfits, from a set of target renders of the shop and outfit references
-(`/tmp/claude-0/-home-user-Portfolio-V2/2fc7eb57-d3c6-5ae0-a888-d464d9bb8615/images/{35,27,28,30}.jpg` for the shop renders,
-`{26.jpg,33.webp,32.jpg}` for the outfits). Target quality: believable adults at current console NPC quality within what the SDF pipeline
-can reach, never uncanny.
+The cast keeps its people and outfits (phase 5, from the owner's outfit references `images/{26.jpg, 32.jpg, 33.webp}` and shop renders
+`images/{35, 27, 30}.jpg`) and is redrawn as **anime characters** that belong in the soft, painted shop of §10: clean shapes, drawn faces,
+soft cel shading, a thin coloured outline. Target: a polished anime film / game look, appealing and professional, never cute-for-its-own-sake.
 
-**Likeness rule (hard).** The references show or imitate real, famous people. We take **only** clothing, materials, colours, silhouette, the
-generic hair type and the skin finish. Every face is **original** (its own proportions; no reference nose, eyes, mouth, jaw or face shape is
-matched), nobody is named or identified anywhere (code, docs, commit text), and no character is meant to be recognisable as a real person. No
-real brand logos or marks (the sneakers carry a plain red side panel, the pins are a round badge and a star).
+**Likeness rule (hard).** The references show or imitate real, famous people. We take **only** clothing, materials, colours, silhouette and
+the generic hair type. Every face is an **original** anime design (its own proportions, eye shapes, brows, mouth; no reference face is
+matched), nobody is named or identified anywhere (code, docs, commit text), no character is meant to be recognisable as a real person, and
+no existing anime character is copied. No real brand logos or marks (the sneakers carry a plain red side panel, the pins are a round badge
+and a star).
 
-**Realism bar (all three).** Head about 1/7.5 of the body (`headScale` 1.0, ~22-23 cm chin to crown); real eyes (an ~11.6 mm iris on a
-~24 mm globe, lids with thickness, lashes, caruncle, eye occlusion); hair-like strand brows; five-finger hands with three phalanges, knuckles
-and nails, lighter palms; believable lips, nose and ears; skin tone variation baked in the vertex colours; fabrics read through geometry
-(folds, ribs, seams, pockets) plus the runtime materials (knit, wool, denim, cotton print, webbing, leather, metal).
+**Anime treatment (all characters, `docs/CHARACTERS.md` "Anime pass").**
+- Proportions: elegant and stylised: a slightly larger cranium, a smooth face front with no sockets, soft cheeks, a clean jaw tapering to a
+  soft chin, a small nose, simple ears, a slender neck; real adult body proportions are kept (no chibi).
+- Drawn face (shader, crisp at any zoom): large eyes between two lid curves, a tall iris dark at the top and clear at the bottom, a pupil,
+  two highlights that follow the iris, a strong upper lash line with a flick, a lighter lower lash line, a double-lid crease; expressive
+  tapered brows; a small nose tick; a mouth line that opens into talking shapes (visemes, tongue, upper teeth) and curves into a smile; a
+  light blush. Blink and eye tracking as before.
+- Hair: bold shaped locks (pointed leaves on a soft mass) or clean curl clusters, an anime highlight band (a jagged ring on the crown).
+- Shading: soft painted cel ramps (2-3 tones per light, warm light / cool shade on clothes and hair, warm shade on skin), a flat ambient
+  from the shop's probe, a gentle rim, stepped highlights on leather and metal only.
+- Line: a thin inverted-hull outline coloured from the surface (dark and saturated, warm-tinted like the shop's ink lines, never black),
+  constant in pixels, clamped in metres, hidden in creases; one extra draw per character (off for the customers on the low tier).
+- Clothes: the phase-5 sculpts with flatter colours (baked AO scaled down) and simpler folds; prints (gingham, dots), stripes and patterns kept.
 
 ### 6.1 The shopkeeper (the shop's AI host, behind the counter; framed close in the chat)
-- **Cap**: a blue wool flat cap: a soft, puffy crown pulled a little forward, eight panels with seams and a covered button, a band hugging the
-  head, a short stiff brim.
-- **Sweater**: a chunky striped knit (navy, mid-blue, grey-blue and cream stripes; a light grey-blue yoke; blue sleeves striped on the upper
-  arm), ribbed crew neck, cuffs and hem, tucked into the jeans and bloused over the waistband. The stitch columns are the `knit` material.
-- **Shirt collar**: a white collar standing above the crew neck, its two points lying over the rib.
-- **Suspenders**: patterned woven straps (off-white, grey centre stripe, dark edges, fine weave), straight down the front with metal sliders
-  and clips on the jeans waistband, crossed (X) on the back.
-- **Jeans**: high-waisted mid-blue jeans; dark brown leather shoes, dark socks.
-- **Body / skin / hair**: slender build; matte deep-brown skin; short black tight curls showing under the cap (temples, over the ears, the
-  back) with a few loose curls on the forehead under the brim.
-- **Face (original)**: an oval face with soft cheekbones, a straight nose with a broad rounded tip and defined wings, full lips that taper into
-  tucked corners, and a **short trimmed beard and moustache** (part of the original design) built as hair density: individual short hairs over
-  the skin up close, a soft sparse edge at the cheek line and sideburns, a dark matte short beard at shop distance (never a painted slab).
-  Tidy close-cropped coils under the cap (no springy strays).
-- Keeps all behaviour: counter pose, greeting wave, head/eye tracking, jaw while talking, blink, pick proxies, chat focus.
+- Outfit unchanged: blue wool flat cap (eight panels, covered button, short brim); chunky striped knit sweater (navy, mid-blue, grey-blue and
+  cream stripes, blue sleeves striped on the upper arm, ribbed crew neck, cuffs and hem) tucked into high-waisted jeans; white shirt collar;
+  patterned suspenders (sliders, clips, X back); dark brown shoes.
+- Anime design (original): deep-brown skin; calm, friendly eyes with warm brown irises; straight, full brows; a tidy short beard drawn as
+  one clean shape (a band along the jaw edge, a full chin, short sideburns, a thin moustache); short black curls under the cap as round
+  curl clusters, a few fat curls under the brim. He smiles a little at rest and fully while greeting.
+- Keeps all behaviour: counter pose, greeting wave, head / eye tracking, talking (drawn mouth shapes), blink, pick proxies, chat focus.
 
 ### 6.2 Customer A (decor, browsing the crates) — a slim young man
-- Stone-washed blue **denim jacket** (boxy, cropped at the waist, stand collar, pointed yoke, chest flap pockets with buttons, lower flap
-  pockets, top-stitching), sleeves rolled back over a **pale lining with a small dot print**, two generic pins (a round enamel badge and a
-  small star) on his left chest.
-- Pale blue / white **check shirt** (collar out over the jacket) over a dark red tee; **high-waisted straight jeans** with a dark belt;
-  **white leather low-top sneakers with a plain red side panel** (no logo); short brown feathered hair.
-- Face (original): an oval with a shorter midface and lower face (phase 6), fuller cheeks (no gaunt hollow), a defined jaw and firm chin, a
-  straight medium nose, a wide mouth, fair slightly ruddy skin; feathered locks with deeper grooves, the hairline fading into the forehead.
+- Outfit unchanged: boxy stone-washed denim jacket (stand collar, yoke, flap pockets, buttons), cuffs rolled over a pale dotted lining, two
+  generic pins; pale blue / white check shirt over a dark red tee; high-waisted straight jeans, dark belt; white sneakers, plain red band.
+- Anime design (original): fair skin with a light blush; open, curious eyes with hazel-green irises; softly arched brows; brown hair as an
+  anime cut: a soft volume swept back from a parting on his left, six pointed locks swept across the forehead, side locks over the temples,
+  pointed locks at the nape.
 
 ### 6.3 Customer B (decor, at the wall shelves / CD cubes) — a woman
-- A **mustard-yellow cropped blazer** (notched lapels, one button, flap pockets, sleeves pushed up to the forearm) over a **white tank**;
-  **light-blue high-waisted jeans** with a slim tan belt; **brown ankle boots**; small gold hoops.
-- **Big voluminous curly hair**, light-brown / honey with darker roots and lighter ends (fewer, rounder curl clusters meeting in soft valleys,
-  a soft silhouette, plump springy ringlets at the outline; matte rather than glossy).
-- Face (original): a round face with full cheeks, a soft wide jaw and short chin, a short nose with a broad rounded tip, full lips, warm
-  medium-brown skin with a light makeup.
+- Outfit unchanged: mustard-yellow cropped blazer (notched lapels, one button, flap pockets, sleeves pushed up) over a white tank;
+  light-blue high-waisted jeans, slim tan belt; brown ankle boots; small gold hoops.
+- Anime design (original): warm medium-brown skin with a light blush; big warm eyes with dark-brown irises, full upper lashes with a lifted
+  flick; softly arched brows; big curly honey-brown hair as large round curl clusters with plump ringlets at the outline, darker roots.
 
-All three: matte skin, readable fabrics, original faces, generic accessories only; wet tear lines along the lids, a mouth interior (teeth on a
-dental arch, tongue, dark cavity) that shows when the jaw opens; checked under the shop light and a neutral warm light
-(`tests/visual/character.html?light=warm`) because the shop's lighting is being re-baked warm.
+### 6.4 Street walkers
+Three passers-by in the same treatment at very low cost (~6-7k triangles, ~100 KB each): bold, simple drawn faces that read from the
+street, chunky anime haircuts (a side parting, a dark bob with a straight-cut fringe, short grey hair), everyday 1980s / 90s clothes in
+plain colours, no logo.
 
 ## 7. Definition of done (visual)
 
@@ -230,3 +228,46 @@ Room unchanged (x -3.7..3.7, z 4.9 front .. -5.5 back, 3.3 m high); camera uncha
   window neons (LP, 33⅓ RPM, OPEN: real tube signs hang in record-shop windows).
 - Textures: CC0 (Poly Haven), listed with authors in `assets/shop/CREDITS.md`; the tile motif, rug, street view, CD spines, record stacks,
   pegboard, cardboard, awning, foliage, the facades across the street and the clouds are drawn by the build.
+
+## 10. Phase 8: "soft painted" (hand-painted anime-background look, kept professional)
+
+> Status: implemented (December 2026). The owner asked for a more manga visual direction that stays professional, and chose **soft
+> painted, like hand-painted anime film backgrounds**: gouache / watercolour feel, warm soft light, painted textures, very discreet
+> outlines, nostalgic and welcoming. The look is ORIGINAL: no studio's characters, frames, backgrounds or assets are copied or traced; the
+> layout and the elements stay those of the owner's target renders (`images/25, 27, 28, 30, 35`) and shop photos (`29, 31, 34, 36`).
+> The characters' anime pass is a separate workstream (`docs/CHARACTERS.md`).
+
+What makes the look, from the most to the least important:
+
+1. **Painted textures** (`scripts/blender/paint.py`, applied to every albedo the Blender build saves: `PRESETS`). Each texture goes
+   through a soft generalised Kuwahara filter (CG / photo detail settles into flat paint patches, edges stay), a hand wobble on drawn
+   shapes (tile rings, rug, facades), brush dabs (a jittered cellular field with wobbly edges, each dab its own value and warm / cool
+   hue, stretched along the grain), broad warm / cool washes, a soft value posterisation and a little pigment pooling at the patch edges.
+   Normal maps keep only their broad relief (`NORMALS`). Palette moved warmer and lighter: cream plaster, cream tiles with warm charcoal
+   rings, honey crates, milk-chocolate timber (no near-black wood). The sky is repainted: deeper blue, cumulus with clean edges, sunlit
+   tops and lavender undersides.
+2. **Painted light**. The bake is softer (wider spot pools with soft edges, more fill from the fluorescent bays), and at runtime the baked
+   irradiance goes through a painter's ramp (`shop.js PAINT_LIGHT`): its value is pulled toward a few soft bands, the shade opens up and
+   turns slightly cool, the light turns warm, the deepest shade gets a cool wash (no dead blacks). The records in the crates (light
+   volume) use the same ramp, and the probe captured from the shop carries it to the characters and props.
+3. **The paint stage** of the grade pass (`postfx.js`, medium / high): a soft Kuwahara smoothing of the frame (16 bilinear taps), very
+   discreet ink lines from the depth buffer (silhouettes and creases, one buffer pixel, tinted from the local colour toward a warm
+   plum-brown, never black, fading out beyond ~9-11 m), a static paper tooth, and a warm, low-contrast painted grade (lifted warm black
+   level, cool-violet shade, warm highlights, softer S-curve) with a wider, softer bloom. Low tier: painted textures, painted light, grade
+   and paper, no smoothing and no lines.
+4. **Crisp text and artwork**: project sleeves, app cases, signs, hand-lettered cards and tabs, posters, the neon boards and the fascia
+   write alpha = 0.5 into the scene target (`postfx.js markCrisp`, applied by `world.js`); the smoothing and the sharpening skip / target
+   them, so every title stays as sharp as before. The held record is never smoothed (the depth-of-field pass rewrites the alpha, so the
+   smoothing is off while it runs).
+5. **UI coherence** (`styles/app.css`, "painted coherence pass"): a faint paper tooth on the cards, warm soft shadows, warm plum scrims on
+   the loading screen and the intro. Text colours, sizes and focus rings are unchanged.
+
+What was added from the references (they show walls covered edge to edge): hand-taped flyers and gig posters, slightly askew, around the
+target neon, beside the window, under the LP ledges behind the records, on the right wall beside the counter (behind the boss) and on the
+storefront piers; four more fictional shop-event posters in the atlas (record fair, open decks, listening club, tape swap: 12 designs).
+Everything else of the renders' list (timber beams and track spots, plaster, LP ledges, crates with divider tabs and price stickers, the
+two-tier island, wall crates with boxes, counter with register and decks, cube shelf, sofa corner, plants, gridded window, SIDE A neon,
+ring tiles) was already in the shop.
+
+Rules kept: no real album cover, artist, brand, logo or person; all artwork original (`artwork.js`); project covers crisp; nothing
+invented about the owner; `src/data/*` unchanged.

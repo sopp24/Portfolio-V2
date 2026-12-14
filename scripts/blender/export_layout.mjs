@@ -52,7 +52,7 @@ const data = {
   LOUNGE: L.LOUNGE, TARGET_NEON: L.TARGET_NEON,
   SUN_DIR: [.50, -.46, -.73],     // = lighting.js DAY_SUN.direction (the runtime sun): the sun of the exterior bake
   SLEEVE: { size: .314 },
-  ATLAS: { decorCells: 16, posterCells: 8, posterAspect: 720 / 512 },
+  ATLAS: { decorCells: 16, posterCells: 12, posterAspect: 720 / 512 },
   anchors
 };
 await mkdir(path.dirname(out), { recursive: true });

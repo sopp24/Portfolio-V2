@@ -24,13 +24,43 @@ import { BACK_WINDOW, ROOM } from "./layout.js";
 
 const BASE = new URL("../../assets/shop/", import.meta.url);
 
-// lights_fragment_maps without the IBL diffuse (the bake holds the indirect light); direct lights keep their specular only
-const MAPS_NO_IBL_DIFFUSE = THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "");
+// Phase 8, painted light: the baked irradiance goes through a painter's ramp before it lights the albedo. Its value is pulled toward a
+// few soft bands (planes of light, like a painted background), the shade turns cool (blue-violet) and the light warm, and the deepest
+// shade is lifted by a cool wash (painted backgrounds have no dead blacks). The hue of the bake (warm spots, cool daylight) is kept.
+// `ref` is the irradiance of a fully lit texel (the lightmap intensity), so the ramp follows the shop-lights dimmer. Shared by the
+// lightmapped materials and the light volume of the records (so the sleeves sit in the same painted light).
+export const PAINT_LIGHT = {
+  interior: { uPaintCool: { value: new THREE.Color(.97, .97, 1.05) }, uPaintWarm: { value: new THREE.Color(1.1, 1.0, .85) }, uPaintLift: { value: .035 }, uPaintBands: { value: .35 }, uPaintGamma: { value: 1.75 } },
+  exterior: { uPaintCool: { value: new THREE.Color(.84, .91, 1.2) }, uPaintWarm: { value: new THREE.Color(1.1, 1.0, .84) }, uPaintLift: { value: .03 }, uPaintBands: { value: .3 }, uPaintGamma: { value: 1.85 } }
+};
+const PAINT_LIGHT_GLSL = /* glsl */`
+uniform vec3 uPaintCool;
+uniform vec3 uPaintWarm;
+uniform float uPaintLift;
+uniform float uPaintBands;
+uniform float uPaintGamma;
+vec3 paintLight( vec3 irr, float ref ) {
+  float L = dot( irr, vec3( 0.2126, 0.7152, 0.0722 ) ) / max( ref, 1e-4 );
+  float s = sqrt( max( L, 0.0 ) );
+  float b = s * 4.0;
+  float q = ( floor( b ) + smoothstep( 0.3, 0.7, fract( b ) ) ) / 4.0;
+  float s2 = mix( s, q, uPaintBands );
+  float L2 = pow( s2, uPaintGamma );           // < 2: the shade opens up (soft, airy painted contrast)
+  vec3 tint = mix( uPaintCool, uPaintWarm, smoothstep( 0.06, 0.5, L2 ) );
+  return irr * ( L2 / max( L, 1e-4 ) ) * tint + uPaintLift * ref * uPaintCool * ( 1.0 - smoothstep( 0.0, 0.25, L2 ) );
+}`;
+// lights_fragment_maps without the IBL diffuse (the bake holds the indirect light), the lightmap through the painted ramp; direct lights
+// keep their specular only
+const MAPS_NO_IBL_DIFFUSE = THREE.ShaderChunk.lights_fragment_maps
+  .replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "")
+  .replace("irradiance += lightMapIrradiance;", "irradiance += paintLight( lightMapIrradiance, lightMapIntensity );");
 // Exterior surfaces (sunLit): the real-time sun casts no shadow in the baked shop, so its glint is kept only where the bake says the sun
 // reaches (the daylight atlas is several times brighter in the sun than in the shade).
 export function patchBakedMaterial(material, { sunLit = false } = {}) {
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, sunLit ? PAINT_LIGHT.exterior : PAINT_LIGHT.interior);
     shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\n" + PAINT_LIGHT_GLSL)
       .replace("#include <lights_fragment_maps>", MAPS_NO_IBL_DIFFUSE)
       .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n\treflectedLight.directDiffuse *= 0.0;" +
         (sunLit ? "\n\treflectedLight.directSpecular *= smoothstep( 0.32, 0.75, dot( lightMapTexel.rgb, vec3( 0.3, 0.59, 0.11 ) ) );" : ""));
@@ -208,7 +238,7 @@ float volAO = volCrev;
 if ( vVolLocalN.z > 0.5 ) volAO = mix( volCrev, 1.0, volExp.x );
 else if ( vVolLocalN.z < -0.5 ) volAO = mix( volCrev, 1.0, volExp.y );
 else if ( vVolLocalN.y > 0.5 ) volAO = 1.0;
-irradiance += volIrr * volAO * volK;
+irradiance += paintLight( volIrr * volAO, volIntensity ) * volK;
 `;
 
 const EXT_INSIDE = 1.0;   // how much brighter the street reads from inside the shop than from the pavement
@@ -406,14 +436,14 @@ export async function loadBakedShop(ctx, { onProgress = () => {} } = {}) {
       const prev = material.onBeforeCompile, prevKey = material.customProgramCacheKey?.bind(material);
       material.onBeforeCompile = (shader, renderer) => {
         prev?.call(material, shader, renderer);
-        Object.assign(shader.uniforms, volume.uniforms, { volExposed: { value: material.userData.volExposed } });
+        Object.assign(shader.uniforms, volume.uniforms, PAINT_LIGHT.interior, { volExposed: { value: material.userData.volExposed } });
         shader.defines = { ...(shader.defines || {}), VOL_SLEEVE: "0.314" };
         if (instanced) shader.defines.VOL_INSTANCED = "";
         shader.vertexShader = shader.vertexShader
           .replace("#include <common>", "#include <common>\n" + VOL_VERT_HEAD)
           .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\n" + VOL_VERT_BODY);
         shader.fragmentShader = shader.fragmentShader
-          .replace("#include <common>", "#include <common>\n" + VOL_FRAG_HEAD)
+          .replace("#include <common>", "#include <common>\n" + VOL_FRAG_HEAD + PAINT_LIGHT_GLSL)
           .replace("#include <lights_fragment_maps>", VOL_FRAG_LIGHT + "\n" + MAPS_VOLUME)
           .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n\treflectedLight.directDiffuse *= 1.0 - volK;\n\treflectedLight.directSpecular *= mix( 1.0, volAO, volK );\n\treflectedLight.indirectSpecular *= mix( 1.0, volAO, volK );");
       };

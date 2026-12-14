@@ -11,7 +11,7 @@ const srgb = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
  * spec: {
  *   name, material, shape (sdf shape), min, max (bbox), h (voxel), tris (target triangles),
  *   color(p,n) -> [r,g,b] 0..1 (sRGB), weights(p) -> {index:[4], weight:[4]}  OR rigid: "boneName",
- *   lockBorder: bool,
+ *   lockBorder: bool, normal(p, n) -> n' (optional shading normals),
  *   density(p) -> 0..1 (optional): an extra per-vertex channel (one byte), read by the runtime as the "density" attribute (the beard's hair
  *   density: the shader draws that many hairs over the vertex colour, which then holds the skin under the beard)
  * }
@@ -69,7 +69,9 @@ export function bakePart(spec) {
     const p = [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]];
     for (let a = 0; a < 3; a++) { minP[a] = Math.min(minP[a], p[a]); maxP[a] = Math.max(maxP[a], p[a]); }
     const g = gradient(sdf, p[0], p[1], p[2], spec.h * 0.4);
-    normals[v * 3] = Math.round(g[0] * 127); normals[v * 3 + 1] = Math.round(g[1] * 127); normals[v * 3 + 2] = Math.round(g[2] * 127);
+    // spec.normal(p, n) -> n': shading normals other than the SDF gradient (the anime face: one smooth, softened form)
+    const sn = spec.normal ? spec.normal(p, g) : g;
+    normals[v * 3] = Math.round(sn[0] * 127); normals[v * 3 + 1] = Math.round(sn[1] * 127); normals[v * 3 + 2] = Math.round(sn[2] * 127);
     const c = spec.color ? spec.color(p, g) : [0.8, 0.8, 0.8];
     colors[v * 3] = srgb(c[0]); colors[v * 3 + 1] = srgb(c[1]); colors[v * 3 + 2] = srgb(c[2]);
     if (dens) dens[v] = srgb(spec.density(p, g));

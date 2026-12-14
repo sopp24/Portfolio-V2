@@ -1,3 +1,10 @@
+// Post-processing chain. Phase 8 ("soft painted, like hand-painted anime film backgrounds") folds a PAINT stage into the grade pass (no
+// extra full-screen pass): a soft generalised-Kuwahara smoothing (16 bilinear taps: CG detail settles into paint patches, edges kept), very
+// discreet depth-based ink lines (silhouettes + creases, thin, tinted from the local colour, never black, fading with distance), a static
+// paper / canvas tooth and a warm, low-contrast painted grade. Text stays crisp: covers, signs, cards and posters write alpha = 0.5 into
+// the scene target (markCrisp) and the smoothing skips those pixels. Tiers: high and medium get the whole stage, low only the grade, the
+// paper and the lines' cheap cousin (none). Older notes below describe the v2 grade the paint stage builds on.
+//
 // Post-processing chain, art direction v2 ("punchy filmic day"):
 //   scene (linear HDR) -> GTAO (high) -> bloom -> depth of field (held record, high) -> GRADE (+ SMAA on medium)
 // The GRADE pass replaces the old OutputPass + grade pair: ONE full-screen pass does exposure, contrast around mid-grey,
@@ -30,7 +37,19 @@ const GradeShader = {
     uFxaa: { value: 0 },
     uAspect: { value: 1 },
     uFade: { value: 1 },
-    uResolution: { value: new THREE.Vector2(1, 1) }
+    uResolution: { value: new THREE.Vector2(1, 1) },
+    // paint stage (phase 8)
+    tDepth: { value: null },
+    uNear: { value: .08 },
+    uFar: { value: 120 },
+    uPaint: { value: 0 },          // Kuwahara smoothing amount (0 = off)
+    uPaintRadius: { value: 1 },    // tap spacing in buffer pixels
+    uEdge: { value: 0 },           // ink line strength (0 = off)
+    uEdgeWidth: { value: 1 },      // line sampling distance in buffer pixels
+    uEdgeTint: { value: new THREE.Color(.42, .33, .38) },   // lines = local colour x tint (a warm plum-brown, not black)
+    uEdgeFar: { value: 9 },        // lines fade out from here (metres) to 2x
+    uPaper: { value: 0 },          // paper / canvas tooth
+    uPaperScale: { value: 1 }
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -40,6 +59,9 @@ const GradeShader = {
     uniform float uTime, uExposure, uContrast, uPivot, uSat, uVibrance, uCurve, uGrain, uGrainAnim, uVignette, uSharpen, uFxaa, uAspect, uFade;
     uniform vec3 uShadowTint, uHighlightTint, uBlack;
     uniform vec2 uResolution;
+    uniform sampler2D tDepth;
+    uniform float uNear, uFar, uPaint, uPaintRadius, uEdge, uEdgeWidth, uEdgeFar, uPaper, uPaperScale;
+    uniform vec3 uEdgeTint;
     varying vec2 vUv;
     const vec3 LUMA = vec3(.2126, .7152, .0722);
 
@@ -87,6 +109,58 @@ const GradeShader = {
       float lB = dot(b, LUMA);
       return uncomp((lB < lMin || lB > lMax) ? a : b);
     }
+    // ---- paint stage -------------------------------------------------------------------------------
+    // view-space distance from the depth buffer, and its reciprocal (linear in screen space on any plane: its second difference is ~0 on
+    // flat surfaces and peaks on creases, so creases can be found without a normal buffer)
+    float viewZ(vec2 uv) {
+      float d = texture2D(tDepth, uv).x * 2. - 1.;
+      return 2. * uNear * uFar / (uFar + uNear - d * (uFar - uNear));
+    }
+    // generalised Kuwahara, four quadrants of four bilinear taps (each tap averages 2x2 texels), weighted toward the flattest quadrant
+    vec3 kuwahara(vec2 uv, vec3 center) {
+      vec2 px = uPaintRadius / uResolution;
+      vec3 acc = vec3(0.); float wsum = 0.;
+      for (int q = 0; q < 4; q++) {
+        vec2 sg = vec2(q == 1 || q == 3 ? -1. : 1., q >= 2 ? -1. : 1.);
+        vec3 m = vec3(0.), m2 = vec3(0.);
+        for (int t = 0; t < 4; t++) {
+          vec2 o = vec2(t == 1 || t == 3 ? 1.5 : .5, t >= 2 ? 1.5 : .5) * sg;
+          vec3 c = comp(texture2D(tDiffuse, uv + o * px).rgb);
+          m += c; m2 += c * c;
+        }
+        m *= .25;
+        vec3 v = max(m2 * .25 - m * m, 0.);
+        float w = 1. / (1. + pow(1200. * (v.r + v.g + v.b), 2.));
+        acc += m * w; wsum += w;
+      }
+      return uncomp(acc / wsum);
+    }
+    // ink lines: depth silhouettes and creases, 0..1
+    float inkLines(vec2 uv, out float zC) {
+      vec2 px = uEdgeWidth / uResolution;
+      zC = viewZ(uv);
+      float zL = viewZ(uv - vec2(px.x, 0.)), zR = viewZ(uv + vec2(px.x, 0.)), zD = viewZ(uv - vec2(0., px.y)), zU = viewZ(uv + vec2(0., px.y));
+      // silhouette: a step in distance, relative to the distance (so it reads the same near and far)
+      float jump = max(max(abs(zL - zC), abs(zR - zC)), max(abs(zD - zC), abs(zU - zC))) / zC;
+      float sil = smoothstep(.035, .09, jump);
+      // crease: second difference of 1/z (zero on planes)
+      float iC = 1. / zC;
+      float lap = (abs(1. / zL + 1. / zR - 2. * iC) + abs(1. / zD + 1. / zU - 2. * iC)) / iC;
+      float crease = smoothstep(.006, .02, lap) * (1. - sil);
+      float fade = 1. - smoothstep(uEdgeFar, uEdgeFar * 2., zC);
+      return max(sil, crease * .55) * fade * step(zC, uFar * .9);
+    }
+    // paper / canvas tooth: fine fibres + a soft mottled wash, static on screen (the image is painted on it)
+    float paper(vec2 frag) {
+      vec2 p = frag * uPaperScale;
+      float fib = hash(floor(p * vec2(.5, 1.6))) * .5 + hash(floor(p * vec2(1.7, .45)) + 17.) * .5;
+      vec2 cell = floor(p / 48.), f = fract(p / 48.);
+      f = f * f * (3. - 2. * f);
+      float a = hash(cell), b = hash(cell + vec2(1., 0.)), c = hash(cell + vec2(0., 1.)), d = hash(cell + vec2(1., 1.));
+      float wash = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      return (fib - .5) * .6 + (wash - .5) * .8;
+    }
+
     // HDR (linear) -> graded, tone-mapped, still linear display values
     vec3 grade(vec3 c) {
       c = max(c * uExposure, 0.);
@@ -112,8 +186,16 @@ const GradeShader = {
       return toneNeutral(c);
     }
     void main() {
-      vec3 hdr = texture2D(tDiffuse, vUv).rgb;
+      vec4 src = texture2D(tDiffuse, vUv);
+      vec3 hdr = src.rgb;
+      float crisp = 1. - smoothstep(.6, .9, src.a);                       // covers, signs, cards, posters (markCrisp): no smoothing
       if (uFxaa > .5) hdr = fxaaLite(vUv, hdr);
+      if (uPaint > .001 && crisp < .99) hdr = mix(hdr, kuwahara(vUv, hdr), uPaint * (1. - crisp));
+      if (uEdge > .001) {
+        float zC;
+        float ink = inkLines(vUv, zC) * uEdge;
+        hdr *= mix(vec3(1.), uEdgeTint, ink);
+      }
       vec3 c = grade(hdr);
       if (uSharpen > .001) {
         // luminance-only unsharp mask in a display-like (compressed) domain: 4 extra taps, no colour fringes, no halo on HDR highlights
@@ -121,7 +203,8 @@ const GradeShader = {
         float ln = (dot(texture2D(tDiffuse, vUv + vec2(px.x, 0.)).rgb, LUMA) + dot(texture2D(tDiffuse, vUv - vec2(px.x, 0.)).rgb, LUMA)
                   + dot(texture2D(tDiffuse, vUv + vec2(0., px.y)).rgb, LUMA) + dot(texture2D(tDiffuse, vUv - vec2(0., px.y)).rgb, LUMA)) * .25;
         float lc = dot(hdr, LUMA);
-        c += clamp(lc / (1. + lc) - ln / (1. + ln), -.08, .08) * uSharpen * 2.4;
+        // with the paint stage on, only the crisp pixels (text, covers) are sharpened: the painted areas keep their soft patches
+        c += clamp(lc / (1. + lc) - ln / (1. + ln), -.08, .08) * uSharpen * 2.4 * mix(1., crisp, step(.001, uPaint));
       }
       vec3 col = srgbEncode(c);
       col = mix(col, col * col * (3. - 2. * col), uCurve);                // display S-curve: punch without crushing
@@ -130,6 +213,8 @@ const GradeShader = {
       vec2 q = vUv - .5;
       float v = smoothstep(.95, .25, length(q * vec2(uAspect * .8, 1.) * 1.25));
       col *= mix(vec3(1.), mix(vec3(.74, .78, .95), vec3(1.), v), uVignette * 2.);
+      // paper tooth (multiplies, so the lights carry it like pigment on paper)
+      if (uPaper > .001) col *= 1. + paper(vUv * uResolution) * uPaper;
       // fine grain, luminance-weighted so shadows carry it
       float lum = dot(col, LUMA);
       col += (hash(vUv * uResolution + fract(uTime) * 61. * uGrainAnim) - .5) * uGrain * (1. - lum * .6);
@@ -153,8 +238,9 @@ const TAA_SHADER = {
     vec3 comp(vec3 c) { return c / (1. + max(c.r, max(c.g, c.b))); }
     vec3 uncomp(vec3 c) { return c / (1. - min(max(c.r, max(c.g, c.b)), .995)); }
     void main() {
-      vec3 cur = comp(texture2D(tCurrent, vUv).rgb);
-      if (uWeight > .999) { gl_FragColor = vec4(uncomp(cur), 1.); return; }
+      vec4 cur4 = texture2D(tCurrent, vUv);
+      vec3 cur = comp(cur4.rgb);
+      if (uWeight > .999) { gl_FragColor = vec4(uncomp(cur), cur4.a); return; }
       vec3 mn = cur, mx = cur;
       for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
         if (x == 0 && y == 0) continue;
@@ -162,7 +248,7 @@ const TAA_SHADER = {
         mn = min(mn, s); mx = max(mx, s);
       }
       vec3 hist = clamp(comp(texture2D(tHistory, vUv).rgb), mn, mx);
-      gl_FragColor = vec4(uncomp(mix(hist, cur, uWeight)), 1.);
+      gl_FragColor = vec4(uncomp(mix(hist, cur, uWeight)), cur4.a);   // alpha = the crisp mask (markCrisp), passed through
     }`
 };
 const HALTON = Array.from({ length: 8 }, (_, i) => {
@@ -201,16 +287,43 @@ function createTAAPass() {
   return pass;
 }
 
+// ---------------------------------------------------------------------------------------------
+// The crisp mask: materials whose detail must stay sharp (project covers, app cases, signs, hand-lettered cards and tabs, posters) write
+// alpha = 0.5 into the scene target; the paint stage skips them. Opaque materials draw without blending, so the alpha lands as written; the
+// passes in between (TAA, bloom) pass it through. Transparent materials are left alone (their alpha is their coverage).
+export function markCrisp(material) {
+  if (!material || material.userData.crisp || material.transparent) return material;
+  material.userData.crisp = true;
+  const prev = material.onBeforeCompile, prevKey = material.customProgramCacheKey?.bind(material);
+  material.onBeforeCompile = (shader, renderer) => {
+    prev?.call(material, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace(/}\s*$/, "\tgl_FragColor.a = 0.5;\n}");
+  };
+  material.customProgramCacheKey = () => (prevKey ? prevKey() : "") + "|crisp";
+  material.needsUpdate = true;
+  return material;
+}
+
 export function createPostFX({ renderer, scene, camera, quality, width, height, pixelRatio, aoHide = [], reducedMotion = false }) {
+  const paint = quality.paint || null;            // the paint stage of this tier (quality.js); null = grade + paper only
   const target = new THREE.WebGLRenderTarget(width * pixelRatio, height * pixelRatio, {
     type: THREE.HalfFloatType, samples: quality.msaa || 0
   });
+  // the ink lines read the scene depth: a depth texture on the composer's targets (cloned to both) and the RenderPass reports which one
+  // it drew into this frame
+  if (paint?.edge) target.depthTexture = new THREE.DepthTexture(width * pixelRatio, height * pixelRatio);
   const composer = new EffectComposer(renderer, target);
   composer.setPixelRatio(pixelRatio);
   composer.setSize(width, height);
   const state = { ao: null, bloom: null, bokeh: null, smaa: null, dof: 0 };
 
-  composer.addPass(new RenderPass(scene, camera));
+  const renderPass = new RenderPass(scene, camera);
+  let sceneDepth = null;
+  if (paint?.edge) {
+    const draw = renderPass.render.bind(renderPass);
+    renderPass.render = (r, writeBuffer, readBuffer, ...rest) => { sceneDepth = readBuffer.depthTexture; return draw(r, writeBuffer, readBuffer, ...rest); };
+  }
+  composer.addPass(renderPass);
   let taa = null;
   if (quality.taa) { taa = createTAAPass(); composer.addPass(taa); state.taa = taa; }
 
@@ -250,6 +363,10 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
       const setSize = bloom.setSize.bind(bloom);
       bloom.setSize = (w, h) => setSize(Math.max(4, Math.round(w * bloomScale)), Math.max(4, Math.round(h * bloomScale)));
     }
+    // the additive blend back onto the frame keeps the frame's alpha (the crisp mask)
+    bloom.blendMaterial.blending = THREE.CustomBlending;
+    bloom.blendMaterial.blendSrc = THREE.OneFactor; bloom.blendMaterial.blendDst = THREE.OneFactor;
+    bloom.blendMaterial.blendSrcAlpha = THREE.ZeroFactor; bloom.blendMaterial.blendDstAlpha = THREE.OneFactor;
     composer.addPass(bloom);
     state.bloom = bloom;
   }
@@ -268,6 +385,21 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
   grade.uniforms.uSharpen.value = quality.sharpen || 0;
   grade.uniforms.uFxaa.value = quality.fxaa ? 1 : 0;
   grade.uniforms.uGrainAnim.value = reducedMotion ? 0 : 1; // reduced motion: frozen grain, no flicker
+  // painted look: the tier's grade dials (quality.look) and paint stage (quality.paint)
+  if (quality.look) for (const [k, v] of Object.entries(quality.look)) {
+    const u = grade.uniforms[k];
+    if (!u) continue;
+    if (u.value?.isColor) u.value.setRGB(...v); else u.value = v;
+  }
+  const paintBase = paint?.paint || 0;
+  if (paint) {
+    const u = grade.uniforms;
+    u.uPaint.value = paintBase; u.uPaintRadius.value = (paint.radius || 1) * Math.max(1, pixelRatio / 1.5);
+    u.uEdge.value = paint.edge || 0; u.uEdgeWidth.value = Math.max(1, pixelRatio * (paint.edgeWidth || .75));
+    u.uEdgeFar.value = paint.edgeFar || 9;
+  }
+  grade.uniforms.uPaper.value = quality.paper || 0;
+  grade.uniforms.uPaperScale.value = 1 / Math.max(1, pixelRatio);
   if (quality.smaa) {
     // SMAA works on perceptual (already graded) values, so it runs after the grade; high uses 4x MSAA instead, low skips AA.
     try {
@@ -285,6 +417,13 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
     composer, grade, state,
     render(dt, elapsed) {
       grade.uniforms.uTime.value = elapsed;
+      if (paint) {
+        grade.uniforms.tDepth.value = sceneDepth;
+        grade.uniforms.uNear.value = camera.near; grade.uniforms.uFar.value = camera.far;
+        // the depth-of-field pass (high, held record) rewrites the alpha: no smoothing while it runs, so the record in hand stays crisp
+        grade.uniforms.uPaint.value = state.dof > .02 ? 0 : paintBase;
+        if (paint.edge && !sceneDepth) grade.uniforms.uEdge.value = 0; else if (paint.edge) grade.uniforms.uEdge.value = paint.edge;
+      }
       if (state.bokeh) {
         const amount = state.dof;
         state.bokeh.enabled = amount > .02;
@@ -320,6 +459,8 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
       composer.setPixelRatio(ratio);
       composer.setSize(w, h);
       grade.uniforms.uResolution.value.set(w * ratio, h * ratio);
+      if (paint) { grade.uniforms.uPaintRadius.value = (paint.radius || 1) * Math.max(1, ratio / 1.5); grade.uniforms.uEdgeWidth.value = Math.max(1, ratio * (paint.edgeWidth || .75)); }
+      grade.uniforms.uPaperScale.value = 1 / Math.max(1, ratio);
       grade.uniforms.uAspect.value = w / h;
     },
     // look dials (exposure, contrast, saturation, vibrance, curve, grain, vignette, sharpen); `ca` is accepted and ignored (no chromatic aberration in v2)

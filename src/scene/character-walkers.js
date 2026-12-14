@@ -1,9 +1,11 @@
-// Street passers-by (phase 7): the baked walker characters (scripts/characters/defs/walker-*.js, lo only: ~7k triangles, ~105 KB each)
-// with a procedural walk cycle on the shared 18-bone rig. Each walker is ONE skinned mesh (all parts merged, one vertex-colour material,
-// eyes baked into the mesh): a single draw call while it walks by, nothing at all while it is hidden. room.js (street life) places them.
+// Street passers-by (phase 7, anime style since phase 8): the baked walker characters (scripts/characters/defs/walker-*.js, lo only: ~7k
+// triangles, ~105 KB each) with a procedural walk cycle on the shared 18-bone rig. Each walker is ONE skinned mesh (all parts merged, the anime
+// uber material of character-toon.js with its drawn face) plus its inverted-hull outline and a soft contact shadow: three small draws while it
+// walks by, nothing at all while it is hidden. room.js (street life) places them.
 import * as THREE from "three";
 import { loadCharacterFiles, buildGeometry, buildSkeleton } from "./character-core.js";
-import { mergeGeometries } from "./character.js";
+import { mergeGeometries, tagGeometry } from "./character.js";
+import { createToonMaterial, createOutlineMesh, setFaceState } from "./character-toon.js";
 
 const BASE = new URL("../../assets/characters/", import.meta.url).href;
 export const WALKER_IDS = ["walker-a", "walker-b", "walker-c"];
@@ -32,7 +34,7 @@ function shadowTexture() {
 }
 const LEG = 0.88;   // hip to ankle (m) at scale 1
 
-export async function loadWalker(id, { base = BASE } = {}) {
+export async function loadWalker(id, { base = BASE, outline = true } = {}) {
   const { manifest, buffer } = await loadCharacterFiles(`${base}${id}.lo`);
   const bones = buildSkeleton(manifest);
   const byName = Object.fromEntries(bones.map((b) => [b.name, b]));
@@ -41,8 +43,9 @@ export async function loadWalker(id, { base = BASE } = {}) {
   root.add(bones[0]);
   root.updateMatrixWorld(true);
   const skeleton = new THREE.Skeleton(bones);
-  const geometry = mergeGeometries(manifest.parts.map((part) => buildGeometry(manifest, part, buffer)));
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, name: "walker" });
+  const geometry = mergeGeometries(manifest.parts.map((part) => tagGeometry(buildGeometry(manifest, part, buffer), part)));
+  // the anime uber material (a MeshStandardMaterial underneath: room.js hands it the daylight environment through material.envMap)
+  const material = createToonMaterial({ face: manifest.face || null, toon: manifest.style?.toon || null, name: "walker" });
   const mesh = new THREE.SkinnedMesh(geometry, material);
   mesh.name = "walker-mesh:" + id;
   mesh.bind(skeleton);
@@ -50,6 +53,8 @@ export async function loadWalker(id, { base = BASE } = {}) {
   mesh.castShadow = false; mesh.receiveShadow = false;
   mesh.raycast = () => {};
   root.add(mesh);
+  const outlineMesh = outline ? createOutlineMesh(mesh, { px: 1.1, maxW: 0.004, ...(manifest.style?.outline || {}) }) : null;
+  if (outlineMesh) root.add(outlineMesh);
   // a soft contact shadow stretched along the low sun (the street's dynamic objects cast no shadow-map shadow): one more tiny draw
   const shadowGeo = new THREE.PlaneGeometry(2.4, 0.62);
   shadowGeo.rotateX(-Math.PI / 2);
@@ -90,9 +95,14 @@ export async function loadWalker(id, { base = BASE } = {}) {
     B.chest.rotation.set(0.02, -twist * 0.7, 0);
     B.neck.rotation.set(-0.03, twist * 0.2, 0);
     B.head.rotation.set(-0.02, twist * 0.1, 0);
+    // a blink now and then (the drawn lids), every ~3.5 m of walking
+    const bp = (((ph / (Math.PI * 2)) * 0.45) % 1 + 1) % 1;
+    face.blink = bp < 0.035 ? Math.sin((bp / 0.035) * Math.PI) : 0;
+    setFaceState(material, face);
   }
+  const face = { lookX: 0, lookY: 0, blink: 0, smile: 0.15, open: 0, wide: 0, round: 0, brow: 0 };
   pose(0);
-  return { id, root, mesh, material, shadow, bones: byName, scale: gait.scale, cycle, pose, setHeading, dispose() { geometry.dispose(); material.dispose(); shadowGeo.dispose(); shadowMat.dispose(); } };
+  return { id, root, mesh, material, outline: outlineMesh, shadow, bones: byName, scale: gait.scale, cycle, pose, setHeading, dispose() { geometry.dispose(); material.dispose(); outlineMesh?.material.dispose(); shadowGeo.dispose(); shadowMat.dispose(); } };
 }
 
 // Loads the walkers; resolves to [] if the files are missing (room.js then keeps its procedural figures).

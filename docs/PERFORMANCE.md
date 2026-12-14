@@ -78,6 +78,25 @@ drawn, blurred facade; the lightmap is a single 2K atlas (≈ 1-2 cm per texel o
 so contact shadows of thin parts are soft; the "lights off" intro state only dims the bake (a second bake would be needed for a true
 daylight-only state); no fps measured on real hardware.
 
+## The painted look (phase 8)
+
+Counted with the probe (medium, 1280×720, one full frame), `HEAD` before phase 8 vs after (the characters were being reworked in
+parallel, so the triangle count also moves with their new meshes):
+
+| View | Lights | Draw calls | Triangles | Post passes |
+| --- | --- | --- | --- | --- |
+| home | 5 → 5 | 307 → 258 | 213 k → 280 k | unchanged: scene, TAA (resolve + copy), bloom (half res), grade |
+| left (40°) / right (-50°) | 5 → 5 | 183 / 240 → 154 / 197 | 175 k / 190 k → 266 k / 266 k | unchanged |
+
+- The paint stage adds **no pass**: it lives in the grade pass (16 bilinear taps of Kuwahara smoothing + 5 depth taps for the ink lines
+  + a few ALU ops for the paper on medium / high; paper only on low). The ink lines need a depth texture on the composer's scene target
+  (no extra draw). The bloom threshold is lower and its radius wider (same passes). The crisp mask is the scene target's alpha (no pass).
+- The painted light ramp is a few ALU ops in the baked materials' and the records' shaders (no texture).
+- Flyers: ~40 quads more in the static mesh (same draws).
+- Payload of the shop: medium / high 3.46 → **2.29 MB**, low 1.60 → 1.36 MB (painted textures compress far better than photo detail).
+- Not measured: the frame time of the paint stage on a real integrated GPU (`HEADED=1 npm run perf`). If it is too heavy on a given
+  laptop, `quality.medium.paint.paint = 0` drops the 16 smoothing taps and keeps the lines, or the governor steps down to low.
+
 ## Image quality at no per-frame cost (phase 4)
 
 - **Temporal anti-aliasing at rest** (medium, `quality.taa`, `postfx.js`). The camera stands still most of the time (it only turns and
