@@ -43,6 +43,7 @@ export function createHud({ world, findEntity, isTouch, getNav = () => "fixed" }
       case "about": return [t("about.title"), t("hover.about")];
       case "turntable": return ["SIDE A · 33 RPM", t("hover.turntable")];
       case "secret": return ["…", t("hover.secret")];
+      case "story": return [t(`story.${info.id}.title`), t("hover.story")];
       default: return ["", ""];
     }
   }

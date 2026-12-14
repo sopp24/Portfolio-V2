@@ -9,6 +9,7 @@ import { createCanvas, textureFrom, rng, applyBoxUV, woodBox, StaticBatcher, rou
 import { spongeCanvas } from "./textures.js";
 import { drawSignBoard, FONT } from "./artwork.js";
 import { makeNeonMaterial } from "./materials.js";
+import { loadWalkers } from "./character-walkers.js";
 
 // ---------------------------------------------------------------------------------------------
 // shared set-dressing tokens (albedo-side colours of the day palette) and helpers, re-used by furniture / props / details
@@ -840,7 +841,7 @@ export function buildRoom(ctx) {
       const bag = new THREE.BoxGeometry(.07, .3, .26);
       return { coatGeo, thigh, armG, neck, head, hair, shoe, hand, bag };
     })() : null;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < (real ? 3 : 4); i++) {
       const g = new THREE.Group();
       if (R) {
         const cloth = (hex) => { const mat = new THREE.MeshStandardMaterial({ color: hex, roughness: .85 }); ctx.owned.push(mat); return mat; };
@@ -866,7 +867,7 @@ export function buildRoom(ctx) {
         g.scale.setScalar(height);
         g.visible = false;
         exterior.add(g);
-        walkers.push({ g, pivots, x: 0, dir: 1, speed: 1.1, wait: i === 0 ? .4 : 4 + i * 6 + rr() * 10, phase: rr() * 6, z: zF + 1.6 + rr() * 1.4, first: true });
+        walkers.push({ g, pivots, x: 0, dir: 1, speed: 1.1, wait: i === 0 ? .4 : 4 + i * 6 + rr() * 10, phase: rr() * 6, z: zF + 1.5 + i * .38 + rr() * .1, first: true });
         continue;
       }
       const coat = std(coats[Math.floor(rr() * coats.length)]), pants = std(trousers[Math.floor(rr() * trousers.length)]), skin = std(skins[Math.floor(rr() * skins.length)], .5), hair = std((real ? [0x1d1a18, 0x3b2a1e, 0x6b5440, 0x8a8178] : [0x1d1a18, 0x4a3425, 0xf0b23a, 0x6b4dff])[Math.floor(rr() * 4)], .4);
@@ -905,14 +906,41 @@ export function buildRoom(ctx) {
     exterior.add(traffic);
     const car2 = { g: traffic, x: 0, dir: 1, speed: 7, wait: 12 + rr() * 20 };
     const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // Baked shop: the procedural figures are replaced by the baked walker characters as soon as they load (character-walkers.js: one
+    // skinned draw each, original generic faces, everyday 80s / 90s clothes, a procedural walk cycle on the 18-bone rig). They only exist
+    // in the frame while they walk by (hidden otherwise) and never stop in front of the storefront.
+    let envRef = null;   // an exterior standard material: world.js gives those the daylight environment after buildRoom (copied lazily)
+    if (real) {
+      loadWalkers().then((list) => {
+        list.slice(0, walkers.length).forEach((c, i) => {
+          const w = walkers[i];
+          for (const child of [...w.g.children]) w.g.remove(child);
+          w.pivots = [];
+          w.g.scale.setScalar(c.scale);
+          w.g.add(c.root);
+          w.walker = c;
+        });
+      });
+      exterior.traverse((o) => { if (!envRef && o.isMesh && o.material?.isMeshStandardMaterial) envRef = o.material; });
+    }
+    out.street = { walkers };
     out.updaters.push((dt, elapsed = 0) => {
       if (reduced) return;
       for (const w of walkers) {
-        if (w.wait > 0) { w.wait -= dt; if (w.wait <= 0) { w.dir = rr() < .5 ? -1 : 1; w.speed = .9 + rr() * .5; w.x = -w.dir * (w.first ? 3 : 11); w.first = false; w.g.visible = true; w.g.rotation.y = w.dir > 0 ? Math.PI / 2 : -Math.PI / 2; } continue; }
+        // the first one enters from just outside the intro frame (it used to pop up in front of the window), the others from further away
+        if (w.wait > 0) { w.wait -= dt; if (w.wait <= 0) { w.dir = rr() < .5 ? -1 : 1; w.speed = .9 + rr() * .5; w.x = -w.dir * (w.first ? 7.5 : 11); w.first = false; w.g.visible = true; w.g.rotation.y = w.dir > 0 ? Math.PI / 2 : -Math.PI / 2; } continue; }
         w.x += w.dir * w.speed * dt;
-        const ph = (w.x * 3.2) + w.phase;
-        for (const { leg, swing, side } of w.pivots) { leg.rotation.x = Math.sin(ph + (side > 0 ? 0 : Math.PI)) * .55; swing.rotation.x = Math.sin(ph + (side > 0 ? Math.PI : 0)) * .4; }
-        w.g.position.set(w.x, Math.abs(Math.sin(ph)) * .025, w.z);
+        if (w.walker) {
+          const c = w.walker;
+          if (envRef && c.material.envMap !== envRef.envMap) { c.material.envMap = envRef.envMap; c.material.needsUpdate = true; }
+          c.pose(w.phase + (w.x * w.dir) * (Math.PI * 2) / c.cycle);
+          c.setHeading(w.g.rotation.y);
+          w.g.position.set(w.x, 0, w.z);
+        } else {
+          const ph = (w.x * 3.2) + w.phase;
+          for (const { leg, swing, side } of w.pivots) { leg.rotation.x = Math.sin(ph + (side > 0 ? 0 : Math.PI)) * .55; swing.rotation.x = Math.sin(ph + (side > 0 ? Math.PI : 0)) * .4; }
+          w.g.position.set(w.x, Math.abs(Math.sin(ph)) * .025, w.z);
+        }
         if (Math.abs(w.x) > 12) { w.g.visible = false; w.wait = 14 + rr() * 40; }
       }
       if (car2.wait > 0) { car2.wait -= dt; if (car2.wait <= 0) { car2.dir = rr() < .5 ? -1 : 1; car2.x = -car2.dir * 24; car2.g.visible = true; car2.g.rotation.y = car2.dir > 0 ? 0 : Math.PI; if (ctx.baked) car2.g.position.z = car2.dir > 0 ? zF + 10.6 : zF + 6.6; } }

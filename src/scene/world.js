@@ -18,6 +18,7 @@ import {
 import { buildShopkeeper, updateShopkeeper, buildCustomers, updateCustomers } from "./people.js";
 import { buildLighting, HAZE } from "./lighting.js";
 import { buildDetails } from "./details.js";
+import { buildDressing } from "./dressing.js";
 import { createPostFX } from "./postfx.js";
 import { createInteraction } from "./interaction.js";
 import { createFloorReflection } from "./reflection.js";
@@ -122,8 +123,9 @@ export async function createWorld({ canvas, projects, categories, applications, 
   ctx.materials = materials;
   await nextFrame();
 
-  const assets = await buildAssets(quality, applications, () => progress("artwork"));
+  const assets = await buildAssets(quality, applications, () => progress("artwork"), language);
   ctx.assets = assets;
+  ctx.localized.push({ texture: assets.poster.texture, draw: assets.poster.redraw });
   await nextFrame();
 
   scene.environment = createEnvironment(renderer, { size: quality.envSize });
@@ -135,7 +137,9 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // furniture (the builders below skip what it provides when ctx.baked is set); `?procedural=1` or a failed load keeps the procedural shop.
   let baked = null;
   if (!new URLSearchParams(location.search).has("procedural")) {
-    try { baked = await loadBakedShop(ctx); } catch (error) { console.warn("Baked shop unavailable: building the procedural shop.", error); }
+    // the shop's files are most of the download: report their real progress inside this step (bytes of the GLB, then files done)
+    const shopProgress = (f) => onProgress((steps.done + Math.max(0, Math.min(1, f)) * .95) / steps.total, "shop");
+    try { baked = await loadBakedShop(ctx, { onProgress: shopProgress }); } catch (error) { console.warn("Baked shop unavailable: building the procedural shop.", error); }
   }
   ctx.baked = baked;
   if (baked) {
@@ -196,6 +200,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   buildListeningCorner(ctx);
   buildClutter(ctx);
   buildDetails(ctx);
+  buildDressing(ctx, { atlas: gondola.atlas, projects, categories });   // CDs / tapes, prices, stickers, the boss's objects with a story
   if (baked) {
     // plants of the lounge and the back wall (procedural leaves, placed at the baked anchors), soft contact shadows under the cast
     // (no shadow maps in the baked shop: the room's shadows are in the lightmap)
@@ -404,6 +409,18 @@ export async function createWorld({ canvas, projects, categories, applications, 
       schedule(2.4, "greet"); schedule(4.4, "greet-end");
       state.transition = { kind: "open", t: -1.9, duration: 3.4, from: camera.position.clone(), fromQuat: camera.quaternion.clone(), fromFov: camera.fov };
     }
+  }
+
+  // "Passer l'intro" (brief §5.4): the lights, neon and doors switch on at once and the dolly cuts to its last stretch (~0.7 s to settle)
+  function skipIntro() {
+    const tr = state.transition;
+    if (!tr || tr.kind !== "open") return false;
+    for (let i = cues.length - 1; i >= 0; i--) {
+      if (cues[i].name.startsWith("greet")) cues.splice(i, 1);
+      else cues[i].at = state.elapsed;
+    }
+    tr.t = Math.max(tr.t, tr.duration * .8);
+    return true;
   }
 
   function closeStore() {
@@ -671,7 +688,8 @@ export async function createWorld({ canvas, projects, categories, applications, 
   const api = {
     on, getTier: () => quality.id, getTiers: () => Object.keys(TIERS),
     setQuality: (id) => TIERS[id] && setQuality(TIERS[id]),
-    setLanguage, openStore, closeStore,
+    setLanguage, openStore, closeStore, skipIntro,
+    isOpening: () => state.transition?.kind === "open",
     isOpen: () => state.open && !state.transition,
     recenter: () => (nav === "walk" ? walk.recenter() : look.recenter()),
     setPresentShift: (v) => interaction.setScreenShift(v),

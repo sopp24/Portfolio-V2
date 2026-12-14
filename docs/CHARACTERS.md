@@ -155,3 +155,13 @@ panel (left dock on desktop, bottom sheet on phones) does not cover the face.
 * The opened lip seam is about one voxel wide at rest: very close up a thin muted line shows between the closed lips; on the low LOD a
   couple of pixel-sized slivers can show at the mouth corners when the jaw is fully open.
 * Only verified with a software renderer (SwiftShader): no measurement on a real GPU.
+
+## Street walkers (phase 7)
+
+Three lightweight passers-by (`defs/walker-a|b|c.js`, shared `parts-walkers.js`): original generic faces, everyday 1980s/90s clothes, no
+logos; baked `lo` only (`def.onlyLods`), about 7k triangles and 110 KB each, eyes baked. At runtime `src/scene/character-walkers.js`
+merges each into one skinned mesh (2 draws with its shadow decal, only while walking by) with a procedural walk cycle tied to the
+distance walked. `room.js` street life uses them on the baked shop; the old mannequins stay as the fallback.
+
+Notes: brow strands accept a per-LOD override `def.brows.lo` (`edgeMin`, `clip`, `smooth`, `toneVar`, `innerSoft`); the shopkeeper's
+suspender straps are meshed at 1.6 mm on both LODs (thinner voxels folded the two-sided shell and showed its dark underside).

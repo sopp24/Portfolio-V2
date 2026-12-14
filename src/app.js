@@ -263,6 +263,7 @@ export async function boot() {
     if (name === "doors-close") sfx("door-close");
   });
   world.on("arrived", () => {
+    showSkip(false);
     inStore = true;
     intro.hide();
     hud.setVisible(true);
@@ -277,20 +278,43 @@ export async function boot() {
       case "about": showAbout(); break;
       case "cv": sfx("page"); showCv(); break;
       case "contact": sfx("page"); showContact(); break;
-      case "poster": sfx("paper"); openInfo(renderPoster({ title: sel.id.toUpperCase() })); break;
+      case "poster": sfx("paper"); openInfo(renderPoster({ title: sel.title || sel.id.toUpperCase(), project: sel.project || null }, { onProject: (id) => { info.close(); goToRecord(id); } })); break;
+      case "story": {
+        // the shopkeeper's objects: a short décor story, with the sound of the thing being handled (the till's bell and drawer, paper...)
+        sfx({ register: "register", notebook: "page", photo: "paper", "winehouse-tape": "secret" }[sel.id] || "cat-tap");
+        const text = `${t(`story.${sel.id}.title`)} — ${t(`story.${sel.id}.text`)}`;
+        toast(text, { duration: Math.max(6000, text.length * 55) });
+        break;
+      }
       case "secret": sfx("cat-tap"); setTimeout(() => sfx("secret"), 250); toast(t("secret.cat"), { duration: 4800 }); break;
       case "turntable": toggleMusic(); break;
       default: break;
     }
   }
+  // walk / turn to a project record and take it out (the poster dialogs' "see the real project", like the shopkeeper's pointers)
+  function goToRecord(id) {
+    world.focus("project", id);
+    clearTimeout(presentTimer);
+    presentTimer = setTimeout(() => { if (inStore && !world.getHeld() && !directory.isVisible() && !info.open && $("#site-header").hidden) world.presentProject(id); }, 1500);
+  }
   async function toggleMusic() {
     if (!audio.music.isEnabled()) { await ensureAudio({ music: true }); radio.expand(); toast(t("secret.turntableOn")); sfx("needle-drop"); return; }
     const wasPlaying = audio.music.isPlaying(); // the player's state changes asynchronously: announce the action, not a guess
+    if (!wasPlaying) sfx("needle-drop");        // the needle goes back on the record (brief §12.3: a record placed on a deck)
     audio.music.toggle();
     toast(wasPlaying ? t("secret.turntableOff") : t("secret.turntableOn"));
   }
 
   // ------------------------------------------------------------------ enter / leave
+  // "Passer l'intro": shown during the opening sequence only (click, or Esc / Enter / Space while it plays)
+  const skipBtn = $("#intro-skip");
+  function showSkip(on) {
+    if (!skipBtn) return;
+    skipBtn.hidden = !on;
+    if (on) requestAnimationFrame(() => skipBtn.focus({ preventScroll: true }));
+  }
+  function skipOpening() { if (world?.skipIntro?.()) { showSkip(false); sfx("click"); } }
+  skipBtn?.addEventListener("click", skipOpening);
   let pendingDirect = false;
   async function enterStore({ sound, direct = false }) {
     if (inStore || intro.getState() === "opening") return;
@@ -300,6 +324,7 @@ export async function boot() {
     intro.opening();
     pendingDirect = direct;
     world.openStore({ instant: direct || reducedMotion });
+    if (!direct && !reducedMotion) showSkip(true);
     if (sound) radio.expand();
     // the engine is the source of truth: "enter without sound" really disables SFX and ambience, not just the checkboxes
     audio.setSfxEnabled(!!sound); audio.setAmbienceEnabled(!!sound);
@@ -318,6 +343,10 @@ export async function boot() {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const tag = e.target && e.target.tagName;
     const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    if (!inStore && world?.isOpening?.() && !typing && (e.key === "Escape" || e.key === "Enter" || e.key === " ")) {
+      if (e.target === skipBtn && e.key !== "Escape") return;   // the button's own activation handles Enter / Space
+      e.preventDefault(); skipOpening(); return;
+    }
     if (e.key === "Escape") {
       if (info.open) return; // the native dialog closes itself (checked first so Esc never also leaves the 2D directory)
       if (menu && menu.isOpen() && performance.now() - menu.openedAt() < 300) return; // the Esc that released the walking pointer lock just opened it

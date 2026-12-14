@@ -163,6 +163,8 @@ export function buildCharacter(def, lod = "hi") {
   const ctx = { head, hc, q, def, headShape, HS, local, place: (shape) => placeHead(shape, hc, HS) };
   if (def.hair) parts.push(...def.hair(ctx));
   if (def.garments) parts.push(...def.garments(ctx));
+  // def.minError: a floor for every part's simplifier error (very low-LOD characters: the street walkers)
+  if (def.minError) for (const p of parts) p.error = Math.max(p.error ?? 0.01, def.minError);
   // realism kit: def.style.lipGloss (0..1) -> the skin shader makes the lips a little glossier inside this ellipsoid (character space)
   const style = { ...(def.style || {}) };
   if (def.beard) style.beard = { hair: def.beard.color || [0.03, 0.026, 0.025] };

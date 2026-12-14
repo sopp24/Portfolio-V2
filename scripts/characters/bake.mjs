@@ -10,7 +10,7 @@ mkdirSync(out, { recursive: true });
 const args = process.argv.slice(2);
 const lodArg = args.includes("--lod") ? args[args.indexOf("--lod") + 1] : "both";
 const ids = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--lod");
-const all = ["visitor-a", "shopkeeper", "visitor-b"];
+const all = ["visitor-a", "shopkeeper", "visitor-b", "walker-a", "walker-b", "walker-c"];   // walker-*: street passers-by (lo only)
 const lods = lodArg === "both" ? ["hi", "lo"] : [lodArg];
 const only = process.env.PARTS ? process.env.PARTS.split(",") : null;
 // OUT_ID=<name> writes <name>.<lod>.* instead of <id>.<lod>.* (work-in-progress bakes that do not touch the shipped files)
@@ -18,7 +18,8 @@ const outId = process.env.OUT_ID || null;
 
 for (const id of ids.length ? ids : all) {
   const def = (await import(`./defs/${id}.js`)).default;
-  for (const lod of lods) {
+  // def.onlyLods: characters baked at some levels of detail only (the street walkers: lo)
+  for (const lod of lods.filter((l) => !def.onlyLods || def.onlyLods.includes(l))) {
     console.log(`\n== ${id} (${lod}) ==`);
     const built = buildCharacter(def, lod);
     const parts = [];

@@ -75,7 +75,7 @@ export function buildWallDisplays(ctx, assets) {
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m.glass);
     glass.position.z = .03; glass.renderOrder = 3;
     group.add(art, frame, glass);
-    group.userData.pick = { kind: "poster", id: cellDef.id };
+    group.userData.pick = { kind: "poster", id: cellDef.id, title: cellDef.def?.title || cellDef.id, project: cellDef.def?.project || null };
     group.userData.basePosition = group.position.clone();
     ctx.scene.add(group);
     ctx.pickRoots.push(group);

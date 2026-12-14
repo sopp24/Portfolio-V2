@@ -493,10 +493,19 @@ export function suspenderParts(q, S, jeansShape) {
     let c = tintC(LIGHT, MID, (1 - smoothstep(0.1, 0.2, u)) * 0.6);
     return tintC(c, DARK, smoothstep(0.66, 0.74, u) * (1 - smoothstep(0.84, 0.92, u)) * 0.85);
   };
+  // phase 7: the strap is a ~2.6 mm thick two-sided shell. On lo it used a 2.2 mm voxel: surface nets put about one cell through the
+  // thickness and folded the shell (~2.5 % flipped triangles in the raw mesh, a quarter after simplification), and the folds showed the
+  // underside, which the AO paints near-black (it touches the sweater), as dark speckles. Both LODs now mesh at 1.6 mm (fewer triangles
+  // after simplification, not more), and the underside takes the AO of the face above it, so a residual fold reads as strap, not a hole.
+  const ao = withAO(color, shape, { small: 0.004, large: 0.015, strength: 0.35, occluders: S.shape });
+  const upColor = (p, n) => {
+    const g = gradOf(surf, p);
+    return ao(p, v3.dot(n, g) < -0.2 ? v3.mul(n, -1) : n);
+  };
   const parts = [{
     name: "suspenders", material: "webbing", shape, ...boundsFrom([[-0.14, 1.08, -0.15], [0.14, 1.52, 0.16]], 0.01),
-    h: hiQ ? 0.0016 : 0.0022, tris: T(q, 4500, 1600), lipschitz: 1.2, error: T(q, 0.02, 0.03),
-    color: withAO(color, shape, { small: 0.004, large: 0.015, strength: 0.35, occluders: S.shape }), weights: zoneWeights(S.sleeves.map((sl) => sl.shape), S.torsoCore), lockBorder: false
+    h: 0.0016, tris: T(q, 4500, 1600), lipschitz: 1.2, error: T(q, 0.02, 0.03),
+    color: upColor, weights: zoneWeights(S.sleeves.map((sl) => sl.shape), S.torsoCore), lockBorder: false
   }];
   // metal: clips at the strap ends (a plate with a toothed jaw), sliders on the front straps at the chest
   const metal = [];

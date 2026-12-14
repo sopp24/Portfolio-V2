@@ -8,7 +8,10 @@ import { featheredHair, denimParts, shirtParts, cuffParts, jeansPartsA, sneakerP
 
 const SKIN = VA_SKIN;
 // brows: hair-like strands (realism kit), customer A's own shape: fairly straight and full, a low arch, a short tail; a little darker than his hair
-const BROWS = { strands: true, color: [0.17, 0.11, 0.07], x0: 0.0118, x1: 0.0572, y: 0.0281, arch: 0.0038, tail: 0.0018, peak: 0.6, h: 0.0048, density: 1.15, len: 0.82, lift: 0.0002, seed: 13 };
+const BROWS = { strands: true, color: [0.17, 0.11, 0.07], x0: 0.0118, x1: 0.0572, y: 0.0281, arch: 0.0038, tail: 0.0018, peak: 0.6, h: 0.0048, density: 1.15, len: 0.82, lift: 0.0002, seed: 13,
+  // phase 7, lo only: a fuller base layer carries the shape (strands mostly sunk in it, blended softly), roots only well inside the outline and
+  // strands stop at it (no stray hair at the inner end), so the 400-triangle brow reads as one continuous brow instead of tufts
+  lo: { layer: 2.2, lift: 0.0001, edgeMin: 0.35, clip: true, smooth: 0.00022, innerSoft: 1, toneVar: 0.45 } };
 
 // medium brown, warm; lighter sun-faded tips, darker roots
 const HAIR = { base: [0.33, 0.22, 0.13], light: [0.5, 0.36, 0.22], dark: [0.17, 0.11, 0.065] };
@@ -30,7 +33,7 @@ export default {
   // budgets: lo <= 650 KB / ~35k tris (the shop always loads lo for the customers); hi is kept for the harness
   lods: {
     hi: { head: { h: 0.0013, tris: 17000 }, hair: { h: 0.0021, tris: 20000 }, brow: { h: 0.0011, tris: 1300 }, hand: { h: 0.0022, tris: 3200 } },
-    lo: { head: { h: 0.0019, tris: 7200 }, brow: { h: 0.0014, tris: 400 }, hair: { h: 0.0029, tris: 6000 }, hand: { h: 0.0034, tris: 1000 } }
+    lo: { head: { h: 0.0019, tris: 7200 }, brow: { h: 0.0014, tris: 700 }, hair: { h: 0.0029, tris: 6000 }, hand: { h: 0.0034, tris: 1000 } }
   },
   head: { skin: SKIN, lids: VA_LIDS, brows: BROWS },
   brows: BROWS,
