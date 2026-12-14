@@ -1,21 +1,17 @@
-// Customer A (decor, browsing the crates) — phase-5 cast, realistic style (docs/ART_DIRECTION.md section 6.2): a slim young man.
+// Customer A (decor, browsing the crates) — phase-8 cast, ANIME style (docs/ART_DIRECTION.md section 6.2): a slim young man.
 // Outfit from the owner's reference renders: a stone-washed blue denim jacket with the cuffs rolled back over a pale dotted lining and a pin or
-// two (generic shapes), a pale blue / white check shirt, high-waisted straight jeans, white leather sneakers with a plain red side panel (no
-// brand mark), short brown feathered hair. The references are used ONLY for the clothes, colours, silhouette and generic hair type: the face is
-// an original design (head-visitor-a.js), no real person is depicted or meant to be recognisable.
-import { buildHeadVisitorA, VA_LIDS, VA_SKIN } from "../head-visitor-a.js";
-import { featheredHair, denimParts, shirtParts, cuffParts, jeansPartsA, sneakerParts, trimParts } from "../parts-visitor-a.js";
+// two (generic shapes), a pale blue / white check shirt, high-waisted straight jeans, white sneakers with a plain red side panel (no brand
+// mark), short brown feathered hair. The references are used ONLY for the clothes, colours, silhouette and generic hair type: the face is an
+// original anime design (head-anime.js + the drawn features below), no real person is depicted or meant to be recognisable, and no existing
+// anime character is copied.
+import { buildHeadAnime } from "../head-anime.js";
+import { denimParts, shirtParts, cuffParts, jeansPartsA, sneakerParts, trimParts } from "../parts-visitor-a.js";
+import { animeSweptHair } from "../parts-anime.js";
 
-const SKIN = VA_SKIN;
-// brows: hair-like strands (realism kit), customer A's own shape: fairly straight and full, a low arch, a short tail; a little darker than his hair
-const BROWS = { strands: true, color: [0.17, 0.11, 0.07], x0: 0.0118, x1: 0.0572, y: 0.0281, arch: 0.0038, tail: 0.0018, peak: 0.6, h: 0.0048, density: 1.15, len: 0.82, lift: 0.0002, seed: 13,
-  // phase 7, lo only: a fuller base layer carries the shape (strands mostly sunk in it, blended softly), roots only well inside the outline and
-  // strands stop at it (no stray hair at the inner end), so the 400-triangle brow reads as one continuous brow instead of tufts
-  lo: { layer: 2.2, lift: 0.0001, edgeMin: 0.35, clip: true, smooth: 0.00022, innerSoft: 1, toneVar: 0.45 } };
-
-// medium brown, warm; lighter sun-faded tips, darker roots
-const HAIR = { base: [0.33, 0.22, 0.13], light: [0.5, 0.36, 0.22], dark: [0.17, 0.11, 0.065] };
-function hair(ctx) { return featheredHair(ctx, HAIR); }
+const SKIN = [0.97, 0.8, 0.68];
+// warm medium brown, darker under-layer, lighter tips
+const HAIR = { base: [0.45, 0.29, 0.17], light: [0.62, 0.44, 0.27], dark: [0.25, 0.15, 0.09] };
+function hair(ctx) { return animeSweptHair(ctx, HAIR); }
 function garments(ctx) {
   const { q } = ctx;
   const D = denimParts(q);
@@ -26,19 +22,27 @@ function garments(ctx) {
 export default {
   id: "visitor-a",
   skin: SKIN,
-  headScale: 1.0, // real proportions: the head is ~23 cm chin to crown (about 1/7.7 of his height), ~15 cm wide
-  headBuilder: buildHeadVisitorA,
-  headAO: 0.3,
-  hands: { real: true, size: 1.0, width: 1.0, curl: 0.75, spread: 0.9, thumbOut: 0.15 },
+  headScale: 1.0,
+  headBuilder: buildHeadAnime,
+  headAO: 0.08,
+  bake: { ao: 0.35, folds: 0.5 },
+  hands: { real: true, size: 1.0, width: 1.0, curl: 0.75, spread: 0.9, thumbOut: 0.15, palm: [0.98, 0.78, 0.68], nail: [0.98, 0.82, 0.75], knuckle: [0.9, 0.68, 0.58] },
   // budgets: lo <= 650 KB / ~35k tris (the shop always loads lo for the customers); hi is kept for the harness
   lods: {
-    hi: { head: { h: 0.0013, tris: 17000 }, hair: { h: 0.0021, tris: 20000 }, brow: { h: 0.0011, tris: 1300 }, hand: { h: 0.0022, tris: 3200 } },
-    lo: { head: { h: 0.0019, tris: 7200 }, brow: { h: 0.0014, tris: 700 }, hair: { h: 0.0029, tris: 6000 }, hand: { h: 0.0034, tris: 1000 } }
+    hi: { head: { h: 0.0014, tris: 12000 }, hair: { h: 0.0019, tris: 14000 }, hand: { h: 0.0022, tris: 3200 } },
+    lo: { head: { h: 0.0022, tris: 5200 }, hair: { h: 0.0028, tris: 6000 }, hand: { h: 0.0034, tris: 1000 } }
   },
-  head: { skin: SKIN, lids: VA_LIDS, brows: BROWS },
-  brows: BROWS,
-  // real eyes (realism kit): a 24 mm globe (head P.eyeR = 12 mm) with a bulged cornea; irisR 29 deg on that globe = an ~11.6 mm iris
-  eyes: { real: true, lidColor: [0.73, 0.54, 0.45], iris: [0.3, 0.36, 0.26], irisR: 29, pupil: 0.38, lashes: { upper: 22, lower: 9, length: 0.005, color: [0.12, 0.08, 0.05] }, seed: 9 },
-  style: { skin: SKIN, skinMatte: 0.3, lidRim: [0.5, 0.34, 0.31], lipGloss: 0.25, hairGloss: 0.55 },
+  head: { skin: SKIN, faceW: 0.97, jaw: 0.98, chin: 0.95, chinLen: 0.9, cheek: 1.02, nose: 0.86, neck: 0.96, eyeGap: 0.0302, eyeY: -0.0035, mouthY: -0.0545, noseY: -0.0255, neckShade: 0.18, earRed: 0.3 },
+  // the drawn face: open, curious eyes with hazel-green irises, softly arched brows a shade darker than his hair
+  face: {
+    eye: { inner: [-0.013, -0.0006], outer: [0.0166, 0.0024], up: 0.0106, upPeak: -0.12, upPow: 0.52, low: 0.0074, lowPeak: 0.2, lowPow: 0.9,
+      lashW: 0.0015, flick: 0.0036, iris: [0.008, 1.16, 0.0005, -0.0007], irisColor: [0.44, 0.55, 0.3], irisDark: [0.12, 0.17, 0.08],
+      lash: [0.17, 0.09, 0.05], sclera: [0.98, 0.97, 0.96], pupil: 0.44, lowerLash: 0.55, crease: 0.5, highlight: 0.32 },
+    brow: { x0: 0.0085, x1: 0.048, dy: 0.0178, arch: 0.003, w0: 0.0022, w1: 0.0009, tilt: 0.0015, color: [0.27, 0.16, 0.09] },
+    mouth: { w: 0.0112, line: 0.0005, color: [0.5, 0.24, 0.2], inner: [0.42, 0.12, 0.12], tongue: [0.86, 0.46, 0.44], tick: 0.35 },
+    nose: { x: 0.0022, k: 0.42, len: 0.0024 },
+    blush: { x: 0.035, y: -0.02, k: 0.2, r: 0.0115, color: [0.98, 0.6, 0.55] }
+  },
+  style: { skin: SKIN, toon: { hair: [0.6, 0.05, 0.55, 14] }, outline: { px: 1.2, maxW: 0.0026 } },
   hair, garments
 };

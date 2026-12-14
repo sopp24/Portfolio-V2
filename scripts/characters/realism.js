@@ -544,10 +544,11 @@ export function hairPart(ctx, { name = "hair", cap = null, locks = [], k = 0.003
       c = tintC(C.base, C.tip, out).map((v) => v * kk);
     } else {
       c = (C.cap || C.root).slice();
+      // the cap's very edge takes the skin colour (its stepped low-LOD silhouette fades into the skin); locks hanging below it keep theirs
+      if (hairline && skinEdge) c = tintC(c, skinEdge, clamp(hairline(lp), 0, 1));
     }
     // roots: darker and denser near the scalp
     if (cap) c = tintC(c, C.root, (1 - smoothstep(-0.002, 0.006, dCap)) * 0.6);
-    if (hairline && skinEdge) c = tintC(c, skinEdge, clamp(hairline(lp), 0, 1));
     return c;
   };
   const b = bounds || { min: [-0.135, -0.1, -0.17], max: [0.135, 0.2, 0.15] };

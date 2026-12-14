@@ -1087,7 +1087,7 @@ export function drawDecorAtlas(cell = 512, columns = 4, rows = 4) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// GIG POSTERS (fictional) — 4 x 2 atlas of 512 x 720 (drawn on a 512 x 720 logical grid, scaled to the cell)
+// GIG POSTERS (fictional) — 4 x 3 atlas of 512 x 720 (drawn on a 512 x 720 logical grid, scaled to the cell)
 // Three of them are décor nods to Adam's own projects (`project`: the id of the project record they point to). They say "DÉCOR" in their
 // small print, the poster dialog says it again (FR / EN) and offers the real project's record: decoration, never a deliverable. Davis
 // Miles and STORY. stay off the walls until the owner confirms them (src/data/music.js `confirmed: false`).
@@ -1100,7 +1100,12 @@ export const POSTER_DEFS = [
   { id: "jugar", title: "#JUGAR SI QUIERES", project: "jugar-si-quieres", lines: [{ fr: "CAMPAGNE · SPORT & INCLUSION", en: "CAMPAIGN · SPORT & INCLUSION" }, { fr: "DÉCOR — CLIN D’ŒIL AU PROJET", en: "DÉCOR — A NOD TO THE PROJECT" }], c: [INK, CYAN, PAPER], style: "xerox", layout: "center" },
   { id: "sunday", title: "SUNDAY CHOIR", lines: ["QUIET MACHINES", "ONE NIGHT ONLY"], c: [MINT, INK, CORAL], style: "stripes", layout: "stack" },
   { id: "rapmap", title: "RAPMAP", project: "rapmap", lines: ["EL NUEVO PODCAST", { fr: "DÉCOR — CLIN D’ŒIL AU PROJET", en: "DÉCOR — A NOD TO THE PROJECT" }], c: [CORAL, INK, SUN], style: "blocks", layout: "vertical" },
-  { id: "kometa", title: "KOMETA 9", lines: ["ORBIT TAPES RELEASE", "DOORS 20:00"], c: [SKY, VIOLET, INK], style: "sun", layout: "vertical" }
+  { id: "kometa", title: "KOMETA 9", lines: ["ORBIT TAPES RELEASE", "DOORS 20:00"], c: [SKY, VIOLET, INK], style: "sun", layout: "vertical" },
+  // phase 8: four more fictional shop events (flyers for the collages on the walls)
+  { id: "fair", title: "RECORD FAIR", lines: ["CRATE DIGGERS WELCOME", "SUN 10:00–17:00"], c: [CORAL, PAPER, INK], style: "sun", layout: "stack" },
+  { id: "decks", title: "OPEN DECKS", lines: ["BRING YOUR 45s", "EVERY THURSDAY"], c: [SKY, INK, SUN], style: "blocks", layout: "vertical" },
+  { id: "listening", title: "LISTENING CLUB", lines: ["SIDE A, SIDE B, TEA", "FIRST FRIDAY · 19:00"], c: [MINT, INK, VIOLET], style: "stripes", layout: "center" },
+  { id: "tapes", title: "TAPE SWAP", lines: ["CASSETTES · MIXTAPES · ZINES", "SAT 14:00"], c: [SUN, VIOLET, PAPER], style: "xerox", layout: "stack" }
 ];
 
 function drawPoster(ctx, def, i, W, H, lang = "fr") {
@@ -1136,7 +1141,7 @@ function drawPoster(ctx, def, i, W, H, lang = "fr") {
   // --- top bar
   ctx.fillStyle = fg === bg ? text : fg; ctx.fillRect(0, 0, W, 34);
   put(ctx, "SIDE A RECORDS PRESENTS", 18, 22, { family: "mono", weight: 700, px: 13, color: onColor(fg === bg ? text : fg), track: .14 });
-  put(ctx, `NO. ${String(i + 1).padStart(2, "0")}/08`, W - 18, 22, { family: "mono", weight: 700, px: 13, color: accent === (fg === bg ? text : fg) ? SUN : accent, align: "right", track: .1 });
+  put(ctx, `NO. ${String(i + 1).padStart(2, "0")}/${String(POSTER_DEFS.length).padStart(2, "0")}`, W - 18, 22, { family: "mono", weight: 700, px: 13, color: accent === (fg === bg ? text : fg) ? SUN : accent, align: "right", track: .1 });
 
   // --- title
   const titleColor = def.style === "xerox" && !dark ? fg : text;
@@ -1168,7 +1173,7 @@ function drawPoster(ctx, def, i, W, H, lang = "fr") {
   ctx.fillStyle = accent; ctx.fillRect(0, H - 8, W, 8);
 }
 
-export function drawPosterAtlas(width = 512, height = 720, columns = 4, rows = 2, lang = "fr") {
+export function drawPosterAtlas(width = 512, height = 720, columns = 4, rows = 3, lang = "fr") {
   const canvas = createCanvas(width * columns, height * rows);
   const ctx = canvas.getContext("2d");
   const cells = [];

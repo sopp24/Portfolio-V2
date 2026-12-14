@@ -4,9 +4,10 @@ The shopkeeper (the boss, the shop's AI host) and the two customers are **rigged
 They are sculpted and baked offline by a small, dependency-light pipeline in `scripts/characters/`, then loaded at runtime from
 `assets/characters/`.
 
-Phase-5 cast (see `docs/ART_DIRECTION.md` §6): a **realistic** style with new outfits from the owner's target renders. Outfits, materials,
-colours, silhouettes, generic hair type and skin finish follow the references; **faces are original** (the references show or imitate real,
-famous people: no face is copied, nobody is named, no real brand logo is used).
+Phase-8 cast (see `docs/ART_DIRECTION.md` §6): the same people and outfits, redrawn as **anime** characters that sit in the soft, painted
+shop (§10): clean shapes, drawn faces, soft cel shading and a thin coloured outline. Outfits, colours, silhouettes and generic hair types
+follow the owner's references; **faces are original** (the references show or imitate real, famous people: no face is copied, nobody is
+named, no real brand logo is used, no existing anime character is copied).
 
 ## Why this pipeline
 
@@ -22,25 +23,76 @@ famous people: no face is copied, nobody is named, no real brand logo is used).
 | --- | --- |
 | `scripts/characters/sdf.js`, `mesher.js`, `rig.js`, `bake-lib.js`, `util.js` | SDF primitives, surface-nets mesher, skeleton and weights, quantised writer |
 | `scripts/characters/parts.js` | shared parts: hands, torso/sleeves, legs, shoes, hair helpers, folds, baked AO, weights |
-| `scripts/characters/realism.js` | realism kit: face tone map, strand brows, hair coils / clumps / caps, `realHandPart` (five-finger hands), `beardDensity` / `beardShadow` / `beardPart`, `mouthInterior` (dental arch, tongue) |
+| `scripts/characters/head-anime.js` | phase 8: the anime head (one parametric, original sculpt for the whole cast): a smooth face front with no sockets (the features are drawn), a small nose, simple ears, softened face normals (`normalFn`), the drawn-feature layout (`face`: eye centre, mouth / nose height, the jaw edge for the beard) |
+| `scripts/characters/parts-anime.js` | phase 8: anime hair: `animeHair` (a mass cut at the hairline + bold leaf locks laid on the mass or hugging the skin), `animeSweptHair` (customer A), `animeCapCurls` (the shopkeeper's curl clusters under the cap) |
+| `scripts/characters/realism.js` | realism kit (phase 5-7; still used: hair roots / coils / `hairPart`, `realHandPart` five-finger hands; the strand brows, beard and mouth interior are no longer used by the anime cast) |
 | `scripts/characters/garments.js` | shared garment helpers: torso / sleeve shapes, buttons and pins on a surface, `zoneWeights` (volume-based skinning), `jeansParts` |
 | `scripts/characters/character-builder.js` | LOD budgets (`LODS`, overridable per character with `def.lods`), brows, assembly of a character from its definition |
-| `scripts/characters/head.js`, `head-v2.js` | older shared face builders (realistic / stylised), kept for reference |
-| `scripts/characters/head-<id>.js`, `parts-<id>.js`, `defs/<id>.js` | one face builder, one garment/hair module and one definition per character (`shopkeeper`, `visitor-a`, `visitor-b`) |
+| `scripts/characters/head.js`, `head-v2.js`, `head-<id>.js` | older face builders (realistic phase 5-7 faces), kept for reference; `head.js surfaceZ` / `jawWeight` are still shared |
+| `scripts/characters/parts-<id>.js`, `defs/<id>.js` | one garment (and older hair) module and one definition per character (`shopkeeper`, `visitor-a`, `visitor-b`, `walkers`) |
 | `scripts/characters/bake.mjs` | bake entry point |
-| `src/scene/character.js` | runtime loader: skinned parts, procedural eyes (sclera/iris sphere, additive cornea shell, lids, catch-light), face animation |
-| `src/scene/character-core.js` | binary parser, geometry/skeleton builders and the character materials (below) |
+| `src/scene/character.js` | runtime loader: all parts merged into ONE skinned mesh (+ the outline), face animation (head / eye tracking, blink, visemes, smile) |
+| `src/scene/character-toon.js` | phase 8: the anime uber material (cel shading, drawn face, hair highlight band, prints) and the inverted-hull outline (below) |
+| `src/scene/character-core.js` | binary parser, geometry / skeleton builders, quality tiers, `createCharacterMaterial` (harness swatches) |
 | `src/scene/people.js` | places, poses and animates the three characters; `people-legacy.js` is the procedural fallback used if the files cannot load |
 
 ## The cast
 
-| Id | Who | Outfit (from the references) | Materials |
+| Id | Who | Outfit (from the references) | Anime design (original) |
 | --- | --- | --- | --- |
-| `shopkeeper` | the shop's AI host, behind the counter (hero, framed close in the chat) | blue wool flat cap (eight panels, button, short brim); chunky striped knit sweater (navy / mid-blue / grey-blue / cream stripes, blue sleeves with stripes, ribbed crew neck, cuffs, hem) tucked into high-waisted jeans; white shirt collar at the neck; patterned woven suspenders (front sliders and clips, X back); dark brown shoes; short black curls under the cap; short trimmed beard (original face); matte deep-brown skin; slender build | `knit`, `wool`, `webbing`, `metal`, `cloth`, `denim`, `shoe`, `hair`, `beard`, `skin` |
-| `visitor-a` | young man browsing the crates (decor) | boxy stone-washed denim jacket (stand collar, yoke, chest and lower flap pockets, buttons, top-stitching), cuffs rolled over a pale dotted lining, two generic pins; gingham shirt over a dark red tee; high-waisted straight jeans, dark belt; white leather low-top sneakers with a plain red side panel; short brown feathered hair | `denim`, `lining`, `gingham`, `soft`, `metal`, `leather`, `shoe`, `hair`, `skin` |
-| `visitor-b` | woman at the wall shelves / CD cubes (decor) | mustard-yellow cropped blazer (notched lapels, one button, flap pockets, sleeves pushed up) over a white tank; light-blue high-waisted jeans, slim tan belt; brown ankle boots; small gold hoops; big curly honey-brown hair | `cloth`, `soft`, `denim`, `leather`, `metal`, `plain`, `shoe`, `hair`, `skin` |
+| `shopkeeper` | the shop's AI host, behind the counter (hero, framed close in the chat) | blue wool flat cap (eight panels, button, short brim); chunky striped knit sweater (navy / mid-blue / grey-blue / cream stripes, blue sleeves with stripes, ribbed crew neck, cuffs, hem) tucked into high-waisted jeans; white shirt collar; patterned suspenders (sliders, clips, X back); dark brown shoes | deep-brown skin; calm, friendly eyes with warm brown irises and a strong upper lash line; straight full brows; a tidy short beard (a band along the jaw edge, a full chin, sideburns, a thin moustache) drawn as one clean shape; short black curls under the cap as round curl clusters and a few fat curls under the brim |
+| `visitor-a` | young man browsing the crates (decor) | boxy stone-washed denim jacket (stand collar, yoke, pockets, buttons), cuffs rolled over a pale dotted lining, two generic pins; gingham shirt over a dark red tee; high-waisted straight jeans, dark belt; white sneakers with a plain red side panel | fair skin with a light blush; open, curious eyes with hazel-green irises; brown hair as an anime cut: a soft volume swept back from a parting on his left, six pointed fringe locks swept across the forehead, side locks over the temples, pointed locks at the nape |
+| `visitor-b` | woman at the wall shelves / CD cubes (decor) | mustard-yellow cropped blazer (notched lapels, one button, flap pockets, sleeves pushed up) over a white tank; light-blue high-waisted jeans, slim tan belt; brown ankle boots; small gold hoops | warm medium-brown skin with a light blush; big warm eyes, dark-brown irises, full upper lashes with a lifted flick; softly arched brows; big curly honey-brown hair as large round curl clusters with plump ringlets at the outline |
+| `walker-a/b/c` | street passers-by (seen through the windows and in the intro) | a stone raincoat / a colour-block windbreaker / an olive blouson, everyday trousers and shoes | bold, simple drawn faces (read from the street), chunky anime haircuts: a side parting, a dark bob with a straight-cut fringe, short grey hair |
 
-## Realism kit (`scripts/characters/realism.js`, opt-in per definition)
+## Anime pass (phase 8)
+
+**Sculpt** (`head-anime.js`, per-character parameters in `def.head`): a slightly larger cranium, a smooth face front gently flattened over
+the eye band (no sockets, no sculpted lips), soft cheeks, a clean jaw tapering to a soft chin, a small nose, simple rolled ears, a slender
+neck. The face's shading normals are softened towards one smooth form (`normalFn`, baked as the part's normals through `spec.normal` in
+`bake-lib.js`): the face shades in one calm tone with a clean shadow shape. Nothing is weighted to the jaw (`P.noJaw`): the mouth is drawn.
+Garments keep their sculpts, with the baked AO and the fold reliefs scaled down for the anime characters (`def.bake = { ao, folds }`, the
+global `BAKE` scales of `parts.js`): flat, painted colours and simpler, cleaner folds. The brows, beard and eyes are not geometry any more.
+
+**Drawn face** (`def.face`, written into the manifest as `face`, drawn by `character-toon.js toonFace` on the head part from its bind-pose
+position, so it is crisp at any zoom and costs no geometry):
+* eyes: the eye shape between two lid curves (`eye.inner/outer` corners, `up/low` arch heights, peaks, powers), a white with the upper
+  lid's soft shadow, a tall iris (`eye.iris = [radius, aspect, x, y]`, colours `irisColor` / `irisDark`) dark at the top, clear at the
+  bottom, with a dark rim and a pupil, two highlights that follow the iris, a thick upper lash line thickening to the outer corner with a
+  flick (`lashW`, `flick`), a thinner lower lash line, a double-lid crease. Blink closes the upper lid onto the lower one; eye tracking slides
+  the iris (both from `Character.animateFace`). At shop distance the fine marks fade and the lash line keeps a minimum width.
+* brows (`brow.x0/x1/dy/arch/w0/w1/tilt`, raised by `brow` expression), mouth (`mouth.w`, line, inner, tongue colours): a line with a soft
+  lower-lip tick when closed, open shapes for talking (open / wide / round: visemes A I U E O, a tongue, the upper teeth), a smile curve; a
+  nose tick under the tip; a blush (`blush`); the shopkeeper's beard (`beard`: a band along the jaw edge sampled by the head builder,
+  `face.jaw`, a full chin, sideburns, a moustache).
+* the head part writes alpha 0.5 (the shop's crisp mask, `postfx.js`): the painterly smoothing of the shop's grade pass skips the faces.
+
+**Shading** (`character-toon.js`, one `MeshStandardMaterial` patched per character, one program shared by the whole cast): each scene light
+goes through a soft painted ramp (a soft terminator plus a brighter top band; skin uses two tones only), the environment (the shop's probe)
+is a flat ambient (one irradiance fetch with the normal bent towards the camera) tinted per part as the shadow colour (cool on clothes and
+hair, warm on skin) with a little extra saturation, a gentle rim at the silhouettes, stepped highlights on leather and metal only. A per-
+vertex part id (`toonMat`, from the manifest's material names) picks the look: skin, face, hair (the anime highlight band: a jagged ring on
+the crown facing the camera, `style.toon.hair = [latitude, width, strength, teeth]`), the gingham check and the dotted lining (drawn from the
+bind-pose position, faded to their mean colour by pixel footprint), leather / shoes, metal, cloth. Tunables: `style.toon` (`ramp`, `gain`,
+`bend`, shade tints), see `TOON_DEFAULTS`.
+
+**Outline** (`createOutlineMesh`): a second `SkinnedMesh` sharing the geometry and the skeleton, back faces pushed out along the skinned
+normal by ~1.2 px (clamped to `minW`..`maxW` metres: thin at chat zoom, never fat at shop distance), pushed back along the view ray so it
+only shows at silhouettes, coloured from the surface (a dark, saturated version of the vertex colour, warm-tinted like the shop's ink lines).
+Thinner on the face, the straps and the metal. `style.outline = { px, maxW }` per character.
+
+**Draw calls**: a character is ONE skinned mesh plus its outline (two draws; the old realistic characters were ~7 material meshes plus ~16
+eye meshes). The outline is off for the decorative customers on the low tier (`people.js`). The walkers: one mesh, the outline and the
+contact shadow.
+
+**Animation** (`Character.animateFace`): head / neck tracking as before, the drawn irises lead the head, random blinks, talking mouth shapes
+changing every ~0.1 s with short pauses, a smile (the shopkeeper smiles a little at rest and fully while greeting) that lifts the lower lids
+and the brows. The jaw bone stays still. The harness can freeze the face: `face=open,wide,round,smile,blink,brow`.
+
+## Realism kit (phase 5-7: `scripts/characters/realism.js`, opt-in per definition)
+
+> Superseded for faces by the anime pass: the bake helpers stay in `realism.js` (hands, hair roots and coils are still used), but the runtime
+> parts below (real eyes, tear lines, the beard material) were removed from `character.js` / `character-core.js` in phase 8.
 
 * **Eyes** (`def.eyes.real`): the head builder writes the globe radius and the lid lines; the runtime (`character.js` `buildRealEyes`) builds
   a painted iris / sclera texture, a bulged additive cornea, lids with a rounded margin, lashes (two-sided cards), the caruncle and an
@@ -74,32 +126,12 @@ famous people: no face is copied, nobody is named, no real brand logo is used).
 * **Skinning**: garments use `zoneWeights()` (sleeve tube -> arm bones, body -> torso bones, a ~2 cm blend band at the armpit), so raised or
   forward arms never pull a cape of cloth off the torso.
 
-## Runtime materials (`character-core.js`)
+## Runtime materials (phase 5-7, replaced)
 
-Every part names a material in the manifest; unknown names fall back to `cloth`. All are `MeshPhysicalMaterial`s patched with a small shader
-kit (triplanar detail faded by pixel footprint, so nothing shimmers at shop distance).
-
-| Material | Look |
-| --- | --- |
-| `skin` | wrapped diffuse with a tinted terminator (cheap subsurface scattering), soft rim. `style.skinMatte` (0..1): 1 = matte (roughness 0.7, specular 0.3, no clearcoat, faint pore relief at close range). The richness terms of the matte finish (saturation, warm ambient, red terminator) scale with how deep `style.skin` is, so light skin does not turn orange. |
-| `leather` | clearcoat 0.6, roughness 0.3, large irregular pebble grain on the base layer only (smooth coat highlights) |
-| `denim` | matte twill (subtle diagonal rib + weft flecks at close range) and a stretched stone-wash lightness breakup |
-| `nylon` | satin, sheen tinted by the dye colour (orange stays orange) |
-| `metal` | metalness 0.92, roughness 0.24, boosted environment reflection (buckles, snaps, studs, hoops) |
-| `hair` | glossy clearcoat band; the response follows the vertex colour: near-black hair gets a neutral sheen and rim (stays black), blond a warm golden sheen |
-| `cloth`, `soft`, `plain`, `shoe` | woven/soft fabrics, brows, shoes |
-| `knit` | chunky wool knit: stockinette stitch columns (bump + darker valleys, oriented triplanar on the bind pose) at close range, faded out by pixel footprint; very rough with a fuzzy sheen. Stripes are vertex colours |
-| `wool` | felted wool (the cap): matte, soft sheen tinted by the dye, fine fibre bump |
-| `webbing` | woven straps: a fine weave bump (no crumpled fbm relief) |
-| `lining`, `gingham` | cotton prints drawn in the shader (a dot print, a gingham check) over plain vertex colours, faded to the print's mean tint by footprint (a vertex-colour print aliases at this density) |
-| `beard` | short beard / stubble: the vertex colour is the skin under the beard, the `density` attribute the hair density; short hairs (`stubbleTexture`, ~22 per 9 mm tile, ids thresholded by the density) drawn over the skin at close range with a fine hair bump, faded by pixel footprint to the Poisson-average tone; very rough, faint neutral sheen, polygon offset over the skin. Low tier: the average tone only |
-
-Tiers: `low` = no texture fetch and no clearcoat on fabrics/hair; `medium` = one triplanar fetch per detail layer; `high` = everything (pores
-included). `people.js` passes the shop's quality id to `loadCharacter()`.
-
-**Eyes** (`def.eyes = { iris, size, lid, lowerLid, irisR, pupil, lidScale, catch, sclera }`): `lid` is how far the upper lid is RAISED (higher =
-more open), `irisR` the iris angular radius in degrees. The cornea is a black additive glossy shell: it only adds reflections, so dark irises
-stay readable in daylight.
+The phase 5-7 realistic materials (`skin`, `leather`, `denim`, `knit`, `wool`, `beard`, ... with triplanar detail textures, clearcoat and
+fake subsurface scattering) and the real eyes (globe, cornea, lids, lashes, tear lines) were replaced in phase 8 by the anime uber material
+and the drawn face above. The manifest's material names are kept: they select the per-part look (`character-toon.js TOON_ID`), and
+`createCharacterMaterial(name)` still builds one look for the harness swatches (`swatch=`) and overrides (`mat=`).
 
 ## Regenerating
 
@@ -112,56 +144,65 @@ node scripts/characters/bake.mjs visitor-a --lod lo
 OUT_ID=shopkeeper-wip node scripts/characters/bake.mjs shopkeeper --lod lo
 ```
 
-Outputs: `assets/characters/<id>.<lod>.json` (manifest: bones, parts, materials, style, eyes) and `<id>.<lod>.bin` (quantised geometry,
-colours, skin indices/weights). Commit them: the site is served as static files.
+Outputs: `assets/characters/<id>.<lod>.json` (manifest: bones, parts, materials, style, the drawn face `face`) and `<id>.<lod>.bin`
+(quantised geometry, colours, skin indices/weights). Commit them: the site is served as static files.
 
 Look at a character with the harness `tests/visual/character.html` (query: `id`, `lod`, `cam`, `target`, `fov`, `look`, `env`, `key`, `exp`,
 `pose=counter|wave|talk|browse|cd` (the exact shop poses from `people.js` `applyShopkeeperPose` / `applyCustomerPose`; `t=<s>` freezes the clock),
-`parts=a,b`, `base=<path>`, plus `light=day` (the old daylight shop rig), `light=warm` (a neutral warm interior rig, a stand-in for the baked warm shop), `tier=low|medium|high`, `matte=0..1`, `yaw=`, `bg=`, `mat=<material>:<parts|*|clothes>[:rrggbb]`
-to force a material, `swatch=<material>[:hex],...` for material swatches without a character), e.g.
+`parts=a,b`, `base=<path>`, plus `light=day` (the old daylight shop rig), `light=warm` (a neutral warm interior rig, a stand-in for the baked warm shop), `tier=low|medium|high`, `yaw=`, `bg=`, `mat=<material>:<parts|*|clothes>[:rrggbb]`
+to force a part look, `swatch=<material>[:hex],...` for swatches without a character, `outline=0|1`, `smile=0..1`, and
+`face=open,wide,round,smile,blink,brow` to freeze the drawn face, e.g. `face=0.85,0.35,0,0.2,0,0.2` = talking "A"), e.g.
 `http://localhost:8080/tests/visual/character.html?id=shopkeeper&lod=hi&light=day&cam=0.42,1.74,1.0&target=-0.01,1.67,0&fov=20`.
 
 ## Level of detail and budgets
 
 * `hi`: the shopkeeper only, on the high tier (budget <= 1.7 MB / ~110 k triangles). `lo`: everything else (shopkeeper <= 650 KB / ~41 k;
-  customers <= 650 KB / ~35 k). Actual numbers are printed by the bake (`-> <id>.<lod>: <KB>, <tris>`); see the phase-5 report for the current
-  values. The customers' `hi` files are kept for the harness; the shop does not load them.
+  customers <= 650 KB / ~35 k; walkers <= ~250 KB / ~8 k). Actual numbers are printed by the bake (`-> <id>.<lod>: <KB>, <tris>`). Phase 8:
+  shopkeeper hi 1317 KB / 84 k, lo 532 KB / 34 k; customer A lo 493 KB / 31.5 k; customer B lo ~500 KB / 31.7 k; walkers ~100-110 KB /
+  6.3-7 k. The customers' `hi` files (~1.3 MB / ~82 k) are kept for the harness; the shop does not load them.
+* The outline draws the character's triangles a second time in the main pass only (it is skipped in the shadow pass, the AO pre-pass and
+  the floor reflection).
 * The customers always load `lo`, also on the high tier: they are never seen closer than shop distance, and characters are the biggest
   triangle cost of a frame (drawn again in the shadow and AO passes).
-* Thin parts (brows, beard, straps) need a sensible simplifier `error`: too low and the triangle target is ignored, too high and a thin
-  two-sided shell crumples.
+* Thin parts (straps) need a sensible simplifier `error`: too low and the triangle target is ignored, too high and a thin two-sided shell
+  crumples.
 
 ## Behaviour (`people.js`)
 
 Placement: each character stands at an anchor read from the environment if it provides one (the baked shop's `ctx.baked.anchor(name)`, else
 `ctx.anchors[name]` or a scene object named `anchor:<name>`, names `shopkeeper`, `customer-a`, `customer-b`, as in `assets/shop/shop.json`), else at the `layout.js` positions.
 
-Customers: A bends over a bin flipping a record (the bend is in the back, the head only tilts a little: a strong head-bone pitch parts
-the lips); B reaches to the CD shelf. Neither talks.
+Customers: A bends over a bin flipping a record (the bend is in the back, the head only tilts a little); B reaches to the CD shelf.
+Neither talks.
 
-Shopkeeper: counter pose, breathing, **greeting wave** (`world.greetShopkeeper()`), head and eye tracking of the camera, **jaw while talking**
-(`world.setShopkeeper({ talking: true })`), random blinking, nodding to the music, invisible **pick proxies** (head, torso, arms).
+Shopkeeper: counter pose, breathing, **greeting wave** with a smile (`world.greetShopkeeper()`), head and eye tracking of the camera,
+**talking mouth shapes** (`world.setShopkeeper({ talking: true })`), random blinking, nodding to the music, invisible **pick proxies**
+(head, torso, arms).
 The character hangs from an invisible `shopkeeper-anchor` lifted by 0.17 m. `world.focus('shopkeeper')` aims at
 `anchor + userData.focusY` (eye height) with `userData.focusFov = 7.5`: the chat hero zoom frames head and shoulders, pushed aside so the chat
 panel (left dock on desktop, bottom sheet on phones) does not cover the face.
 
 ## Limits (honest)
 
-* Procedural, browser-rendered geometry: SDF sculpt, one vertex-colour map, no hand-authored UV textures, no baked GI. Faces are believable
-  at shop distance and in the chat zoom but clearly simpler than a hand-sculpted console character; "console NPC quality" is the ambition,
-  not the claim. Stripes, check and print edges are vertex colours or shader prints, so they step slightly at close range on `lo`.
+* Procedural, browser-rendered geometry: SDF sculpt, one vertex-colour map, no hand-authored UV textures. The anime look comes from the
+  drawn face, the cel ramps and the outline over simplified sculpts; it is clearly simpler than a hand-modelled anime game character (no
+  hand-painted hair cards, no per-shot face normal tweaks). Stripes and pattern edges are vertex colours, so they step slightly at close range
+  on `lo`.
 * Cloth is skinned, not simulated; hair does not move.
-* Facial animation: blink, eye/head tracking, jaw while talking (up to ~8.6 deg). No visemes or expression blend shapes.
-* The opened lip seam is about one voxel wide at rest: very close up a thin muted line shows between the closed lips; on the low LOD a
-  couple of pixel-sized slivers can show at the mouth corners when the jaw is fully open.
-* Only verified with a software renderer (SwiftShader): no measurement on a real GPU.
+* Facial animation: blink, eye / head tracking, talking mouth shapes (cycled, not lip-synced to the text), smile, brow raise. No other
+  expressions.
+* The cel ramp is applied per scene light: under several overlapping lights a surface can show more than three tones. The outline is an
+  inverted hull: very thin open shells can show a dark rim, and at grazing angles a crease can show a short line.
+* The drawn features are 2D shapes projected on the face along its depth axis: seen strictly from the side they compress like a painted face.
+* Only verified with a software renderer (SwiftShader): no measurement on a real GPU, no fps claim.
 
-## Street walkers (phase 7)
+## Street walkers (phase 7, anime since phase 8)
 
-Three lightweight passers-by (`defs/walker-a|b|c.js`, shared `parts-walkers.js`): original generic faces, everyday 1980s/90s clothes, no
-logos; baked `lo` only (`def.onlyLods`), about 7k triangles and 110 KB each, eyes baked. At runtime `src/scene/character-walkers.js`
-merges each into one skinned mesh (2 draws with its shadow decal, only while walking by) with a procedural walk cycle tied to the
-distance walked. `room.js` street life uses them on the baked shop; the old mannequins stay as the fallback.
+Three lightweight passers-by (`defs/walker-a|b|c.js`, shared `parts-walkers.js`): original anime faces (the anime head and a bold drawn
+face), chunky anime haircuts (`animeHair`), everyday 1980s/90s clothes, no logos; baked `lo` only (`def.onlyLods`), about 6.3-7k triangles
+and 100-110 KB each. At runtime `src/scene/character-walkers.js` merges each into one skinned mesh with the anime uber material (+ its
+outline and its shadow decal: 3 draws, only while walking by) with a procedural walk cycle tied to the distance walked and a blink every few
+metres. `room.js` street life uses them on the baked shop; the old mannequins stay as the fallback.
 
-Notes: brow strands accept a per-LOD override `def.brows.lo` (`edgeMin`, `clip`, `smooth`, `toneVar`, `innerSoft`); the shopkeeper's
-suspender straps are meshed at 1.6 mm on both LODs (thinner voxels folded the two-sided shell and showed its dark underside).
+Notes: the shopkeeper's suspender straps are meshed at 1.6 mm on both LODs (thinner voxels folded the two-sided shell and showed its dark
+underside).

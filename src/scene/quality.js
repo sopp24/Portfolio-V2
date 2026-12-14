@@ -24,24 +24,36 @@
 //                 move, slowly): 2 on high and medium, 3 on low (the high tier's shadow passes re-draw the hi-LOD characters, ~2 M triangles each)
 //   casterMin   - sun shadow pass diet: meshes whose bounding sphere is smaller than this (metres) stop casting (0 = everything casts)
 //   lowDetail   - hide objects flagged `userData.lowHide` (decoration other files can mark: wires, far micro props)
+// Phase 8, the painted look ("soft painted, like hand-painted anime film backgrounds", ART_DIRECTION.md section 10):
+//   paint       - the paint stage folded into the grade pass (postfx.js): { paint: Kuwahara smoothing 0..1 (16 taps), radius: tap spacing,
+//                 edge: depth ink-line strength (5 depth taps + a depth texture on the scene target), edgeWidth, edgeFar } | null (low)
+//   paper       - static paper / canvas tooth (every tier: a few ALU ops)
+//   look        - the painted grade dials (grade uniforms of postfx.js), shared by every tier
+const PAINTED_LOOK = {
+  uExposure: 1.0, uContrast: 1.14, uPivot: .3, uSat: 1.08, uVibrance: .18, uShadowTint: [.97, .97, 1.05], uHighlightTint: [1.08, 1.0, .86],
+  uCurve: .15, uBlack: [.065, .052, .055], uVignette: .15, uGrain: .018
+};
 export const TIERS = {
   high: {
     id: "high", textureSize: 1024, coverSize: 1024, shadowMap: 2048, dprCap: 2, msaa: 4,
     ao: true, reflections: true, bloom: true, grade: 1, dof: true, shafts: true, dust: 420, spots: 4, anisotropy: 8, spotShadows: 1,
-    sharpen: .16, smaa: false, fxaa: false, bloomStrength: .17, bloomRadius: .62, bloomThreshold: 2.5, bloomScale: 1, skyFill: true, rim: true, streetBounce: true, hazeFog: true, envSize: 256, sunSoft: 2.4, dapple: true,
-    aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false
+    sharpen: .16, smaa: false, fxaa: false, bloomStrength: .24, bloomRadius: .8, bloomThreshold: 2.2, bloomScale: 1, skyFill: true, rim: true, streetBounce: true, hazeFog: true, envSize: 256, sunSoft: 2.4, dapple: true,
+    aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false,
+    paint: { paint: .9, radius: 1.25, edge: .5, edgeWidth: .75, edgeFar: 11 }, paper: .028, look: PAINTED_LOOK
   },
   medium: {
     id: "medium", textureSize: 1024, coverSize: 768, shadowMap: 1024, dprCap: 1.5, msaa: 0,
     ao: false, reflections: false, bloom: true, grade: 1, dof: false, shafts: true, dust: 220, spots: 3, anisotropy: 4, spotShadows: 0,
-    sharpen: 0, smaa: false, fxaa: true, taa: true, probe: true, bloomStrength: .15, bloomRadius: .5, bloomThreshold: 2.5, bloomScale: .5, skyFill: true, rim: true, streetBounce: false, hazeFog: true, envSize: 128, sunSoft: 2, dapple: true,
-    aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false
+    sharpen: 0, smaa: false, fxaa: true, taa: true, probe: true, bloomStrength: .22, bloomRadius: .75, bloomThreshold: 2.2, bloomScale: .5, skyFill: true, rim: true, streetBounce: false, hazeFog: true, envSize: 128, sunSoft: 2, dapple: true,
+    aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false,
+    paint: { paint: .75, radius: 1, edge: .45, edgeWidth: .75, edgeFar: 9 }, paper: .024, look: PAINTED_LOOK
   },
   low: {
     id: "low", textureSize: 512, coverSize: 512, shadowMap: 1024, dprCap: 1.25, msaa: 0,
     ao: false, reflections: false, bloom: false, grade: 1, dof: false, shafts: true, dust: 60, spots: 1, anisotropy: 2, spotShadows: 0,
     sharpen: 0, smaa: false, fxaa: true, bloomStrength: 0, bloomRadius: .5, bloomThreshold: 1.2, skyFill: true, rim: false, streetBounce: false, hazeFog: true, envSize: 64, sunSoft: 1.5, dapple: false,
-    aoScale: .5, reflScale: .5, shadowEvery: 3, casterMin: .22, lowDetail: true
+    aoScale: .5, reflScale: .5, shadowEvery: 3, casterMin: .22, lowDetail: true,
+    paint: null, paper: .02, look: PAINTED_LOOK
   }
 };
 

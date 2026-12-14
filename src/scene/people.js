@@ -15,7 +15,8 @@ const ease = (t) => t * t * (3 - 2 * t);
 
 async function load(id, quality, { hero = false } = {}) {
   const lod = lodFor(quality, hero);
-  const options = { base: BASE, quality: quality.id, eyeDetail: hero };   // customers: no cornea shell / catch-light (never seen up close)
+  // the outline (one extra draw) is on for every character, except the decorative customers on the low tier
+  const options = { base: BASE, quality: quality.id, outline: hero || quality.id !== "low" };
   try { return await loadCharacter(id, { lod, ...options }); }
   catch (error) {
     if (lod === "hi") { try { return await loadCharacter(id, { lod: "lo", ...options }); } catch { /* fall through */ } }
@@ -112,7 +113,7 @@ export function updateShopkeeper(rig, dt, elapsed, opts) {
   rig.greeting += ((greeting ? 1 : 0) - rig.greeting) * (1 - Math.exp(-5 * dt));
   rig.talking += ((talking ? 1 : 0) - rig.talking) * (1 - Math.exp(-6 * dt));
   applyShopkeeperPose(c, elapsed, { greeting: ease(rig.greeting), talking: rig.talking, beat });
-  c.animateFace(dt, elapsed, { lookAt: cameraPosition, look: 0.5 + 0.45 * Math.max(rig.talking, ease(rig.greeting)), talk: rig.talking, headYawLimit: 0.8 });
+  c.animateFace(dt, elapsed, { lookAt: cameraPosition, look: 0.5 + 0.45 * Math.max(rig.talking, ease(rig.greeting)), talk: rig.talking, smile: 0.25 + 0.75 * ease(rig.greeting), headYawLimit: 0.8 });
   b.head.rotation.x += Math.sin(elapsed * 4.2) * 0.02 * beat; // nodding to the music
 }
 

@@ -3,7 +3,7 @@ import { buildHead, jawWeight, surfaceZ } from "./head.js";
 import { HEAD_C, proximityWeights, boneManifest, BONE_INDEX } from "./rig.js";
 import { translate, placeHead, sub3, add3, scale3, norm3 } from "./util.js";
 import { strand, ribbon, smoothstep, clamp, mix, union } from "./sdf.js";
-import { buildHand, withAO, boundsFrom, tint } from "./parts.js";
+import { buildHand, withAO, boundsFrom, tint, BAKE } from "./parts.js";
 import { browStrandParts, realHandPart, beardPart, beardShadow, beardDensity } from "./realism.js";
 
 export const LODS = {
@@ -15,7 +15,8 @@ export function headWeights(head, HS = 1) {
   const hc = HEAD_C;
   return (p) => {
     const local = [(p[0] - hc[0]) / HS, (p[1] - hc[1]) / HS, (p[2] - hc[2]) / HS];
-    const jw = jawWeight(local, head.P);
+    // anime heads (P.noJaw): the mouth is drawn, nothing is weighted to the jaw (the face is rigid on the head down to the chin)
+    const jw = head.P.noJaw ? 0 : jawWeight(local, head.P);
     const base = proximityWeights(p, ["head", "neck", "chest"], { power: 5, soft: 0.01 });
     // phase 6: the face down to the chin is rigid on the head (the neck / chest share only starts under the jaw), so a head pitch moves the
     // upper lip with the jaw and no longer parts the lips (the jaw itself follows the head fully)
@@ -119,7 +120,30 @@ export function handParts(def, q) {
   return parts;
 }
 
+// The drawn-face layout for the runtime (character-toon.js): head-local metres, eye shapes relative to the eye centre (x towards the
+// temple). def.face = { eye: {...}, brow: {...}, mouth: {...}, nose: {...}, blush: {...}, beard: {...} | null } (see defs/*.js).
+function faceManifest(head, def, HS) {
+  const F = def.face || {}, H = head.face;
+  return {
+    headC: HEAD_C, HS,
+    eye: { ...(F.eye || {}), c: [H.eyeGap, H.eyeY] },
+    brow: { ...(F.brow || {}), y: H.eyeY + (F.brow?.dy ?? 0.0215) },
+    mouth: { ...(F.mouth || {}), y: H.mouthY + (F.mouth?.dy ?? 0) },
+    nose: { ...(F.nose || {}), y: H.noseY - (F.nose?.drop ?? 0.0042) },
+    blush: F.blush || null,
+    beard: F.beard || null,
+    jaw: H.jaw || null
+  };
+}
+
 export function buildCharacter(def, lod = "hi") {
+  // def.bake = { ao, folds }: global bake scales for this character (anime: flatter colours, simpler folds); reset at the end
+  const prevBake = { ...BAKE };
+  Object.assign(BAKE, def.bake || {});
+  try { return buildCharacterInner(def, lod); } finally { Object.assign(BAKE, prevBake); }
+}
+
+function buildCharacterInner(def, lod) {
   // def.lods = { hi: {head: {h, tris}, ...}, lo: {...} } overrides the shared LOD budgets for one character (hero characters get a finer head)
   const q = Object.fromEntries(Object.entries(LODS[lod]).map(([k, v]) => [k, { ...v, ...((def.lods && def.lods[lod] && def.lods[lod][k]) || {}) }]));
   const hc = HEAD_C;
@@ -148,6 +172,7 @@ export function buildCharacter(def, lod = "hi") {
     name: "head", material: "skin", shape: headShape,
     min: [-0.12 * HS + hc[0], -0.27 * HS + hc[1], -0.14 * HS + hc[2]], max: [0.12 * HS + hc[0], 0.15 * HS + hc[1], 0.16 * HS + hc[2]],
     h: q.head.h, tris: q.head.tris, color: withAO(hcolor, headShape, { small: 0.006, large: 0.03, strength: def.headAO ?? 0.38 }), weights: headWeights(head, HS),
+    ...(head.normalFn ? { normal: (p, n) => head.normalFn(local(p), n) } : {}),
     // realism kit (P.mouthInner): open the lip seam (finer than a voxel) in the raw mesh, so the jaw parts the lips instead of stretching them
     ...(head.P.mouthInner ? { cut: lipSeamCut(head, HS) } : {}),
     extra: {
@@ -156,7 +181,8 @@ export function buildCharacter(def, lod = "hi") {
       ...(def.eyes && def.eyes.real ? { eyeR: head.P.eyeR, lids: head.lids || null } : {})
     }
   });
-  parts.push(...browParts(head, def, q, HS));
+  // anime faces draw their brows and beard in the shader (def.face); older faces sculpt them
+  if (!def.face) parts.push(...browParts(head, def, q, HS));
   // realism kit: def.beard -> a short trimmed beard and moustache, skinned like the face (it follows the jaw)
   if (def.beard) parts.push(beardPart(head, def, q, HS, headWeights(head, HS), (lp) => head.colorFn(lp)));
   parts.push(...handParts(def, q));
@@ -172,5 +198,6 @@ export function buildCharacter(def, lod = "hi") {
     const L = head.lipRegion;
     style.lips = { c: [L.c[0] * HS + hc[0], L.c[1] * HS + hc[1], L.c[2] * HS + hc[2]], r: L.r.map((v) => v * HS), gloss: style.lipGloss, tone: def.head?.lipColor || null };
   }
-  return { id: def.id, parts, manifest: { id: def.id, lod, bones: boneManifest(), eyes: def.eyes, style, headCenter: hc } };
+  const face = def.face && head.face ? faceManifest(head, def, HS) : null;
+  return { id: def.id, parts, manifest: { id: def.id, lod, bones: boneManifest(), ...(def.eyes ? { eyes: def.eyes } : {}), ...(face ? { face } : {}), style, headCenter: hc } };
 }

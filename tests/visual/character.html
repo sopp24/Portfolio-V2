@@ -71,6 +71,8 @@ const matte = q.get("matte") === null ? null : +q.get("matte");
 const linear = (hex) => new THREE.Color("#" + hex);
 
 let ch = null;
+const { setFaceState } = await import("../../src/scene/character-toon.js");
+const faceFix = q.get("face") ? (([open, wide, round, smile, blink, brow]) => ({ open, wide, round, smile, blink, brow }))(q.get("face").split(",").map(Number)) : null;
 const look = new THREE.Vector3(...(q.get("look") || "0.6,1.7,3").split(",").map(Number));
 const pose = q.get("pose");
 const fixedT = q.get("t") === null ? null : +q.get("t");
@@ -112,7 +114,7 @@ if (swatchSpec) {
   const { loadCharacter } = await import("../../src/scene/character.js");
   // merge stays off when single parts are inspected or re-skinned (parts=, mat=), or with merge=0
   const merge = !(q.get("parts") || q.getAll("mat").length || q.get("merge") === "0");
-  ch = await loadCharacter(q.get("id") || "visitor-a", { lod: q.get("lod") || "lo", base: q.get("base") || "../../assets/characters/", quality: tier, skinMatte: matte, merge });
+  ch = await loadCharacter(q.get("id") || "visitor-a", { lod: q.get("lod") || "lo", base: q.get("base") || "../../assets/characters/", quality: tier, merge, outline: q.get("outline") === null ? null : q.get("outline") !== "0" });
   scene.add(ch.root);
   if (q.get("yaw")) ch.root.rotation.y = THREE.MathUtils.degToRad(+q.get("yaw"));
   const only = q.get("parts") ? q.get("parts").split(",") : null;
@@ -126,7 +128,7 @@ if (swatchSpec) {
       const hit = parts === "*" || (parts === "clothes" ? !SKINNY.has(part.material) : wanted.includes(part.name));
       const mesh = ch.meshes[part.name];
       if (!hit || !mesh) continue;
-      mesh.material = createCharacterMaterial(name, { tier: ch.tier, skinMatte: ch.skinMatte });
+      mesh.material = createCharacterMaterial(name, { tier: ch.tier });
       if (hex) { // re-tint keeping the relative brightness (baked AO / folds) of the original colours
         const attr = mesh.geometry.attributes.color, a = attr.array, c = linear(hex);
         let sum = 0; for (let i = 0; i < a.length; i += 3) sum += 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2];
@@ -150,8 +152,10 @@ function frame() {
   if (ch && people && (pose === "browse" || pose === "cd")) { for (let i = 0; i < (fixedT !== null ? 20 : 1); i++) people.applyCustomerPose(ch, pose === "browse" ? "browser" : "cd", fixedT !== null ? 0.05 : dt, tt); }
   else if (ch && people) {
     people.applyShopkeeperPose(ch, tt, { greeting: pose === "wave" ? 1 : 0, talking: pose === "talk" ? 1 : 0 });
-    ch.animateFace(dt, tt, { lookAt: look, look: 0.8, talk: pose === "talk" ? 1 : 0, headYawLimit: 0.8 });
-  } else if (ch) ch.animateFace(dt, tt, { lookAt: look, look: 1, talk: pose === 'talk' ? 1 : 0 });
+    ch.animateFace(dt, tt, { lookAt: look, look: 0.8, talk: pose === "talk" ? 1 : 0, smile: pose === "wave" ? 1 : 0.25, headYawLimit: 0.8 });
+  } else if (ch) ch.animateFace(dt, tt, { lookAt: look, look: 1, talk: pose === 'talk' ? 1 : 0, smile: +(q.get("smile") || 0) });
+  // face=open,wide,round,smile,blink,brow freezes the drawn face (repeatable talking / blinking shots), e.g. face=0.85,0.35,0,0,0,0
+  if (ch && faceFix) { Object.assign(ch.face, faceFix); setFaceState(ch.material, ch.face); }
   renderer.render(scene, camera); requestAnimationFrame(frame);
 }
 frame();

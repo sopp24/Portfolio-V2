@@ -114,7 +114,9 @@ function neonTexture() {
   g.shadowBlur = 14; g.lineWidth = 9; g.strokeStyle = "#a995ff"; g.globalAlpha = 1; pill(); g.stroke();
   g.shadowBlur = 0; g.lineWidth = 3; g.strokeStyle = "#ffffff"; g.globalAlpha = .9; pill(); g.stroke();
   g.restore();
-  return textureFrom(c, { srgb: true, repeat: false, anisotropy: 4 });
+  const t = textureFrom(c, { srgb: true, repeat: false, anisotropy: 4 });
+  t.userData.crisp = true;          // lettering: no paint smoothing (postfx.js markCrisp)
+  return t;
 }
 function openNeonTexture() {
   let c = null;
@@ -127,7 +129,9 @@ function openNeonTexture() {
     g.shadowColor = "#3ee6a8"; g.shadowBlur = 30; g.lineWidth = 8; g.strokeStyle = "#9dffd9"; g.strokeText("OPEN", 256, 128);
     g.shadowBlur = 0; g.lineWidth = 3; g.strokeStyle = "#ffffff"; g.strokeText("OPEN", 256, 128);
   }
-  return textureFrom(c, { srgb: true, repeat: false });
+  const t = textureFrom(c, { srgb: true, repeat: false });
+  t.userData.crisp = true;
+  return t;
 }
 
 // Foliage dapple: alpha-only leaf clusters. Used by an invisible, shadow-only canopy standing in the sun's path outside the windows, so the

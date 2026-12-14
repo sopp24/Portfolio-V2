@@ -29,6 +29,12 @@ npm run bake:shop -- --lightmap 1024 --samples 32       # quick draft (about 2.5
    atlases and the light volume, denoises, encodes, exports `.cache/shop-raw.glb`, writes `assets/shop/shop.json` and `CREDITS.md`.
 4. gltfpack: `assets/shop/shop.glb` (meshopt compression, quantised positions/normals, float UVs, node names and extras kept).
 
+Phase 8 (the painted look, `docs/ART_DIRECTION.md` §10): every texture the build saves goes through `paint.py` (pure numpy):
+`PRESETS` holds the per-texture painting (soft Kuwahara, hand wobble, brush dabs, warm / cool washes, soft posterisation), `NORMALS`
+flattens the normal maps. `--stage textures` re-runs only this step (~50 s) and is enough to look at a texture change in the site (the
+textures are loaded at runtime; only the bounce colours in the lightmap would lag until the next full bake). The sky (`exterior.py
+render_sky`) is repainted the same way.
+
 Options of `build_shop.py` (after `--`): `--lightmap 2048|1024` (the interior atlas; the exterior one is half of it unless
 `--lightmap-ext N`), `--samples N` (bake samples; the exterior and the volume take 2/3 of it unless `--volume-samples N`),
 `--stage textures|preview|all`, `--preview home,counter,left,right,back,front,intro,street` (Cycles renders of those views into

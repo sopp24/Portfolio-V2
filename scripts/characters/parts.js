@@ -14,8 +14,13 @@ export const hex = (h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h &
 export const tint = (a, b, k) => [mix(a[0], b[0], k), mix(a[1], b[1], k), mix(a[2], b[2], k)];
 export const mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
 
+// Global bake scales (phase 8, anime style): character-builder.js sets them from def.bake for one character and resets them after.
+//   ao: multiplies every baked AO strength (flat, painted colours instead of dirty gradients); folds: multiplies the cloth fold reliefs.
+export const BAKE = { ao: 1, folds: 1 };
+
 // Baked ambient occlusion from the part's own SDF (and optional occluders), multiplied into the colour.
-export function withAO(colorFn, shape, { small = 0.012, large = 0.05, strength = 0.55, occluders = null } = {}) {
+export function withAO(colorFn, shape, { small = 0.012, large = 0.05, strength: strength0 = 0.55, occluders = null } = {}) {
+  const strength = strength0 * BAKE.ao;
   const sample = (x, y, z) => {
     let d = shape.d(x, y, z);
     if (occluders) d = Math.min(d, occluders.d(x, y, z));
@@ -122,7 +127,7 @@ export function foldField({ amp = 0.0024, elbow = 1.145, wrist = 0.9, scale = 1 
     const n = noise3(x * 22, y * 22, z * 22);
     const ridges = Math.sin(y * 210 + n * 7) * (0.35 * envElbow + 0.3 * envWrist) * arm;
     const soft = (noise3(x * 11, y * 11, z * 11) - 0.5) * 0.7 + (noise3(x * 26, y * 26, z * 26) - 0.5) * 0.35;
-    return amp * scale * (ridges + soft);
+    return amp * scale * BAKE.folds * (ridges + soft);
   };
 }
 
@@ -418,7 +423,7 @@ export function softFolds({ amp = 0.006, scale = 1, elbow = 1.145, wrist = 0.9 }
     const envElbow = Math.exp(-(((y - elbow) / 0.08) ** 2)), envWrist = Math.exp(-(((y - wrist - 0.05) / 0.07) ** 2));
     const arm = Math.abs(x) > 0.13 ? 1 : 0;
     const ridge = Math.sin(y * 95 + big * 9) * (0.4 * envElbow + 0.3 * envWrist) * arm;
-    return amp * (2.2 * big + 0.9 * mid + ridge);
+    return amp * BAKE.folds * (2.2 * big + 0.9 * mid + ridge);
   };
 }
 

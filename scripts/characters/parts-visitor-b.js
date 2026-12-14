@@ -6,7 +6,7 @@ import {
   ellipsoid, ellipsoidAxes, ellipsoidRot, capsule, torus, roundBox, plane, strand, ribbon, union, subtract, displace, fromFn,
   smoothstep, mix, clamp, noise3, smin, smax
 } from "./sdf.js";
-import { hairShell, withAO, boundsFrom, tint, bodyWeights } from "./parts.js";
+import { hairShell, withAO, boundsFrom, tint, bodyWeights, BAKE } from "./parts.js";
 import { BONE_INDEX, proximityWeights } from "./rig.js";
 import { lobePoint } from "./head-visitor-b.js";
 import { norm3, sub3, add3, scale3, cross3 } from "./util.js";
@@ -21,7 +21,9 @@ import { rng, v3, scatterRoots, coilLock, shapeCloud } from "./realism.js";
 // ---------------------------------------------------------------------------------------------
 const hash1 = (i) => { let h = Math.imul(i | 0, 374761393) ^ 0x9e3779b9; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967295; };
 const hash3 = (i, j, k) => { let h = (Math.imul(i | 0, 374761393) + Math.imul(j | 0, 668265263) + Math.imul(k | 0, 2147483647)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967295; };
-export function curlyVolumeHair(ctx, { base, light, dark, root }) {
+export function curlyVolumeHair(ctx, { base, light, dark, root, anime = null }) {
+  // anime (phase 8): { cell, ringR, ringCount, ringLen, front, relief, flat }: bigger, rounder curl clusters, fewer plump ringlets, flatter tones
+  const A = anime || {};
   const { q, HS, hc, local, head } = ctx;
   const sk = head.bare;
   const hi = q.hair.h < 0.0024;
@@ -29,7 +31,7 @@ export function curlyVolumeHair(ctx, { base, light, dark, root }) {
     const wf = smoothstep(0.0, 0.055, z), wb = smoothstep(-0.015, -0.075, z);
     const ax = Math.abs(x);
     const wob = 0.0016 * Math.sin(x * 190 + z * 40) + 0.002 * Math.sin(x * 83 + 1.3);
-    const yf = 0.074 - 0.03 * smoothstep(0.03, 0.07, ax) + wob;
+    const yf = (A.front ?? 0.074) - 0.03 * smoothstep(0.03, 0.07, ax) + wob;
     return wf * yf + wb * (-0.06 + Math.max(0, ax - 0.05) * 1.2) + (1 - wf - wb) * (0.028 + wob * 0.5);
   };
   const yFront = (x) => line(x, 0.07);
@@ -48,7 +50,7 @@ export function curlyVolumeHair(ctx, { base, light, dark, root }) {
   // curl clusters: one rounded clump per jittered cell. Phase 6: a SMOOTH Voronoi distance (log-sum-exp over the neighbours) and a profile with
   // zero slope at its rim, so neighbouring clumps meet in soft rounded valleys instead of V creases (which the low LOD turned into facets);
   // bigger, fewer clumps; a gentle spiral groove on the high LOD only
-  const S = hi ? 0.019 : 0.0235;
+  const S = A.cell ? A.cell * (hi ? 1 : 1.15) : hi ? 0.019 : 0.0235;
   const cellInfo = (x, y, z) => {
     const gx = x / S, gy = y / S, gz = z / S;
     const ix = Math.floor(gx), iy = Math.floor(gy), iz = Math.floor(gz);
@@ -66,11 +68,11 @@ export function curlyVolumeHair(ctx, { base, light, dark, root }) {
     const { sf, id } = cellInfo(x, y, z);
     const t = clamp(sf / 0.72, 0, 1);
     const ball = (1 - t * t) * (1 - t * t);                                          // a rounded clump, flat-bottomed soft valley
-    if (!hi) return S * 0.47 * ball;
+    if (!hi) return S * (A.relief ?? 0.47) * ball;
     // a gentle spiral groove around the clump's axis (a ringlet seen end-on / side-on)
     const ax = (x / S - id[3]), ay = (y / S - id[4]), az = (z / S - id[5]);
     const spiral = Math.sin(Math.atan2(az, ax) * 2 + ay * 6 + hash3(id[0], id[1], id[2]) * 6.28);
-    return S * (0.47 * ball + 0.03 * spiral * ball);
+    return S * ((A.relief ?? 0.47) * ball + 0.03 * spiral * ball);
   };
   const faceFree = (x, y, z) => Math.min(
     0.068 + 0.028 * smoothstep(-0.02, -0.11, y) - Math.abs(x) + 0.004 * Math.sin(z * 250 + 3 * Math.sin(y * 40)),
@@ -88,7 +90,7 @@ export function curlyVolumeHair(ctx, { base, light, dark, root }) {
   const rand = rng(31);
   const locks = [];
   const roots = scatterRoots(surf, {
-    count: hi ? 110 : 44, minDist: hi ? 0.028 : 0.042, seed: 41, C: [0, 0.02, -0.03],
+    count: A.ringCount ? Math.round(A.ringCount * (hi ? 1 : 0.6)) : hi ? 110 : 44, minDist: A.ringCount ? (hi ? 0.036 : 0.048) : hi ? 0.028 : 0.042, seed: 41, C: [0, 0.02, -0.03],
     sample: (r) => [(r() * 2 - 1) * 180, -70 + r() * 150],
     accept: ({ p }) => faceFree(p[0], p[1], p[2]) < -0.006 && (Math.abs(p[0]) > 0.085 || p[1] > 0.1 || p[1] < -0.06 || p[2] < -0.1)
   });
@@ -98,8 +100,8 @@ export function curlyVolumeHair(ctx, { base, light, dark, root }) {
     const dir = v3.norm(v3.add(v3.add(down, v3.mul(n, 0.25)), [(rand() - 0.5) * 0.6, 0, (rand() - 0.5) * 0.6]));
     locks.push(coilLock(surf, v3.add(p, v3.mul(n, -0.004)), dir, {
       // phase 6: plumper, rounder ringlets (a thicker tube on a smaller helix, finely sampled): springy spirals, not spikes
-      len: (hi ? 0.034 : 0.038) * (0.75 + 0.5 * rand()), step: hi ? 0.0024 : 0.003, hover: 0.004, grav: 0.35, A: (hi ? 0.0048 : 0.0055) * (0.85 + 0.3 * rand()),
-      wl: (hi ? 0.017 : 0.021) * (0.9 + 0.2 * rand()), phase: rand() * 6.28, r: hi ? 0.0052 : 0.0068, tipCurl: 0.3, lift: 0.12, frizz: 0, seed: seed++
+      len: (hi ? 0.034 : 0.038) * (A.ringLen ?? 1) * (0.75 + 0.5 * rand()), step: hi ? 0.0024 : 0.003, hover: 0.004, grav: 0.35, A: (hi ? 0.0048 : 0.0055) * (A.ringR ? A.ringR / 0.006 : 1) * (0.85 + 0.3 * rand()),
+      wl: (hi ? 0.017 : 0.021) * (A.ringR ? A.ringR / 0.006 : 1) * (0.9 + 0.2 * rand()), phase: rand() * 6.28, r: A.ringR ? A.ringR * (hi ? 1 : 1.2) : hi ? 0.0052 : 0.0068, tipCurl: 0.3, lift: 0.12, frizz: 0, seed: seed++
     }));
   }
   const cloud = shapeCloud(locks, { k: hi ? 0.0035 : 0.005, cell: 0.04 });
@@ -120,8 +122,9 @@ export function curlyVolumeHair(ctx, { base, light, dark, root }) {
     const lp = local(p);
     const { f1, f2, id } = cellInfo(lp[0], lp[1], lp[2]);
     const h = hash3(id[0] + 3, id[1], id[2]);
-    let c = h < 0.35 ? tint(base, light, 0.25 + 0.6 * hash1(id[0] * 7 + id[2])) : h > 0.85 ? tint(base, dark, 0.45) : tint(base, light, (h - 0.5) * 0.4);
-    c = tint(c, dark, 0.4 * (1 - smoothstep(0.0, 0.5, f2 - f1)) + 0.22 * smoothstep(0.35, 0.8, f1));   // soft crevices between clumps
+    const fl = A.flat ?? 1;
+    let c = h < 0.35 ? tint(base, light, (0.25 + 0.6 * hash1(id[0] * 7 + id[2])) * fl) : h > 0.85 ? tint(base, dark, 0.45 * fl) : tint(base, light, (h - 0.5) * 0.4 * fl);
+    c = tint(c, dark, (0.4 * (1 - smoothstep(0.0, 0.5, f2 - f1)) + 0.22 * smoothstep(0.35, 0.8, f1)) * fl);   // soft crevices between clumps
     const ringlet = cloud.d(lp[0], lp[1], lp[2]);
     if (ringlet < 0.002) c = tint(c, light, 0.25);                                                   // the springy ringlets catch the light
     const rootT = 1 - smoothstep(0.0, 0.06, lp[1] - line(lp[0], lp[2]));
@@ -324,7 +327,7 @@ function clothFolds(x, y, z) {
   if (arm > 0) v += arm * 0.0024 * Math.exp(-(((y - 1.15) / 0.06) ** 2)) * valley(y * 100 + n1 * 9 + z * 30);
   const body = smoothstep(0.205, 0.17, ax);
   v += body * 0.0016 * valley(y * 55 + x * 60 + n1 * 5 + 1.3) * smoothstep(1.02, 1.1, y) * smoothstep(1.3, 1.2, y);
-  return v;
+  return v * BAKE.folds;
 }
 
 // skin weights: volume zones (see garments.js zoneWeights)
@@ -501,7 +504,7 @@ function hoopsPart(q, ctx) {
   const { HS, hc } = ctx;
   const R = 0.0135, r = 0.0016;
   const hoops = [-1, 1].map((s) => {
-    const lp = lobePoint(ctx.head, s);
+    const lp = ctx.head.lobes ? ctx.head.lobes[s > 0 ? 1 : 0] : lobePoint(ctx.head, s);
     const lobe = [lp[0] * HS + hc[0], lp[1] * HS + hc[1], lp[2] * HS + hc[2]];
     return torus([lobe[0] + s * 0.0012, lobe[1] - R + 0.002, lobe[2] - 0.0012], norm3([s, 0, 0.14]), R, r);
   });

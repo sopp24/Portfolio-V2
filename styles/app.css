@@ -1,4 +1,4 @@
-/* Adam Soppelsa — Projects Store · interface layer v2 ("Midnight Video, but by day")
+/* Adam Soppelsa — Projects Store · interface layer v2 ("Midnight Video, but by day"), with the phase-8 painted coherence pass
    Daylight game-hub HUD: frosted paper cards, ink hairlines, hard offset shadows, mono HUD labels, keycaps.
    Type: Unbounded (display) · Space Grotesk (UI) · JetBrains Mono (HUD). Palette: docs/ART_DIRECTION.md §2. */
 :root {
@@ -498,6 +498,24 @@ input[type="range"]:focus-visible::-moz-range-thumb { outline: 2px solid var(--i
 .noscript { padding: 2rem; max-width: 40rem; margin: 0 auto; color: var(--ink); }
 .noscript h1 { font: 900 1.8rem/1.1 var(--f-display); }
 
+/* ------------------------------------------------------------------ painted coherence pass (phase 8)
+   The 3D shop is now soft and painted (ART_DIRECTION.md section 10). The overlay stays the same clean, readable game UI, with three quiet
+   changes so it sits on the painting: a faint paper tooth on the cards, warm soft shadows instead of cold navy ones, and warm plum scrims
+   on the dark screens (loading, intro). Text colours and sizes are unchanged (contrast measured: README of the a11y check). */
+:root {
+  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .36 0 0 0 0 .26 0 0 0 0 .18 0 0 0 .1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url%28%23n%29'/%3E%3C/svg%3E");
+  --shadow-card: 3px 4px 0 rgba(74, 46, 38, .13), 0 22px 44px -18px rgba(74, 46, 38, .42);
+  --shadow-pop: 5px 6px 0 rgba(74, 46, 38, .15), 0 34px 70px -22px rgba(74, 46, 38, .55);
+}
+.record-dock, .liner-panel, .assistant, .radio-card, .dialog, .menu, .perf-notice, .d2-card, .d2-top, .toast, .hover-label { background-image: var(--paper-grain); }
+#world { background: #efe2c8; }
+.screen-vignette { background: radial-gradient(ellipse at center, transparent 62%, rgba(74, 46, 38, .2) 100%); }
+.hud-chip, .hint-item, .walk-prompt { box-shadow: 2px 2px 0 rgba(74, 46, 38, .16); }
+.loading { background: radial-gradient(60% 55% at 50% 36%, rgba(255, 170, 92, .34), transparent 72%), radial-gradient(45% 40% at 88% 92%, rgba(120, 168, 200, .22), transparent 70%), radial-gradient(40% 40% at 6% 90%, rgba(255, 110, 86, .2), transparent 70%), #2a1d27; }
+.intro { background: linear-gradient(90deg, rgba(36, 22, 32, .92) 0%, rgba(36, 22, 32, .83) 36%, rgba(86, 44, 56, .38) 62%, rgba(36, 22, 32, 0) 90%), linear-gradient(0deg, rgba(36, 22, 32, .56), transparent 26%); }
+.intro .hud-chip { background: rgba(36, 22, 32, .66); }
+.intro-title .name { text-shadow: 4px 4px 0 var(--ink), 0 0 40px rgba(255, 170, 92, .3); }
+
 /* ------------------------------------------------------------------ motion */
 @keyframes introRise { from { opacity: 0; transform: translateY(20px); } }
 @keyframes dropIn { from { transform: translateY(-22px); opacity: 0; } }
@@ -526,7 +544,7 @@ input[type="range"]:focus-visible::-moz-range-thumb { outline: 2px solid var(--i
 }
 @media (max-width: 860px) {
   .has-sheet .record-dock { display: none; }
-  .intro { background: linear-gradient(180deg, rgba(18, 22, 43, .82) 0%, rgba(18, 22, 43, .78) 22%, rgba(18, 22, 43, .66) 36%, rgba(18, 22, 43, .84) 52%, rgba(18, 22, 43, .94) 70%, rgba(18, 22, 43, .97) 100%); padding-left: calc(1.2rem + var(--safe-left)); padding-right: calc(1.2rem + var(--safe-right)); }
+  .intro { background: linear-gradient(180deg, rgba(36, 22, 32, .82) 0%, rgba(36, 22, 32, .78) 22%, rgba(36, 22, 32, .66) 36%, rgba(36, 22, 32, .84) 52%, rgba(36, 22, 32, .94) 70%, rgba(36, 22, 32, .97) 100%); padding-left: calc(1.2rem + var(--safe-left)); padding-right: calc(1.2rem + var(--safe-right)); }
   .intro-foot { margin: 0 -1.2rem; }
   .intro-main { max-width: none; }
   .liner-panel { top: auto; left: calc(.6rem + var(--safe-left)); right: calc(.6rem + var(--safe-right)); width: auto; height: 72vh; height: 72dvh; bottom: calc(.6rem + var(--safe-bottom)); animation-name: riseSheet; padding: 0 1.2rem 2rem; }

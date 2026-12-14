@@ -3,9 +3,10 @@
 // walker (defs/walker-<x>.js) calls walkerDef() with a face (head.js parameters: an original, generic face), a haircut, a top, trousers and
 // shoes in everyday 1980s / 90s clothes, plain colours only (no logo, no lettering, no likeness of anyone).
 // Budget: <= ~8k triangles and <= ~250 KB per walker (lo only). The runtime (src/scene/character-walkers.js) merges every part into ONE
-// skinned mesh with one vertex-colour material: a walker is a single draw call, its eyes are a baked part (no runtime eye meshes).
+// skinned mesh with the anime uber material (phase 8): a walker is a single draw call (plus its outline), its face is drawn by the shader.
 import { ellipsoid, capsule, torus, union, subtract, intersect, plane, fromFn, smoothstep, mix, clamp, noise3, smax, smin } from "./sdf.js";
-import { buildHead } from "./head.js";
+import { buildHeadAnime } from "./head-anime.js";
+import { animeHair } from "./parts-anime.js";
 import { withAO, boundsFrom, tint, hairShell, hairLine, shoe as shoeShape, softFolds, LEG_BONES } from "./parts.js";
 import { torsoBody, armSleeve, zoneWeights, jeansParts, fbm, mulc, line1 } from "./garments.js";
 import { proximityWeights } from "./rig.js";
@@ -33,72 +34,35 @@ function blendWeights(wa, wb, k) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// HAIR (head-local): a scalp shell under a hairline, plus optional volumes: a side-parted top, a bob down to the jaw / shoulders.
-// o = { color, tip, line: hairLine options, thick, top (pompadour volume 0..1), bob: { y (lowest point, head-local), w, back }, grey }
+// HAIR (head-local), phase 8 anime style: a hair mass under a hairline (parts-anime.js animeHair), optional volumes (a side-parted top, a
+// bob down to the jaw), and a few bold pointed locks (a fringe, temples). Chunky on purpose: the walkers are seen from the street.
+// o = { color, tip, line: hairLine options, thick, top (pompadour volume 0..1), bob: { y (lowest point, head-local), w, back }, grey, locks }
 // ---------------------------------------------------------------------------------------------
 function walkerHair(ctx, o) {
-  const { head, q } = ctx;
-  const sk = head.raw;
+  const { head } = ctx;
+  const sk = head.bare || head.raw;
   const line = hairLine(o.line || {});
-  let volume = null;
-  if (o.top) volume = ellipsoid(0.008, 0.095, 0.012, 0.066, 0.028 + 0.012 * o.top, 0.09);
+  const volumes = [];
+  if (o.top) volumes.push(ellipsoid(0.008, 0.098, 0.012, 0.064, 0.026 + 0.012 * o.top, 0.088));
   if (o.bob) {
     // a bob: a rounded mass from the crown down to o.bob.y, around the back and the sides, open in front of the face
     const B = o.bob;
     const mass = ellipsoid(0, 0.02 - (0.0 - B.y) * 0.25, -0.012, B.w ?? 0.098, 0.1 + (0.0 - B.y) * 0.5, B.back ?? 0.108);
-    const open = (x, y, z) => z - (0.012 + 0.75 * Math.max(0, Math.abs(x) - 0.05));          // > 0 in front of the face
-    const bob = fromFn((x, y, z) => {
+    const open = (x, y, z) => z - (0.016 + 0.75 * Math.max(0, Math.abs(x) - 0.05));          // > 0 in front of the face
+    volumes.push(fromFn((x, y, z) => {
       let d = mass.d(x, y, z);
       d = smax(d, open(x, y, z), 0.01);
       d = smax(d, B.y - y, 0.012);
-      // hollow under the bob (the neck and the jaw stay free): nothing inside the head plus a margin
-      d = smax(d, -(sk.d(x, y, z) - 0.004), 0.004);
-      return d - 0.0015 * (noise3(x * 90, y * 30, z * 90) - 0.5);
-    }, [0, -0.02, -0.01], 0.2);
-    volume = volume ? union(0.02, volume, bob) : bob;
+      return smax(d, -(sk.d(x, y, z) - 0.004), 0.004);   // hollow under the bob (the neck and the jaw stay free)
+    }, [0, -0.02, -0.01], 0.2));
   }
-  const shell = hairShell(sk, line, { thick: o.thick ?? 0.007, thin: 0.0018, feather: 0.018, volume, kVol: 0.02 });
-  const groove = (x, y, z) => 0.0011 * Math.sin(Math.atan2(x - 0.02, z + 0.03) * 34 + 6 * (noise3(x * 25, y * 25, z * 25) - 0.5));
-  const shape = fromFn((x, y, z) => { const d = shell.d(x, y, z); return Math.abs(d) < 0.006 ? d - groove(x, y, z) : d; }, shell.c, shell.r);
-  const world = ctx.place(shape);
-  const C = o.color, tip = o.tip || mulc(C, 1.35);
-  const color = (p) => {
-    const [x, y, z] = ctx.local(p);
-    const n = fbm(x + 1.7, y, z, 40);
-    let c = tint(mulc(C, 0.8), tip, smoothstep(0.35, 0.75, n) * 0.6);
-    if (o.grey) c = tint(c, [0.62, 0.6, 0.57], o.grey * (0.6 + 0.4 * noise3(x * 120, y * 120, z * 120)));
-    // the hairline thins into the skin colour (no wig edge at a distance)
-    const h = y - line(x, z);
-    return tint(ctx.def.skin.map((v) => v * 0.7), c, smoothstep(-0.001, 0.008, h) * 0.7 + 0.3);
-  };
-  const hs = ctx.HS, hc = ctx.hc;
-  const b = { min: [-0.13, -0.16, -0.15], max: [0.13, 0.14, 0.14] };
-  return {
-    name: "hair", material: "hair", shape: world, min: b.min.map((v, i) => v * hs + hc[i]), max: b.max.map((v, i) => v * hs + hc[i]),
-    h: q.hair.h, tris: q.hair.tris, lipschitz: 1.5, error: 0.05,
-    color: withAO(color, world, { small: 0.006, large: 0.02, strength: 0.4 }), rigid: "head", lockBorder: false
-  };
-}
-
-// EYES: two small baked globes (sclera, iris, pupil in vertex colours) in the head's eye sockets, rigid on the head (no runtime eye meshes)
-function walkerEyes(ctx, iris) {
-  const { head, hc, HS } = ctx;
-  const R = (head.P.eyeR ?? 0.0135) * 0.93;
-  const cs = head.eyeCenters.map((c) => [c[0] * HS + hc[0], c[1] * HS + hc[1], c[2] * HS + hc[2]]);
-  const shape = union(0.001, ...cs.map((c) => ellipsoid(c[0], c[1], c[2], R * HS, R * HS, R * HS)));
-  const color = (p) => {
-    const c = p[0] >= 0 ? cs[0][0] >= 0 ? cs[0] : cs[1] : cs[0][0] < 0 ? cs[0] : cs[1];
-    const v = norm3([p[0] - c[0], p[1] - c[1] + 0.002, p[2] - c[2]]);
-    const k = v[2];   // cos of the angle to the gaze (+z)
-    let col = [0.78, 0.74, 0.7];
-    col = tint(col, iris, smoothstep(0.82, 0.86, k));
-    col = tint(col, [0.03, 0.025, 0.02], smoothstep(0.95, 0.97, k));
-    return tint(col, [0.35, 0.25, 0.22], 1 - smoothstep(0.2, 0.6, k));   // in the socket's shade
-  };
-  return {
-    name: "eyes", material: "plain", shape, ...boundsFrom(cs, 0.02), h: 0.0022, tris: 120, error: 0.05,
-    color, rigid: "head", lockBorder: false
-  };
+  const C = o.grey ? tint(o.color, [0.62, 0.6, 0.57], o.grey) : o.color;
+  return animeHair(ctx, {
+    line, thick: o.thick ?? 0.009, thin: 0.0025, feather: 0.02, base: C, dark: mulc(C, 0.62), light: o.tip || mulc(C, 1.3),
+    skinEdge: ctx.def.skin.map((v) => v * 0.8), volumes, locks: o.locks || [],
+    cut: (x, y, z) => (z > 0.03 && Math.abs(x) < 0.048 ? 0.02 - y : -1),
+    bounds: { min: [-0.13, -0.16, -0.15], max: [0.13, 0.15, 0.15] }
+  })[0];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -211,15 +175,24 @@ export function walkerDef(o) {
     onlyLods: ["lo"],
     headScale: 1.0,
     skin: o.skin,
-    head: { skin: o.skin, blush: o.blush ?? 0.25, ...o.face },
-    headBuilder: buildHead,
-    headAO: 0.35,
-    brows: { color: o.brows || mulc(o.hair.color, 0.8), thick: o.browThick ?? 0.9 },
+    head: { skin: o.skin, ...o.face },
+    headBuilder: buildHeadAnime,
+    headAO: 0.1,
+    bake: { ao: 0.4, folds: 0.6 },
     lods: WALKER_LODS,
-    minError: 0.05,   // every part may be simplified this far (the shared hand / brow builders default to 0.01, which ignores the budget)
-    eyes: { iris: o.iris || [0.25, 0.16, 0.1] },
-    style: { skin: o.skin, walker: true },
-    hair: (ctx) => [walkerHair(ctx, o.hair), walkerEyes(ctx, o.iris || [0.25, 0.16, 0.1])],
+    minError: 0.05,   // every part may be simplified this far (the shared hand builder defaults to 0.01, which ignores the budget)
+    // the drawn face (character-toon.js), bold and simple: read from the street
+    face: {
+      eye: { inner: [-0.0128, -0.0006], outer: [0.0162, 0.0024], up: 0.0098, upPeak: -0.1, upPow: 0.52, low: 0.007, lowPeak: 0.2, lowPow: 0.9,
+        lashW: 0.0019, flick: 0.0036, iris: [0.0082, 1.15, 0.0005, -0.0006], irisColor: o.iris || [0.4, 0.26, 0.16], irisDark: mulc(o.iris || [0.4, 0.26, 0.16], 0.3),
+        lash: mulc(o.brows || o.hair.color, 0.6), pupil: 0.45, lowerLash: 0.4, crease: 0.0, highlight: 0.34, ...(o.eye || {}) },
+      brow: { x0: 0.009, x1: 0.047, dy: 0.0185, arch: 0.003, w0: 0.0024 * (o.browThick ?? 1), w1: 0.0011 * (o.browThick ?? 1), tilt: 0.0014, color: o.brows || mulc(o.hair.color, 0.8) },
+      mouth: { w: 0.011, line: 0.0006, color: mulc(o.skin, 0.45), tick: 0 },
+      nose: { x: 0.0022, k: 0.0, len: 0.0024 },
+      blush: o.blush ? { x: 0.035, y: -0.021, k: o.blush, r: 0.012, color: [0.9, 0.45, 0.4] } : null
+    },
+    style: { skin: o.skin, walker: true, toon: { hair: [0.6, 0.06, 0.4, 14] } },
+    hair: (ctx) => [walkerHair(ctx, o.hair)],
     garments: (ctx) => {
       const { q } = ctx;
       const top = walkerTop(q, o.top);

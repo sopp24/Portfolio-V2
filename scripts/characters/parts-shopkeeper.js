@@ -5,7 +5,7 @@
 // Everything is an SDF sculpt in character space (metres, feet at y = 0, facing +z, the character's LEFT is +x), baked by bake.mjs; the
 // cap and the hair are built head-local and placed with ctx.place (rigid on the head bone).
 import { ellipsoid, ellipsoidAxes, ellipsoidRot, capsule, torus, roundBox, union, subtract, fromFn, smoothstep, mix, clamp, noise3, len3, smin, smax } from "./sdf.js";
-import { hairShell, withAO, boundsFrom } from "./parts.js";
+import { hairShell, withAO, boundsFrom, BAKE } from "./parts.js";
 import { rng, v3, tintC, shade, scatterRoots, coilLock, waveLock, hairPart, polyTube } from "./realism.js";
 import { fbm, frac, line1, zoneWeights, jeansParts, T, isHi, mulc } from "./garments.js";
 import { proximityWeights } from "./rig.js";
@@ -149,7 +149,7 @@ export function capPart(ctx) {
     d = smax(d, capBandY(x, z) - y, 0.004);
     if (Math.abs(d) < 0.01) {
       d += seams(x, y, z);
-      d -= 0.0016 * (noise3(x * 30, y * 30, z * 30) - 0.5) + 0.0008 * (noise3(x * 70 + 2, y * 70, z * 70) - 0.5); // soft wool lumps
+      d -= (0.0016 * (noise3(x * 30, y * 30, z * 30) - 0.5) + 0.0008 * (noise3(x * 70 + 2, y * 70, z * 70) - 0.5)) * BAKE.folds * BAKE.folds; // soft wool lumps
     }
     return d;
   }, [0, 0.09, 0.0], 0.2);

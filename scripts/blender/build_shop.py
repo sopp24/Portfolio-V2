@@ -24,6 +24,7 @@ from mathutils import Vector  # noqa: E402
 
 import shoplib as S  # noqa: E402
 import exterior as EXT  # noqa: E402
+import paint as PAINT  # noqa: E402
 import volume as VOL  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -72,6 +73,7 @@ def make_textures():
     sizes = {}
 
     def save(name, a, q=84, low=True):
+        a = PAINT.apply(name, a)          # phase 8: every albedo is painted (paint.py), normal maps keep only their broad relief
         sizes[name] = S.save_image(a, os.path.join(TEX, name + ".jpg"), q)
         if low and a.shape[0] > 512:      # the low tier loads the 512 px versions
             sizes[name + "-512"] = S.save_image(S.resize(a, 512, int(512 * a.shape[0] / a.shape[1])), os.path.join(TEX, name + "-512.jpg"), q)
@@ -80,7 +82,7 @@ def make_textures():
     d = S.load_image(ph("plastered_wall", "Diffuse"))
     lum = S.luminance(S.srgb_to_linear(d)); lum /= lum.mean()
     patina = S.fbm(1024, 3, 11, 4)
-    base = S.srgb_to_linear(np.array([0.67, 0.63, 0.565]))
+    base = S.srgb_to_linear(np.array([0.72, 0.665, 0.575]))       # phase 8: a warmer, lighter cream plaster (painted palette)
     lin = base[None, None, :] * (lum ** 0.85)[..., None] * (0.78 + 0.42 * patina)[..., None]
     save("plaster", S.linear_to_srgb(lin))
     n = S.load_image(ph("plastered_wall", "nor_gl"))
@@ -106,9 +108,9 @@ def make_textures():
     cement = S.load_image(ph("plastered_wall_04", "Diffuse"))
     cl = S.luminance(S.srgb_to_linear(cement)); cl = (cl - cl.mean()) / (cl.std() + 1e-6)
     wear = S.fbm(N, 6, 23, 4)
-    c_base = S.srgb_to_linear(np.array([0.66, 0.63, 0.57]))
-    c_ink = S.srgb_to_linear(np.array([0.27, 0.26, 0.255]))
-    c_ink2 = S.srgb_to_linear(np.array([0.44, 0.42, 0.40]))
+    c_base = S.srgb_to_linear(np.array([0.71, 0.66, 0.57]))
+    c_ink = S.srgb_to_linear(np.array([0.31, 0.275, 0.27]))
+    c_ink2 = S.srgb_to_linear(np.array([0.50, 0.46, 0.42]))
     c_grout = S.srgb_to_linear(np.array([0.50, 0.48, 0.44]))
     tone = np.where((xx // T + yy // T) % 2 == 0, 1.0, .965)[..., None]
     ink_w = ink * (1 - .28 * smooth(.55, .85, wear))                 # worn ink where feet pass
@@ -141,12 +143,12 @@ def make_textures():
 
     # ---- woods: worn stained wood (crates, stands, counter), dark-stained timber (beams, trims)
     w = S.load_image(ph("wood_table_worn", "Diffuse"))
-    wl = S.srgb_to_linear(w) * np.array([1.12, 1.0, .9]) * 1.1
+    wl = S.srgb_to_linear(w) * np.array([1.2, 1.0, .82]) * 1.2      # phase 8: warm honey (painted palette)
     save("wood", S.linear_to_srgb(wl))
     save("wood-n", S.resize(S.load_image(ph("wood_table_worn", "nor_gl")), 512), 90, low=False)
     wd = S.srgb_to_linear(S.load_image(ph("wood_table_001", "Diffuse")))
     g = S.luminance(wd)[..., None]
-    wd = (wd * .8 + g * .2) * np.array([.8, .58, .42])
+    wd = (wd * .8 + g * .2) * np.array([1.2, .84, .58])          # phase 8: milk-chocolate timber, not near-black
     save("wood-dark", S.linear_to_srgb(wd))
 
     # ---- leather sofa
@@ -295,7 +297,7 @@ def make_materials():
     # covers and posters bake with a mid, slightly warm albedo (their art is painted at runtime: artwork.js)
     for name, c in (("decor", (.42, .34, .3)), ("poster", (.55, .48, .42))):
         S.principled(name, color=c, rough=.6)
-    S.principled("tube", emission=(1.0, .93, .82), emission_strength=4.5)
+    S.principled("tube", emission=(1.0, .93, .82), emission_strength=6.0)      # phase 8: more even fill from the bays
     S.principled("lens", emission=(1.0, .82, .6), emission_strength=30)
     S.principled("street", emission=(1, 1, 1), emission_strength=2.6, albedo=tex("street"))
     S.principled("neon_coral", emission=(1.0, .3, .22), emission_strength=40)
@@ -756,6 +758,46 @@ def build_scene():
                 xw = (x0 + .015) if s < 0 else (x1 - .015)
                 for (sw_, sh_, dz, dy) in ((w + .02 + 2 * fw, fw, 0, (h + .02) / 2 + fw / 2), (w + .02 + 2 * fw, fw, 0, -(h + .02) / 2 - fw / 2), (fw, h + .02, -(w + .02) / 2 - fw / 2, 0), (fw, h + .02, (w + .02) / 2 + fw / 2, 0)):
                     B.box(framed, (.03, sh_, sw_), (xw, y + dy, along + dz))
+    # phase 8 (renders 25-35, shop photos 29/31/34/36): the walls are covered. Hand-taped flyers and gig posters, slightly askew, fill the
+    # gaps between the frames: a collage round the target neon, a row under the LP ledges (behind the records), the wall beside the
+    # counter, the piers of the storefront. Same original poster atlas (artwork.js), smaller and rotated a few degrees.
+    def flyer(wall, along, y, scale, cell, rot=0.0, d=.003):
+        w = .5 * scale
+        h = w * pa
+        ca, sa = math.cos(rot), math.sin(rot)
+
+        def pt(a, b, off):        # (a, b) in the wall plane (a along the wall, b up) -> 3D, off = distance from the wall
+            if wall == "back":
+                return (along + a, y + b, zb + off)
+            if wall == "front":
+                return (along - a, y + b, zf - off)
+            if wall == "left":
+                return (x0 + off, y + b, along - a)
+            return (x1 - off, y + b, along + a)
+
+        def rect(sw, sh, off):
+            return [pt(ca * u - sa * v, sa * u + ca * v, off) for (u, v) in ((-sw / 2, -sh / 2), (sw / 2, -sh / 2), (sw / 2, sh / 2), (-sw / 2, sh / 2))]
+        B.quad("paper", rect(w + .012, h + .012, d), [(0, 0), (1, 0), (1, 1), (0, 1)])
+        B.quad("poster", rect(w, h, d + .002), [(cell + .002, .002), (cell + .998, .002), (cell + .998, .998), (cell + .002, .998)])
+    fr_ = np.random.default_rng(83)
+    tilt = lambda: (fr_.random() - .5) * .12          # noqa: E731  (+-3.4 degrees)
+    # back wall, left: round the target neon and above the sofa
+    for (al, yy_, sc, cell) in ((-1.98, 1.72, .5, 9), (-2.2, 2.05, .36, 11), (-3.55, 2.32, .42, 8), (-2.98, 2.3, .4, 10), (-1.75, 1.2, .38, 2), (-3.52, 1.18, .36, 5)):
+        flyer("back", al, yy_, sc, cell % pcells, tilt())
+    # back wall, right of the window
+    flyer("back", 1.0, 1.3, .42, 8 % pcells, tilt()); flyer("back", 1.12, 2.42, .36, 11 % pcells, tilt())
+    # under the LP ledges, behind the records of the wall runs (only their tops show over the sleeves, like the renders)
+    for side_name, zs in (("left", (1.72, .98, .12, -.78, -1.58, -2.38)), ("right", (.12, -.72, -1.62))):
+        for k, zz in enumerate(zs):
+            flyer(side_name, zz, 1.13 + (fr_.random() - .5) * .06, .42 + fr_.random() * .06, int(fr_.integers(0, pcells)), tilt())
+    # right wall beside the counter (behind the boss, renders 27/35)
+    for (cell, yy_, zz, sc, rot) in ((8, 2.15, -3.45, .7, 0), (9, 1.55, -3.95, .5, tilt()), (10, 2.5, -4.3, .62, 0), (11, 1.75, -4.62, .45, tilt()),
+                                     (2, 2.7, -3.85, .4, tilt()), (5, 1.5, -3.35, .36, tilt()), (7, 2.05, -4.95, .42, tilt())):
+        flyer("right", zz, yy_, sc, cell % pcells, rot)
+    # storefront piers (inside face of the front wall)
+    flyer("front", (F["windowA"]["x1"] + F["door"]["x0"]) / 2, 1.62, .5, 1 % pcells, tilt())
+    flyer("front", (F["door"]["x1"] + F["windowB"]["x0"]) / 2, 1.55, .44, 9 % pcells, tilt())
+    flyer("front", (F["door"]["x1"] + F["windowB"]["x0"]) / 2, 2.1, .4, 6 % pcells, tilt())
     # back wall, left of the window (above the sofa), around the target neon
     poster("back", -3.22, 1.72, .95, 0, "wood_dark"); poster("back", -2.62, 1.62, .8, 4); poster("back", -3.25, 2.7, .7, 6)
     poster("back", -1.32, 1.55, .66, 2); poster("back", -1.3, 2.22, .58, 5, "metal_black"); poster("back", -2.6, 2.72, .62, 7)
@@ -818,9 +860,9 @@ def build_scene():
         ld = bpy.data.lights.new(f"spot{i}", "SPOT")
         ld.energy = 140
         ld.color = (1.0, .74, .5)
-        ld.spot_size = math.radians(44)
-        ld.spot_blend = .55
-        ld.shadow_soft_size = .035
+        ld.spot_size = math.radians(50)        # phase 8: wider, softer pools and soft shadow edges (painted light)
+        ld.spot_blend = .78
+        ld.shadow_soft_size = .09
         ob = bpy.data.objects.new(f"spot{i}", ld)
         ob.location = Vector(S.to_blender(pos).tolist())
         ob.rotation_mode = "QUATERNION"
