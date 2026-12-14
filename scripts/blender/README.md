@@ -105,3 +105,5 @@ stack only shows the top of its faces); no extra draw, no shadow map.
 
 Changing the layout: edit `src/scene/layout.js`, re-run `npm run bake:shop`, commit `assets/shop/`. The procedural builders read the same
 file, so dynamic objects keep matching the baked furniture.
+
+Note (phase 7): the back-window backdrop baked here is replaced at runtime by an interior-mapped courtyard (`src/scene/courtyard.js`); the `street` texture now only feeds the bake.
