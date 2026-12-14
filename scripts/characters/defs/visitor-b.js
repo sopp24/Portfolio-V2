@@ -22,13 +22,13 @@ export default {
   // budgets: lo <= 650 KB / ~35k tris (the shop always loads lo for the customers); hi is kept for the harness
   lods: {
     hi: { head: { h: 0.0013, tris: 17000 }, brow: { h: 0.0011, tris: 1200 }, hair: { h: 0.0022, tris: 26000 }, hand: { h: 0.0021, tris: 3000 } },
-    lo: { head: { h: 0.002, tris: 6200 }, brow: { h: 0.0014, tris: 380 }, hair: { h: 0.0032, tris: 10000 }, hand: { h: 0.0032, tris: 900 } }
+    lo: { head: { h: 0.0019, tris: 6800 }, brow: { h: 0.0014, tris: 380 }, hair: { h: 0.0027, tris: 10900 }, hand: { h: 0.0032, tris: 900 } }
   },
   head: { skin: SKIN, lids: VB_LIDS, brows: BROWS },
   brows: BROWS,
   // real eyes (realism kit): a 23.6 mm globe (head P.eyeR), irisR 29.5 deg = an ~11.6 mm iris, dark brown, mascara'd lashes
-  eyes: { real: true, iris: [0.24, 0.14, 0.08], irisR: 29.5, pupil: 0.38, lashes: { upper: 30, lower: 12, length: 0.0068, color: [0.035, 0.03, 0.028] }, seed: 17 },
-  style: { skin: SKIN, skinMatte: 0.65, lidRim: [0.16, 0.1, 0.08], lipGloss: 0.5, hairGloss: 0.45 },
+  eyes: { real: true, lidColor: [0.57, 0.38, 0.28], iris: [0.24, 0.14, 0.08], irisR: 29.5, pupil: 0.38, lashes: { upper: 30, lower: 12, length: 0.0068, color: [0.035, 0.03, 0.028] }, seed: 17 },
+  style: { skin: SKIN, skinMatte: 0.65, lidRim: [0.16, 0.1, 0.08], lipGloss: 0.5, hairGloss: 0.28 },
   hair,
   garments
 };

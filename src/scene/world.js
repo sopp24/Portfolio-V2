@@ -138,6 +138,10 @@ export async function createWorld({ canvas, projects, categories, applications, 
     try { baked = await loadBakedShop(ctx); } catch (error) { console.warn("Baked shop unavailable: building the procedural shop.", error); }
   }
   ctx.baked = baked;
+  if (baked) {
+    // the realistic shop: neutral blacks (the v2 palette's blacks are navy inks: they read blue next to the baked timber and metal)
+    for (const [key, hex] of [["blackMetal", 0x1b1b1c], ["plasticBlack", 0x151515], ["rubber", 0x18181a], ["fabricBlack", 0x161617]]) materials[key]?.color?.setHex(hex);
+  }
   const anchorAt = (name, fallback) => baked?.anchor(name)?.toArray() || fallback;
   progress("shop");
 
@@ -158,6 +162,14 @@ export async function createWorld({ canvas, projects, categories, applications, 
   };
   // ~2300 sleeves stand in the crates of the island and the wall runs (one InstancedMesh, 6 draws a pass whatever the count)
   ctx.filler = createFillerSystem({ decorAtlas: assets.decor, quality, edgeMaterial: ctx.edgeMaterial, capacity: 2600 });
+  // baked shop: the sleeves standing in the crates take their diffuse light from the baked light volume (shop.js), not from the probe and
+  // the shadow-free spots: deep in a crate they darken, the crate walls shade them, the spots' pools land on them (no extra draw)
+  if (baked?.volume) {
+    const [, , , , face, back] = ctx.filler.mesh.material;
+    baked.patchVolumeMaterial(face, { instanced: true });
+    baked.patchVolumeMaterial(back, { instanced: true });
+    baked.patchVolumeMaterial(ctx.edgeMaterial);
+  }
   progress("setup");
 
   // --------------------------------------------------------------------------------- build
@@ -195,6 +207,8 @@ export async function createWorld({ canvas, projects, categories, applications, 
       const p = baked.anchor(name);
       if (p) addContactShadow(ctx, { x: p.x, z: p.z, width: .8, depth: .7, opacity: .42 });
     }
+    // two planters either side of the door, on the pavement (zinc pots)
+    for (const [x, seed] of [[-.28, 3], [1.72, 7]]) buildPlant(ctx, x, 0, ROOM.zFront + .74, 1.7, seed, { pot: 0x5f6462 });
   }
   progress("props");
   await nextFrame();
@@ -222,6 +236,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
       scene.environment = shopProbe;
       materials.applyEnvironment?.(shopProbe);
       room.exterior?.traverse((o) => { if (o.material?.isMeshStandardMaterial) o.material.envMap = dayEnvironment; });
+      baked.setExteriorEnvironment(dayEnvironment);
     }
   }
 
@@ -302,7 +317,10 @@ export async function createWorld({ canvas, projects, categories, applications, 
     open: false, transition: null, active: false, musicPlaying: false, greeting: false, talking: false, hidden: false,
     elapsed: 0, fade: 1
   };
-  const exteriorPose = { position: new THREE.Vector3(.55, 1.62, 9.4), target: new THREE.Vector3(.35, 1.42, 4.9), fov: 44 };
+  // the intro shot: from across the pavement, the whole shopfront with its fascia (baked shop), else the closer procedural framing
+  const exteriorPose = baked
+    ? { position: new THREE.Vector3(1.0, 1.58, 11.2), target: new THREE.Vector3(.6, 1.95, 5.2), fov: 46 }
+    : { position: new THREE.Vector3(.55, 1.62, 9.4), target: new THREE.Vector3(.35, 1.42, 4.9), fov: 44 };
   const tmpLook = new THREE.Matrix4();
   const tmpQuat = new THREE.Quaternion();
   const homeQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(look.getHome().pitch, 0, 0, "YXZ"));
@@ -338,6 +356,11 @@ export async function createWorld({ canvas, projects, categories, applications, 
     return tr.kind === "open" ? smooth((u - .3) / .5) : 1 - smooth(u / .6);
   };
   let insideNow = 0;
+  // baked shop: what is only visible through the storefront (see the render loop)
+  const STOREFRONT_BOX = new THREE.Box3(new THREE.Vector3(ROOM.x0 - .3, 0, ROOM.zFront - .05), new THREE.Vector3(ROOM.x1 + .3, 3.1, ROOM.zFront + .35));
+  const outsideFrustum = new THREE.Frustum(), outsideMat = new THREE.Matrix4();
+  const outsideObjects = baked ? [...baked.exteriorMeshes, room.exterior, room.sky].filter(Boolean) : [];
+  let outsideShown = true;
 
   const cues = [];
   function schedule(delay, name) { cues.push({ at: state.elapsed + delay, name }); }
@@ -569,6 +592,15 @@ export async function createWorld({ canvas, projects, categories, applications, 
     // (no extra ramp in ?capture=1 frames, so a screenshot taken right after the open is never under-exposed, nor with reduced motion: inside() is already smooth)
     insideNow = captureMode || reducedMotion ? inside() : insideNow + (inside() - insideNow) * (1 - Math.exp(-6 * dt));
     lighting.setInside?.(insideNow);   // baked shop: the sun lights the street, not the room (the lightmap has the daylight inside)
+    if (baked) {
+      baked.setInside(insideNow); room.sky?.material.color.setScalar(baked.exteriorBoost());   // the street reads brighter from inside
+      // the outside is only seen through the storefront: inside the shop, with the storefront out of the frustum, its meshes (whose bounding
+      // spheres hold the whole street, the camera included) are skipped instead of drawn behind the visitor
+      camera.updateMatrixWorld();
+      outsideFrustum.setFromProjectionMatrix(outsideMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      const show = camera.position.z > ROOM.zFront - .02 || outsideFrustum.intersectsBox(STOREFRONT_BOX);
+      if (show !== outsideShown) { outsideShown = show; for (const o of outsideObjects) o.visible = show; }
+    }
     postfx.setStrength({ exposure: EXPOSURE_OUT + (EXPOSURE_IN - EXPOSURE_OUT) * insideNow });
     if (state.elapsed >= probeAt) captureRoomProbe();
     reflection.update();

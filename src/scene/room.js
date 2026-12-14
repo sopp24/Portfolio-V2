@@ -249,6 +249,61 @@ function cofferMask(width) {
   return tex;
 }
 
+// A compact hatchback for the street (baked shop): extruded side profile with wheel arches, a glass cabin under a painted roof,
+// rubber tyres on alloy rims, bumpers, lamps. Faces +x. About 6 draws once merged per material (bakeStatic). Generic: no make, no badge.
+export function makeCar(ctx, paint = 0x2e3b4a) {
+  const g = new THREE.Group();
+  const mats = {
+    paint: new THREE.MeshPhysicalMaterial({ color: paint, roughness: .42, metalness: .3, clearcoat: .45, clearcoatRoughness: .2, envMapIntensity: 1 }),
+    glass: new THREE.MeshPhysicalMaterial({ color: 0x0b0f14, roughness: .16, metalness: .2, envMapIntensity: 1.2 }),
+    rubber: new THREE.MeshStandardMaterial({ color: 0x141414, roughness: .85 }),
+    rim: new THREE.MeshStandardMaterial({ color: 0x9a9da2, roughness: .3, metalness: .85 }),
+    trim: new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: .6 }),
+    lamp: new THREE.MeshStandardMaterial({ color: 0xe8e4da, roughness: .4, emissive: 0x1a1814 }),
+    tail: new THREE.MeshStandardMaterial({ color: 0x8a1410, roughness: .2, emissive: 0x2a0402 })
+  };
+  ctx.owned.push(...Object.values(mats));
+  const W = 1.72;
+  const body = new THREE.Shape();
+  body.moveTo(-2.0, .3);
+  body.lineTo(-1.72, .3); body.absarc(-1.3, .34, .42, Math.PI, 0, true); body.lineTo(.88, .3);
+  body.absarc(1.3, .34, .42, Math.PI, 0, true); body.lineTo(2.0, .3);
+  body.lineTo(2.04, .52); body.quadraticCurveTo(2.02, .7, 1.8, .76); body.lineTo(.9, .88); body.lineTo(-1.85, .92);
+  body.quadraticCurveTo(-2.04, .88, -2.04, .62); body.lineTo(-2.0, .3);
+  const bodyGeo = new THREE.ExtrudeGeometry(body, { depth: W - .12, bevelEnabled: true, bevelThickness: .06, bevelSize: .05, bevelSegments: 3, curveSegments: 10 });
+  bodyGeo.translate(0, 0, -(W - .12) / 2);
+  const add = (geo, mat, pos = [0, 0, 0], rot = [0, 0, 0]) => { const mesh = new THREE.Mesh(geo, mat); mesh.position.set(...pos); mesh.rotation.set(...rot); g.add(mesh); return mesh; };
+  add(bodyGeo, mats.paint);
+  // cabin: glass all round, a painted roof and pillars
+  const cab = new THREE.Shape();
+  cab.moveTo(.88, .86); cab.lineTo(.2, 1.36); cab.lineTo(-1.3, 1.4); cab.lineTo(-1.82, .9); cab.lineTo(.88, .86);
+  const cabGeo = new THREE.ExtrudeGeometry(cab, { depth: W - .3, bevelEnabled: true, bevelThickness: .04, bevelSize: .03, bevelSegments: 2 });
+  cabGeo.translate(0, 0, -(W - .3) / 2);
+  add(cabGeo, mats.glass);
+  add(new THREE.BoxGeometry(1.52, .05, W - .26), mats.paint, [-.55, 1.42, 0]);
+  for (const z of [-(W - .3) / 2 - .02, (W - .3) / 2 + .02]) {
+    add(new THREE.BoxGeometry(.09, .52, .05), mats.paint, [-.45, 1.13, z]);                    // B pillar
+    add(new THREE.BoxGeometry(.12, .55, .05), mats.paint, [-1.58, 1.14, z], [0, 0, .75]);      // C pillar
+    add(new THREE.BoxGeometry(.06, .6, .05), mats.paint, [.53, 1.12, z], [0, 0, -.9]);         // A pillar
+  }
+  // wheels
+  const tyre = new THREE.CylinderGeometry(.31, .31, .2, 22); tyre.rotateX(Math.PI / 2);
+  const rim = new THREE.CylinderGeometry(.2, .2, .205, 16); rim.rotateX(Math.PI / 2);
+  for (const x of [-1.3, 1.3]) for (const z of [-W / 2 + .14, W / 2 - .14]) { add(tyre, mats.rubber, [x, .31, z]); add(rim, mats.rim, [x, .31, z]); }
+  // bumpers, lamps, mirrors
+  add(new THREE.BoxGeometry(.12, .16, W - .06), mats.trim, [2.04, .4, 0]);
+  add(new THREE.BoxGeometry(.12, .16, W - .06), mats.trim, [-2.05, .4, 0]);
+  for (const z of [-.62, .62]) {
+    add(new THREE.BoxGeometry(.05, .1, .3), mats.lamp, [2.03, .66, z]);
+    add(new THREE.BoxGeometry(.05, .12, .22), mats.tail, [-2.06, .74, z]);
+    add(new THREE.BoxGeometry(.1, .07, .12), mats.paint, [.72, .98, z > 0 ? W / 2 + .03 : -W / 2 - .03]);
+  }
+  add(new THREE.BoxGeometry(.04, .11, .5), mats.trim, [-2.07, .55, 0]);                         // plate recess (blank)
+  bakeStatic(g);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+  return g;
+}
+
 export function buildRoom(ctx) {
   const { scene, batcher: B, materials: m, quality } = ctx;
   const out = { updaters: [], texturesToDispose: [] };
@@ -330,8 +385,14 @@ export function buildRoom(ctx) {
     header(FRONT.windowB.x0, FRONT.windowB.x1, FRONT.lintel);
     header(FRONT.door.x0, FRONT.door.x1, FRONT.lintel);
   }
+  // Baked shop: the storefront joinery (pilasters, stall risers, frames, transoms, sills, fascia, awnings), the building's facade, the
+  // pavement and the street are in the GLB (scripts/blender/exterior.py, lit by the exterior bake). Only the glass, the doors and the
+  // OPEN/CLOSED card stay here (dynamic), plus the passers-by and the passing car.
+  const B0 = B;
+  const skip = { add() {}, box() {} };
+  const BF = ctx.baked ? skip : B0;       // fixtures the baked storefront replaces
   // exterior skin: teal pillars and headers so the shop-front reads as one bold colour block (coral awnings + kick panels, ink frames)
-  {
+  if (!ctx.baked) {
     const skin = new THREE.MeshStandardMaterial({ color: 0x0c8693, roughness: .85, name: "facadeTeal" }); // deeper than the interior teal: it sits in direct sun
     ctx.owned.push(skin);
     const zs = zF + T + .004;
@@ -344,46 +405,48 @@ export function buildRoom(ctx) {
   const fz = zF - .02;
   const addFrame = (x0, x1, y0, y1, mullions = []) => {
     const w = x1 - x0, h = y1 - y0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-    B.box(w, .06, .12, frame, [cx, y1 - .03, fz], [0, 0, 0], { bevel: .008, tile: .5 });
-    B.box(w, .06, .12, frame, [cx, y0 + .03, fz], [0, 0, 0], { bevel: .008, tile: .5 });
-    B.box(.06, h, .12, frame, [x0 + .03, cy, fz], [0, 0, 0], { bevel: .008, tile: .5 });
-    B.box(.06, h, .12, frame, [x1 - .03, cy, fz], [0, 0, 0], { bevel: .008, tile: .5 });
-    for (const mx of mullions) B.box(.04, h, .09, frame, [mx, cy, fz], [0, 0, 0], { bevel: .006, tile: .5 });
+    BF.box(w, .06, .12, frame, [cx, y1 - .03, fz], [0, 0, 0], { bevel: .008, tile: .5 });
+    BF.box(w, .06, .12, frame, [cx, y0 + .03, fz], [0, 0, 0], { bevel: .008, tile: .5 });
+    BF.box(.06, h, .12, frame, [x0 + .03, cy, fz], [0, 0, 0], { bevel: .008, tile: .5 });
+    BF.box(.06, h, .12, frame, [x1 - .03, cy, fz], [0, 0, 0], { bevel: .008, tile: .5 });
+    for (const mx of mullions) BF.box(.04, h, .09, frame, [mx, cy, fz], [0, 0, 0], { bevel: .006, tile: .5 });
   };
   addFrame(FRONT.windowA.x0, FRONT.windowA.x1, FRONT.sill, FRONT.lintel, [-2.15, -1.65]);
   addFrame(FRONT.windowB.x0, FRONT.windowB.x1, FRONT.sill, FRONT.lintel, [2.55]);
-  B.box(FRONT.windowA.x1 - FRONT.windowA.x0, .04, .09, frame, [(FRONT.windowA.x0 + FRONT.windowA.x1) / 2, 2.35, fz], [0, 0, 0], { bevel: .006 });
-  B.box(FRONT.windowB.x1 - FRONT.windowB.x0, .04, .09, frame, [(FRONT.windowB.x0 + FRONT.windowB.x1) / 2, 2.35, fz], [0, 0, 0], { bevel: .006 });
+  BF.box(FRONT.windowA.x1 - FRONT.windowA.x0, .04, .09, frame, [(FRONT.windowA.x0 + FRONT.windowA.x1) / 2, 2.35, fz], [0, 0, 0], { bevel: .006 });
+  BF.box(FRONT.windowB.x1 - FRONT.windowB.x0, .04, .09, frame, [(FRONT.windowB.x0 + FRONT.windowB.x1) / 2, 2.35, fz], [0, 0, 0], { bevel: .006 });
   // cyan neon along the top of both windows (shop-front glow, visible from the street)
-  for (const w of [FRONT.windowA, FRONT.windowB]) B.add(new THREE.BoxGeometry(w.x1 - w.x0 - .12, .014, .014), neonCyan, [(w.x0 + w.x1) / 2, FRONT.lintel - .075, zF + .0], [0, 0, 0], { cast: false, receive: false });
+  for (const w of [FRONT.windowA, FRONT.windowB]) BF.add(new THREE.BoxGeometry(w.x1 - w.x0 - .12, .014, .014), neonCyan, [(w.x0 + w.x1) / 2, FRONT.lintel - .075, zF + .0], [0, 0, 0], { cast: false, receive: false });
   // door frame + transom
   const dcx = (FRONT.door.x0 + FRONT.door.x1) / 2;
-  B.box(FRONT.door.x1 - FRONT.door.x0, .08, .14, frame, [dcx, FRONT.doorTop + .04, fz], [0, 0, 0], { bevel: .008 });
-  B.box(.08, FRONT.doorTop, .14, frame, [FRONT.door.x0 + .04, FRONT.doorTop / 2, fz], [0, 0, 0], { bevel: .008 });
-  B.box(.08, FRONT.doorTop, .14, frame, [FRONT.door.x1 - .04, FRONT.doorTop / 2, fz], [0, 0, 0], { bevel: .008 });
-  B.box(FRONT.door.x1 - FRONT.door.x0, .05, .1, frame, [dcx, FRONT.lintel - .025, fz], [0, 0, 0], { bevel: .006 });
+  BF.box(FRONT.door.x1 - FRONT.door.x0, .08, .14, frame, [dcx, FRONT.doorTop + .04, fz], [0, 0, 0], { bevel: .008 });
+  BF.box(.08, FRONT.doorTop, .14, frame, [FRONT.door.x0 + .04, FRONT.doorTop / 2, fz], [0, 0, 0], { bevel: .008 });
+  BF.box(.08, FRONT.doorTop, .14, frame, [FRONT.door.x1 - .04, FRONT.doorTop / 2, fz], [0, 0, 0], { bevel: .008 });
+  BF.box(FRONT.door.x1 - FRONT.door.x0, .05, .1, frame, [dcx, FRONT.lintel - .025, fz], [0, 0, 0], { bevel: .006 });
   // sill boards (interior): crisp cream lacquer with ink edge
-  for (const w of [FRONT.windowA, FRONT.windowB]) B.box(w.x1 - w.x0 + .2, .05, .3, pickMat(m, "lacquerPaper", "paintedCream"), [(w.x0 + w.x1) / 2, FRONT.sill + .025, zF - .08], [0, 0, 0], { bevel: .01 });
+  for (const w of [FRONT.windowA, FRONT.windowB]) BF.box(w.x1 - w.x0 + .2, .05, .3, pickMat(m, "lacquerPaper", "paintedCream"), [(w.x0 + w.x1) / 2, FRONT.sill + .025, zF - .08], [0, 0, 0], { bevel: .01 });
 
   // glass (double-sided, never casts shadows so the sun reaches the floor)
   const glassGroup = new THREE.Group();
   const glassPane = (x0, x1, y0, y1) => {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, y1 - y0), m.glass);
-    mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, zF + .1);
+    mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, ctx.baked ? zF + .18 : zF + .1);   // (baked: in the middle of the GLB's frames)
     mesh.renderOrder = 3;
     glassGroup.add(mesh);
   };
   glassPane(FRONT.windowA.x0, FRONT.windowA.x1, FRONT.sill, FRONT.lintel);
   glassPane(FRONT.windowB.x0, FRONT.windowB.x1, FRONT.sill, FRONT.lintel);
-  glassPane(FRONT.door.x0, FRONT.door.x1, FRONT.doorTop + .08, FRONT.lintel - .06);
+  glassPane(FRONT.door.x0, FRONT.door.x1, FRONT.doorTop + .08, FRONT.lintel - (ctx.baked ? .07 : .06));
   scene.add(glassGroup);
 
   // ---------------------------------------------------------------- doors (animated): coral lacquer leaves, steel pulls
   const doorLeaves = [];
-  const doorMat = pickMat(m, "lacquerCoral", "paintedCoral");
+  // baked shop: the shopfront's green paint (the same texture and colour as the GLB's joinery), brass push bars and kick plates
+  const doorMat = ctx.baked ? ctx.baked.plainMaterial("x_paint") : pickMat(m, "lacquerCoral", "paintedCoral");
+  const brass = ctx.baked ? pickMat(m, "brass", "steel") : m.steel;
   const mkLeaf = (hingeX, dir) => {
     const pivot = new THREE.Group();
-    pivot.position.set(hingeX, 0, zF + .02);
+    pivot.position.set(hingeX, 0, ctx.baked ? zF + .1 : zF + .02);
     const width = (FRONT.door.x1 - FRONT.door.x0) / 2 - .04;
     const leaf = new THREE.Group();
     const h = FRONT.doorTop - .06;
@@ -393,8 +456,12 @@ export function buildRoom(ctx) {
     const mid = new THREE.Mesh(woodBox(width, .06, .05, { bevel: .006, tile: .5 }), doorMat); mid.position.set(dir * width / 2, h * .46, 0); leaf.add(mid);
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(width - .14, h - .52), m.glass);
     glass.position.set(dir * width / 2, h * .53, 0); glass.renderOrder = 3; leaf.add(glass);
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(.013, .013, .5, 12), m.steel);
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(.013, .013, .5, 12), brass);
     bar.position.set(dir * (width - .1), 1.05, .05); bar.castShadow = true; leaf.add(bar);
+    if (ctx.baked) {
+      const bar2 = bar.clone(); bar2.position.z = -.05; leaf.add(bar2);
+      for (const z of [.027, -.027]) { const kick = new THREE.Mesh(new THREE.BoxGeometry(width - .02, .16, .003), brass); kick.position.set(dir * width / 2, .12, z); leaf.add(kick); }
+    }
     pivot.add(leaf);
     scene.add(pivot);
     doorLeaves.push({ pivot, dir });
@@ -404,7 +471,7 @@ export function buildRoom(ctx) {
   mkLeaf(FRONT.door.x1 - .02, -1);
   // OPEN/CLOSED card hanging on the door (turns when the shop opens)
   const signPivot = new THREE.Group();
-  signPivot.position.set(dcx - .22, 1.62, zF - .05);
+  signPivot.position.set(dcx - .22, 1.62, ctx.baked ? zF + .04 : zF - .05);
   const mkFace = (label, bg, fg, flip) => {
     const c = createCanvas(512, 300); const g = c.getContext("2d");
     g.fillStyle = bg; g.fillRect(0, 0, 512, 300);
@@ -419,7 +486,8 @@ export function buildRoom(ctx) {
     return mesh;
   };
   // Face toward the street (+z) first: CLOSED. Face toward the shop (-z): OPEN.
-  signPivot.add(mkFace(["FERMÉ", "CLOSED"], PAL.coral, PAL.ink, true), mkFace(["OUVERT", "OPEN"], PAL.mint, PAL.ink, false));
+  if (ctx.baked) signPivot.add(mkFace(["FERMÉ", "CLOSED"], "#efe5cf", "#7c2219", true), mkFace(["OUVERT", "OPEN"], "#efe5cf", "#24503b", false));
+  else signPivot.add(mkFace(["FERMÉ", "CLOSED"], PAL.coral, PAL.ink, true), mkFace(["OUVERT", "OPEN"], PAL.mint, PAL.ink, false));
   const string = new THREE.Mesh(new THREE.CylinderGeometry(.002, .002, .12, 4), m.steel);
   string.position.y = .13; signPivot.add(string);
   scene.add(signPivot);
@@ -482,8 +550,11 @@ export function buildRoom(ctx) {
   }
 
 }
-    // ---------------------------------------------------------------- exterior: facade, awnings, pavement, street
+  // ---------------------------------------------------------------- exterior
   const exterior = new THREE.Group();
+  let car = null, carMat = null, toon = null;
+  if (!ctx.baked) {
+    // ---------------------------------------------------------------- exterior: facade, awnings, pavement, street
   const facade = new THREE.Mesh(applyBoxUV(new THREE.BoxGeometry(ROOM.width + 1.2, 1.3, .24), 1.6), frame);
   facade.position.set(ROOM.cx, H + .62, zF + .12); facade.castShadow = true; facade.receiveShadow = true; exterior.add(facade);
   const signTex = textureFrom(drawSignBoard("SIDE A RECORDS", { width: 2048, height: 380, bg: PAL.ink, fg: PAL.paper, border: PAL.sun, sub: "PROJECTS STORE · ADAM SOPPELSA" }), { srgb: true, repeat: false, anisotropy: quality.anisotropy });
@@ -614,13 +685,13 @@ export function buildRoom(ctx) {
     return t;
   })();
   ctx.owned.push(ramp);
-  const toon = (color) => { const mat = new THREE.MeshToonMaterial({ color, gradientMap: ramp }); ctx.owned.push(mat); return mat; };
-  const carMat = toon(0xff6a55);
+  toon = (color) => { const mat = new THREE.MeshToonMaterial({ color, gradientMap: ramp }); ctx.owned.push(mat); return mat; };
+  carMat = toon(0xff6a55);
   const creamMat = toon(0xfff1d2);
   const glassMat = toon(0x8fd2ff);
   const tireMat = toon(0x232a57);
   const stripeMat = toon(0xffc83d);
-  const car = new THREE.Group();
+  car = new THREE.Group();
   car.position.set(-1.7, 0, zF + 5.6);
   car.rotation.y = .04;
   const add = (geo, mat, pos, rot) => { const mesh = new THREE.Mesh(geo, mat); mesh.position.set(...pos); if (rot) mesh.rotation.set(...rot); mesh.castShadow = true; mesh.receiveShadow = true; car.add(mesh); return mesh; };
@@ -684,7 +755,48 @@ export function buildRoom(ctx) {
     decal.rotation.set(-Math.PI / 2, 0, .5); decal.position.set(-1.7, .006, zF + 1.8); decal.receiveShadow = true; decal.renderOrder = 1;
     exterior.add(decal);
   }
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(90, 32, 16), new THREE.MeshBasicMaterial({ map: skyTexture(), side: THREE.BackSide, fog: false, depthWrite: false, color: new THREE.Color(1.28, 1.28, 1.28) }));
+  } else {
+    // Baked shop: the facade, awnings, pavement, street, tree and lamp post are in the GLB. Dynamic extras: a chalkboard A-frame by the
+    // door (wood frame, chalk lettering) and a car parked across the street (makeCar; a second one drives past now and then).
+    const board = new THREE.Group();
+    board.position.set(1.95, 0, zF + 1.05); board.rotation.y = -.25;
+    const tex = textureFrom((() => {
+      const c = createCanvas(256, 360), g = c.getContext("2d");
+      g.fillStyle = "#26292a"; g.fillRect(0, 0, 256, 360);
+      const r = rng(17);
+      for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(255,255,255,${(r() * .05).toFixed(3)})`; g.fillRect(r() * 256, r() * 360, 2 + r() * 10, 1 + r() * 2); }   // chalk dust
+      g.fillStyle = "rgba(240,236,224,.92)"; g.textAlign = "center"; g.textBaseline = "middle";
+      fitPx(g, "SIDE A", FONT.display, 900, 200, 50); g.fillText("SIDE A", 128, 92);
+      g.font = `700 22px ${FONT.ui}`; g.fillText("RECORDS", 128, 140);
+      g.strokeStyle = "rgba(240,236,224,.7)"; g.lineWidth = 3; g.beginPath(); g.moveTo(60, 170); g.lineTo(196, 170); g.stroke();
+      g.font = `600 19px ${FONT.ui}`; g.fillStyle = "rgba(232,200,120,.9)"; g.fillText("VINYLES · PROJETS", 128, 205); g.fillText("VINYL · PROJECTS", 128, 233);
+      g.strokeStyle = "rgba(240,236,224,.75)"; g.lineWidth = 3; g.beginPath(); g.arc(128, 290, 34, 0, Math.PI * 2); g.stroke(); g.beginPath(); g.arc(128, 290, 9, 0, Math.PI * 2); g.stroke();
+      return c;
+    })(), { srgb: true, repeat: false, anisotropy: 4 });
+    const faceMat = new THREE.MeshStandardMaterial({ map: tex, roughness: .9 });
+    const wood = ctx.baked.plainMaterial("wood");
+    ctx.owned.push(faceMat, tex);
+    for (const s of [-1, 1]) {
+      const side = new THREE.Group();
+      side.rotation.y = s > 0 ? 0 : Math.PI;
+      const leg = new THREE.Mesh(woodBox(.6, .92, .03, { bevel: .008, tile: .6 }), wood);
+      leg.position.set(0, .45, .09); leg.rotation.x = -.2; side.add(leg);
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(.5, .72), faceMat);
+      face.position.set(0, .46, .09 + .0165 / Math.cos(.2)); face.rotation.x = -.2;
+      side.add(face);
+      board.add(side);
+    }
+    exterior.add(board);
+    const parked = makeCar(ctx, 0x2e3b4a);
+    parked.position.set(-2.6, -.13, zF + 13.0); parked.rotation.y = Math.PI;
+    exterior.add(parked);
+    car = makeCar(ctx, 0xb9b4a8);
+  }
+  // sky: the baked shop's physical sky (Cycles equirect, u growing to the right of a viewer facing -z; the sphere's u grows to the
+  // left, a quarter turn round: flip and shift), else the painted cel sky
+  let skyMap = ctx.baked?.skyMap || null;
+  if (skyMap) { skyMap.wrapS = THREE.RepeatWrapping; skyMap.repeat.x = -1; skyMap.offset.x = .25; skyMap.needsUpdate = true; }
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(90, 32, 16), new THREE.MeshBasicMaterial({ map: skyMap || skyTexture(), side: THREE.BackSide, fog: false, depthWrite: false, color: skyMap ? new THREE.Color(1, 1, 1) : new THREE.Color(1.28, 1.28, 1.28) }));
   sky.renderOrder = -10;
   sky.position.set(0, 0, 0);
   scene.add(sky);
@@ -694,9 +806,10 @@ export function buildRoom(ctx) {
   // ---------------------------------------------------------------- street life: passers-by and the odd car, seen through the windows
   {
     const rr = rng(2024);
-    const skins = [0xf0b899, 0xc48a68, 0x8a5a3c, 0xf5d2b2];
-    const coats = [0x19d5e8, 0xff5b4a, 0x8b73ff, 0xffc83d, 0x3ee6a8, 0xfff6e3, 0xff8fb0];
-    const trousers = [0x2d3a78, 0xf0e4c9, 0x4a68ad, 0x3a4062];
+    const real = !!ctx.baked;   // baked shop: everyday clothes (navy, camel, olive, charcoal, burgundy coats; denim and dark trousers)
+    const skins = real ? [0xd9a582, 0xa8714f, 0x6e4630, 0xe8c0a0] : [0xf0b899, 0xc48a68, 0x8a5a3c, 0xf5d2b2];
+    const coats = real ? [0x2b3446, 0x7a5c3e, 0x4e5338, 0x3a3a3c, 0x5e2626, 0x6d6658, 0x2f4a5a] : [0x19d5e8, 0xff5b4a, 0x8b73ff, 0xffc83d, 0x3ee6a8, 0xfff6e3, 0xff8fb0];
+    const trousers = real ? [0x2a3346, 0x23252b, 0x4b5a72, 0x5a5146] : [0x2d3a78, 0xf0e4c9, 0x4a68ad, 0x3a4062];
     const std = (color, roughness = .6) => { const mat = new THREE.MeshStandardMaterial({ color, roughness }); ctx.owned.push(mat); return mat; };
     const limb = new THREE.CapsuleGeometry(.062, .56, 4, 10);
     const arm = new THREE.CapsuleGeometry(.045, .46, 4, 10);
@@ -711,10 +824,53 @@ export function buildRoom(ctx) {
     const hoodGeo = new THREE.TorusGeometry(.12, .045, 8, 18);
     const packGeo = new THREE.BoxGeometry(.24, .3, .12, 2, 2, 2);
     const walkers = [];
+    // baked shop: tapered limbs, a coat with shoulders and a hem, a neck, smaller hands and shoes (the v2 capsule figures read as toys
+    // next to the realistic storefront)
+    const R = real ? (() => {
+      const lathe = (pts, seg = 14) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+      const coatGeo = lathe([[.0, .78], [.17, .8], [.18, 1.0], [.165, 1.2], [.2, 1.42], [.16, 1.5], [.06, 1.53], [0, 1.53]]);
+      coatGeo.scale(1, 1, .72);
+      const thigh = new THREE.CylinderGeometry(.068, .05, .86, 10); thigh.translate(0, -.43, 0);
+      const armG = new THREE.CylinderGeometry(.048, .036, .6, 10); armG.translate(0, -.3, 0);
+      const neck = new THREE.CylinderGeometry(.045, .05, .1, 10);
+      const head = new THREE.SphereGeometry(.098, 20, 16); head.scale(.86, 1.08, .94);
+      const hair = new THREE.SphereGeometry(.104, 18, 12, 0, Math.PI * 2, 0, Math.PI * .5); hair.scale(.9, 1.05, 1);
+      const shoe = new THREE.BoxGeometry(.09, .07, .24); shoe.translate(0, 0, .04);
+      const hand = new THREE.SphereGeometry(.036, 10, 8); hand.scale(.8, 1.2, .9);
+      const bag = new THREE.BoxGeometry(.07, .3, .26);
+      return { coatGeo, thigh, armG, neck, head, hair, shoe, hand, bag };
+    })() : null;
     for (let i = 0; i < 4; i++) {
       const g = new THREE.Group();
-      const coat = std(coats[Math.floor(rr() * coats.length)]), pants = std(trousers[Math.floor(rr() * trousers.length)]), skin = std(skins[Math.floor(rr() * skins.length)], .5), hair = std([0x1d1a18, 0x4a3425, 0xf0b23a, 0x6b4dff][Math.floor(rr() * 4)], .4);
-      const shoe = std([0xfff6e3, 0xff5b4a, 0x19d5e8, 0xffc83d][Math.floor(rr() * 4)], .45);
+      if (R) {
+        const cloth = (hex) => { const mat = new THREE.MeshStandardMaterial({ color: hex, roughness: .85 }); ctx.owned.push(mat); return mat; };
+        const coat = cloth(coats[Math.floor(rr() * coats.length)]), pants = cloth(trousers[Math.floor(rr() * trousers.length)]);
+        const skin = std(skins[Math.floor(rr() * skins.length)], .55), hair = std([0x1d1a18, 0x3b2a1e, 0x6b5440, 0x8a8178][Math.floor(rr() * 4)], .5);
+        const shoe = std([0x1b1a1a, 0x3b2a20, 0x2a2a30][Math.floor(rr() * 3)], .5);
+        const height = .95 + rr() * .1;
+        g.add(new THREE.Mesh(R.coatGeo, coat));
+        const neck = new THREE.Mesh(R.neck, skin); neck.position.y = 1.56; g.add(neck);
+        const head = new THREE.Mesh(R.head, skin); head.position.y = 1.68; g.add(head);
+        const cap = new THREE.Mesh(R.hair, hair); cap.position.set(0, 1.7, -.012); cap.rotation.x = -.2; g.add(cap);
+        const pivots = [-1, 1].map((side) => {
+          const leg = new THREE.Group(); leg.position.set(side * .085, .9, 0);
+          leg.add(new THREE.Mesh(R.thigh, pants));
+          const foot = new THREE.Mesh(R.shoe, shoe); foot.position.set(0, -.86, 0); leg.add(foot);
+          const swing = new THREE.Group(); swing.position.set(side * .205, 1.44, 0);
+          swing.add(new THREE.Mesh(R.armG, coat));
+          const handM = new THREE.Mesh(R.hand, skin); handM.position.y = -.63; swing.add(handM);
+          g.add(leg, swing);
+          return { leg, swing, side };
+        });
+        if (i % 2 === 1) { const bag = new THREE.Mesh(R.bag, std([0x3b2a1e, 0x1d1d1f][i % 2], .6)); bag.position.set(.25, .98, 0); g.add(bag); }
+        g.scale.setScalar(height);
+        g.visible = false;
+        exterior.add(g);
+        walkers.push({ g, pivots, x: 0, dir: 1, speed: 1.1, wait: i === 0 ? .4 : 4 + i * 6 + rr() * 10, phase: rr() * 6, z: zF + 1.6 + rr() * 1.4, first: true });
+        continue;
+      }
+      const coat = std(coats[Math.floor(rr() * coats.length)]), pants = std(trousers[Math.floor(rr() * trousers.length)]), skin = std(skins[Math.floor(rr() * skins.length)], .5), hair = std((real ? [0x1d1a18, 0x3b2a1e, 0x6b5440, 0x8a8178] : [0x1d1a18, 0x4a3425, 0xf0b23a, 0x6b4dff])[Math.floor(rr() * 4)], .4);
+      const shoe = std((real ? [0x1b1a1a, 0x3b2a20, 0xd9d4c8, 0x2a2a30] : [0xfff6e3, 0xff5b4a, 0x19d5e8, 0xffc83d])[Math.floor(rr() * 4)], .45);
       const height = .93 + rr() * .12;
       const torso = new THREE.Mesh(torsoGeo, coat); torso.position.y = 1.2;
       const head = new THREE.Mesh(headGeo, skin); head.position.y = 1.76;
@@ -739,10 +895,13 @@ export function buildRoom(ctx) {
       walkers.push({ g, pivots, x: 0, dir: 1, speed: 1.1, wait: i === 0 ? .4 : 4 + i * 6 + rr() * 10, phase: rr() * 6, z: zF + 1.5 + rr() * 1.4, first: true });
     }
     // a second car that drives past now and then (sun-yellow cab)
-    const traffic = car.clone(true);
-    const trafficMat = toon(0xffc83d);
-    traffic.traverse((o) => { if (o.isMesh && o.material === carMat) o.material = trafficMat; });
-    traffic.visible = false; traffic.position.set(0, 0, zF + 9.2); traffic.rotation.y = 0;
+    let traffic = car;
+    if (!ctx.baked) {
+      traffic = car.clone(true);
+      const trafficMat = toon(0xffc83d);
+      traffic.traverse((o) => { if (o.isMesh && o.material === carMat) o.material = trafficMat; });
+    }
+    traffic.visible = false; traffic.position.set(0, ctx.baked ? -.13 : 0, ctx.baked ? zF + 6.4 : zF + 9.2); traffic.rotation.y = 0;
     exterior.add(traffic);
     const car2 = { g: traffic, x: 0, dir: 1, speed: 7, wait: 12 + rr() * 20 };
     const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -756,7 +915,7 @@ export function buildRoom(ctx) {
         w.g.position.set(w.x, Math.abs(Math.sin(ph)) * .025, w.z);
         if (Math.abs(w.x) > 12) { w.g.visible = false; w.wait = 14 + rr() * 40; }
       }
-      if (car2.wait > 0) { car2.wait -= dt; if (car2.wait <= 0) { car2.dir = rr() < .5 ? -1 : 1; car2.x = -car2.dir * 24; car2.g.visible = true; car2.g.rotation.y = car2.dir > 0 ? 0 : Math.PI; } }
+      if (car2.wait > 0) { car2.wait -= dt; if (car2.wait <= 0) { car2.dir = rr() < .5 ? -1 : 1; car2.x = -car2.dir * 24; car2.g.visible = true; car2.g.rotation.y = car2.dir > 0 ? 0 : Math.PI; if (ctx.baked) car2.g.position.z = car2.dir > 0 ? zF + 10.6 : zF + 6.6; } }
       else {
         car2.x += car2.dir * car2.speed * dt;
         car2.g.position.x = car2.x;

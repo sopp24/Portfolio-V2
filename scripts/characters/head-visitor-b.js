@@ -22,7 +22,7 @@ const VB_FACE = {
   W: 0.99, cran: [0.03, -0.011, 0.0735, 0.0895, 0.094], fore: [0.038, 0.031, 0.06, 0.068, 0.056],
   eyeY: 0.0108, eyeGap: 0.0318, eyeZ: 0.0688, eyeR: 0.0118, lids: VB_LIDS, lidT: 0.0019, marginU: 0.0015, marginL: 0.0007, fold: 0.7,
   brow: 0.66, browY: 0.0305, glabella: 0.6,
-  cheek: 1.02, cheekY: -0.0085, hollow: 0.7,
+  cheek: 1.02, cheekY: -0.0085, hollow: 0.35, buccal: 1.1,
   nose: 0.86, noseW: 1.12, tipY: -0.0215, tipZ: 0.109, hump: 0,
   mouthY: -0.0515, mouthW: 0.0238, lipU: 1.12, lipD: 1.16,
   chinY: -0.0945, chinZ: 0.0845, chinW: 0.96, jawX: 0.046, gonY: -0.067, jaw: 0.96, masseter: 0.7, cheekPad: 1.12,
@@ -65,7 +65,7 @@ export function buildHeadVisitorB(opts = {}) {
     };
     const paint = paintSkin(head, {
       skin, lip: [0.42, 0.2, 0.19], lash: 1.0, lashColor: [0.06, 0.045, 0.04],
-      tone: { red: 0.7, lids: 0.75, underEye: 0.35, perioral: 0.6, highlight: 0.8, ears: 0.8, neck: 0.9, mottle: 0.85, depth: 0.6, seed: 11 },
+      tone: { red: 0.7, lids: 0.6, underEye: 0.12, perioral: 0.6, highlight: 0.8, ears: 0.8, neck: 0.9, mottle: 0.85, depth: 0.6, seed: 11 },
       extra: makeup
     });
     head.neckSkin = paint; // the chest skin in the jacket opening uses the same colour field (no step at the neck)

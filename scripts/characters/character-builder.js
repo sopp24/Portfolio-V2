@@ -4,7 +4,7 @@ import { HEAD_C, proximityWeights, boneManifest, BONE_INDEX } from "./rig.js";
 import { translate, placeHead, sub3, add3, scale3, norm3 } from "./util.js";
 import { strand, ribbon, smoothstep, clamp, mix, union } from "./sdf.js";
 import { buildHand, withAO, boundsFrom, tint } from "./parts.js";
-import { browStrandParts, realHandPart, beardPart, beardShadow } from "./realism.js";
+import { browStrandParts, realHandPart, beardPart, beardShadow, beardDensity } from "./realism.js";
 
 export const LODS = {
   hi: { head: { h: 0.0016, tris: 20000 }, brow: { h: 0.0011, tris: 900 }, hair: { h: 0.003, tris: 13000 }, hand: { h: 0.0026, tris: 3200 }, body: { h: 0.0055, tris: 22000 }, legs: { h: 0.0055, tris: 12000 }, shoe: { h: 0.0038, tris: 2200 }, small: { h: 0.002, tris: 900 } },
@@ -25,6 +25,24 @@ export function headWeights(head, HS = 1) {
     const index = [0, 0, 0, 0], weight = [0, 0, 0, 0];
     top.forEach((e, i) => { index[i] = e.bi; weight[i] = e.w / sum; });
     return { index, weight };
+  };
+}
+
+// Raw triangles of the lip seam (front of the mouth, between the lip corners) whose vertices fall on both sides of the jaw split.
+function lipSeamCut(head, HS) {
+  const hc = HEAD_C, P = head.P, M = P.mouthInner, my = P.mouthY;
+  const w = (p) => jawWeight([(p[0] - hc[0]) / HS, (p[1] - hc[1]) / HS, (p[2] - hc[2]) / HS], P);
+  const slit = head.slit || null;
+  const inZone = (p) => {
+    const x = (p[0] - hc[0]) / HS, y = (p[1] - hc[1]) / HS, z = (p[2] - hc[2]) / HS;
+    // only where the mouth cavity lies behind the seam (M.cutW): elsewhere a cut would open into the solid head and show through it
+    if (!(Math.abs(x) < (M.cutW ?? 0.014) && Math.abs(y - my) < 0.005 && z > M.zMax - 0.002)) return false;
+    return !slit || slit.d(x, y, z) < 0.0014;   // right at the seam (not the cavity walls)
+  };
+  return (a, b, c) => {
+    if (!inZone(a) && !inZone(b) && !inZone(c)) return false;
+    const wa = w(a), wb = w(b), wc = w(c);
+    return Math.max(wa, wb, wc) - Math.min(wa, wb, wc) > 0.35;
   };
 }
 
@@ -100,7 +118,18 @@ export function buildCharacter(def, lod = "hi") {
   const HS = def.headScale ?? 1.1;
   // def.headBuilder: pass buildHeadV2 (head-v2.js) for the stylised v2 face; default is the realistic head.js face
   const head = (def.headBuilder || buildHead)(def.head);
-  const headShape = placeHead(head.shape, hc, HS);
+  // realism kit: under a dense beard the skin surface of the head part is sunk 2.5 mm (never visible there), so the simplified head mesh, which
+  // bridges over concave dents (chin dimple, mouth corners, cheek hollows), cannot poke through the thin beard shell
+  let headLocal = head.shape;
+  if (def.beard) {
+    const dens = beardDensity(head, def), base = head.shape;
+    headLocal = { c: base.c, r: base.r, d: (x, y, z) => {
+      const d = base.d(x, y, z);
+      if (d > 0.006 || d < -0.006 || y > 0.02 || y < -0.15 || z < -0.05) return d;
+      return d + 0.0025 * smoothstep(0.16, 0.45, dens(x, y, z));
+    } };
+  }
+  const headShape = placeHead(headLocal, hc, HS);
   const local = (p) => [(p[0] - hc[0]) / HS, (p[1] - hc[1]) / HS, (p[2] - hc[2]) / HS];
   const parts = [];
   // realism kit: a bearded face carries the faint shadow of the sparse hairs at the beard's edge in its own colour (beardShadow)
@@ -111,6 +140,8 @@ export function buildCharacter(def, lod = "hi") {
     name: "head", material: "skin", shape: headShape,
     min: [-0.12 * HS + hc[0], -0.27 * HS + hc[1], -0.14 * HS + hc[2]], max: [0.12 * HS + hc[0], 0.15 * HS + hc[1], 0.16 * HS + hc[2]],
     h: q.head.h, tris: q.head.tris, color: withAO(hcolor, headShape, { small: 0.006, large: 0.03, strength: def.headAO ?? 0.38 }), weights: headWeights(head, HS),
+    // realism kit (P.mouthInner): open the lip seam (finer than a voxel) in the raw mesh, so the jaw parts the lips instead of stretching them
+    ...(head.P.mouthInner && !process.env.NOCUT ? { cut: lipSeamCut(head, HS) } : {}),
     extra: {
       eyeCenters: head.eyeCenters.map((c) => [c[0] * HS + hc[0], c[1] * HS + hc[1], c[2] * HS + hc[2]]), headScale: HS,
       // realism kit (def.eyes.real): the runtime eyes take the globe radius and the lid lines from the head builder (head-local metres)

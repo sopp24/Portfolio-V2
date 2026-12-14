@@ -204,6 +204,9 @@ export function createFillerSystem({ decorAtlas, quality, edgeMaterial, capacity
   const { size: S } = SLEEVE;
   const geometry = new THREE.BoxGeometry(S, S, .0032);
   const uvAttr = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
+  // per sleeve: is its +z / -z face exposed (front of the first sleeve of a column, back of the last)? Read by the baked light volume's
+  // crevice term (shop.js patchVolumeMaterial): the faces pressed against a neighbour only show their top edge.
+  const exposedAttr = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2);
   const faceMat = new THREE.MeshStandardMaterial({ map: decorAtlas.texture, roughness: .62, metalness: 0, envMapIntensity: .7, name: "fillerFace" });
   faceMat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -215,6 +218,7 @@ export function createFillerSystem({ decorAtlas, quality, edgeMaterial, capacity
   const back = new THREE.MeshStandardMaterial({ color: 0xb3a892, roughness: .9, name: "fillerBack" });
   const mesh = new THREE.InstancedMesh(geometry, [edgeMaterial, edgeMaterial, edgeMaterial, edgeMaterial, faceMat, back], capacity);
   mesh.geometry.setAttribute("instanceUV", uvAttr);
+  mesh.geometry.setAttribute("instanceExposed", exposedAttr);
   mesh.castShadow = true; mesh.receiveShadow = true;
   mesh.count = 0;
   mesh.frustumCulled = false;
@@ -236,6 +240,8 @@ export function createFillerSystem({ decorAtlas, quality, edgeMaterial, capacity
       const cell = decorAtlas.cells[Math.floor(rand() * decorAtlas.cells.length)];
       const flip = rand() < .5;
       uvAttr.setXYZW(n, flip ? cell.u1 : cell.u0, cell.v0, flip ? cell.u0 - cell.u1 : cell.u1 - cell.u0, cell.v1 - cell.v0);
+      const first = i === 0 && skip === 0 ? 1 : 0, last = i === count - 1 ? 1 : 0, reversed = i < backFirst;
+      exposedAttr.setXY(n, reversed ? last : first, reversed ? first : last);
       const l = lean + (rand() - .5) * .05 + (i > count * .6 ? (i - count * .6) * .006 : 0);
       local.set((rand() - .5) * jitter, S / 2 * Math.cos(l) + (rand() - .5) * .006, -(i + skip) * pitch).applyQuaternion(rotation);
       dummy.position.set(origin[0] + local.x, origin[1] + local.y, origin[2] + local.z);
@@ -249,6 +255,7 @@ export function createFillerSystem({ decorAtlas, quality, edgeMaterial, capacity
     }
     mesh.count = n;
     uvAttr.needsUpdate = true;
+    exposedAttr.needsUpdate = true;
     mesh.instanceMatrix.needsUpdate = true;
     if (!mesh.parent) parent.add(mesh);
   }

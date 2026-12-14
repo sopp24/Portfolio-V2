@@ -21,6 +21,14 @@ export function bakePart(spec) {
   const sdf = spec.shape.d;
   let mesh = meshSdf(sdf, { min: spec.min, max: spec.max, h: spec.h, lipschitz: spec.lipschitz ?? 1.4 });
   fixWinding(mesh, sdf, spec.h);
+  // spec.cut(a, b, c) -> true removes that raw triangle before simplification (its border is locked): the lip seam of a face, finer than a voxel,
+  // is opened this way so the jaw parts the lips instead of stretching a membrane between them
+  if (spec.cut) {
+    const P = mesh.positions, I = mesh.indices, keepTri = [];
+    const at = (v) => [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]];
+    for (let t = 0; t < I.length; t += 3) if (!spec.cut(at(I[t]), at(I[t + 1]), at(I[t + 2]))) keepTri.push(I[t], I[t + 1], I[t + 2]);
+    mesh = { ...mesh, indices: new Uint32Array(keepTri) };
+  }
   const raw = mesh.indices.length / 3;
 
   let { positions, indices } = mesh;
@@ -35,7 +43,7 @@ export function bakePart(spec) {
   }
   const target = Math.min(raw, spec.tris || raw) * 3;
   if (target < indices.length) {
-    const flags = spec.lockBorder === false ? [] : ["LockBorder"];
+    const flags = spec.lockBorder === false && !spec.cut ? [] : ["LockBorder"];
     const [simplified] = MeshoptSimplifier.simplifyWithAttributes(indices, positions, 3, attrs, 6, [0.5, 0.5, 0.5, 1.2, 1.2, 1.2], null, target, spec.error ?? 0.01, flags);
     indices = simplified;
   }

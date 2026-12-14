@@ -185,27 +185,31 @@ export function buildCounterClutter(ctx) {
 // on a wall bracket, the right one standing on the staff-picks unit. Their woofers thump with the music.
 export function buildSpeakers(ctx) {
   const m = ctx.materials, B = ctx.batcher;
-  const ink = pickMat(m, "paintedInk", "paintedGreen");
-  const coral = pickMat(m, "plasticCoral", "paintedCoral");
+  // baked shop: walnut cabinets with a matte black baffle, black paper cones in worn dark-metal trim rings (the shop's timber and metal);
+  // procedural shop: ink cabinets with coral rings
+  const baked = ctx.baked;
+  const ink = baked ? baked.plainMaterial("wood_dark") : pickMat(m, "paintedInk", "paintedGreen");
+  let coral = pickMat(m, "plasticCoral", "paintedCoral");
+  if (baked) { coral = new THREE.MeshStandardMaterial({ color: 0x77736c, roughness: .42, metalness: .8, name: "speakerTrim" }); ctx.owned.push(coral); }   // worn aluminium trim rings
   ctx.pulse = ctx.pulse || [];
   const mk = (x, y0, z, rotY, w, h, d, big) => {
     const cy = y0 + h / 2;
-    B.box(w, h, d, ink, [x, cy, z], [0, rotY, 0], { bevel: .02, tile: 1 });
+    B.box(w, h, d, ink, [x, cy, z], [0, rotY, 0], { bevel: baked ? .008 : .02, tile: 1, grain: "y" });
     const c = Math.cos(rotY), s = Math.sin(rotY);
     const front = (lx, ly, lz) => [x + lx * c + lz * s, ly, z - lx * s + lz * c];
-    B.box(w - .03, h - .04, .01, m.fabricBlack, front(0, cy, d / 2 + .003), [0, rotY, 0], { bevel: .002, cast: false });
+    B.box(w - .03, h - .04, .01, baked ? pickMat(m, "plasticBlack", "fabricBlack") : m.fabricBlack, front(0, cy, d / 2 + .003), [0, rotY, 0], { bevel: .002, cast: false });
     const woofer = big ? .11 : .08;
     const wy = big ? y0 + h * .3 : cy - h * .1, ty = big ? y0 + h * .72 : cy + h * .26;
     for (const [py, r, k] of [[wy, woofer, .05], [ty, woofer * .55, .03]]) {
       const driver = new THREE.Group();
       driver.position.set(...front(0, py, d / 2 + .012)); driver.rotation.y = rotY;
-      mesh(new THREE.TorusGeometry(r, r * .12, 8, 28), coral, { parent: driver, cast: false });
+      mesh(new THREE.TorusGeometry(r, r * (baked ? .08 : .12), 8, 28), coral, { parent: driver, cast: false });
       mesh(new THREE.CircleGeometry(r, 28), m.rubber, { position: [0, 0, -.003], parent: driver, cast: false });
-      mesh(new THREE.CircleGeometry(r * .3, 20), m.steel, { position: [0, 0, -.001], parent: driver, cast: false });
+      mesh(new THREE.CircleGeometry(r * .3, 20), baked ? pickMat(m, "plasticBlack", "rubber") : m.steel, { position: [0, 0, -.001], parent: driver, cast: false });
       ctx.scene.add(driver);
       ctx.pulse.push({ node: driver, k });
     }
-    B.add(new THREE.CylinderGeometry(.008, .008, .006, 10), ledMat(ctx, NEON.mint, 2.4), front(w / 2 - .04, y0 + .05, d / 2 + .01), [PI / 2, rotY, 0], { cast: false });
+    B.add(new THREE.CylinderGeometry(.008, .008, .006, 10), ledMat(ctx, baked ? 0xffb347 : NEON.mint, baked ? 1.6 : 2.4), front(w / 2 - .04, y0 + .05, d / 2 + .01), [PI / 2, rotY, 0], { cast: false });
     if (big) addContactShadow(ctx, { x, z, width: .8, depth: .8, opacity: .5 });
   };
   mk(COUNTER.x - COUNTER.width / 2 - .4, .06, COUNTER.z - .35, .22, .34, 1.05, .3, true);
@@ -372,8 +376,27 @@ export function buildAppsRack(ctx, applications) {
   ctx.sticker(3, [x - .311, .3, zc - doorW * 1.5 - .02], [0, -PI / 2, .05], .15);
   ctx.sticker(15, [x - .311, .62, zc + doorW * .5 + .04], [0, -PI / 2, -.06], .15);
   B.box(.36, .035, w - .02, cream, [x - .13, .915, zc], [0, 0, 0], { bevel: .006, grain: "z" });
-  // header: neon-style board
-  addSign(ctx, {
+  // header: neon-style board (baked shop: a hand-painted timber sign, cream and gold lettering on dark walnut, lit by the track spots)
+  if (ctx.baked) addSign(ctx, {
+    draw: (lang) => {
+      const c = createCanvas(1536, 256);
+      const g = c.getContext("2d");
+      g.fillStyle = "#2b1d14"; g.fillRect(0, 0, 1536, 256);
+      const r = rng(41);
+      for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(${r() < .5 ? "255,220,180" : "0,0,0"},${(.03 + r() * .05).toFixed(3)})`; g.fillRect(0, r() * 256, 1536, 1 + r() * 3); }   // grain
+      g.strokeStyle = "#c9a35a"; g.lineWidth = 5; roundRectPath(g, 16, 16, 1504, 224, 14); g.stroke();
+      g.lineWidth = 2; roundRectPath(g, 28, 28, 1480, 200, 10); g.stroke();
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillStyle = "rgba(0,0,0,.55)"; fitPx(g, "SOPP AGENTS", FONT.display, 900, 1180, 132); g.fillText("SOPP AGENTS", 772, 102);
+      g.fillStyle = "#efe4c8"; g.fillText("SOPP AGENTS", 768, 98);
+      g.fillStyle = "#c9a35a";
+      fitPx(g, lang === "fr" ? "APPLICATIONS WEB · RAYON INDÉPENDANT" : "WEB APPLICATIONS · INDEPENDENT RACK", FONT.mono, 700, 1180, 38);
+      g.fillText(lang === "fr" ? "APPLICATIONS WEB · RAYON INDÉPENDANT" : "WEB APPLICATIONS · INDEPENDENT RACK", 768, 200);
+      return c;
+    },
+    width: 2.1, height: .35, position: [x - .26, 2.84, zc], rotationY: -PI / 2, emissive: .05   // (under the ceiling beams)
+  });
+  else addSign(ctx, {
     draw: (lang) => {
       const c = createCanvas(1536, 256);
       const g = c.getContext("2d");
@@ -415,7 +438,9 @@ export function buildAppsRack(ctx, applications) {
     const cab = new THREE.Group();
     cab.position.set(x - .42, 0, zc + w / 2 + .62);
     cab.rotation.y = -PI / 2 - .2;
-    const wd = .62, ink0 = pickMat(m, "lacquerInk", "plasticBlack");
+    // baked shop: a vintage cabinet in black-painted, worn timber, faded 70s stripes on the walnut sides, a backlit cream marquee
+    const baked = ctx.baked;
+    const wd = .62, ink0 = baked ? pickMat(m, "plasticBlack", "lacquerInk") : pickMat(m, "lacquerInk", "plasticBlack");
     const profile = new THREE.Shape();
     [[-.4, 0], [.4, 0], [.4, .76], [.5, .9], [.5, .99], [.3, 1.05], [.22, 1.5], [.3, 1.5], [.3, 1.78], [-.4, 1.78]].forEach(([px, py], i) => (i ? profile.lineTo(px, py) : profile.moveTo(px, py)));
     profile.closePath();
@@ -425,16 +450,20 @@ export function buildAppsRack(ctx, applications) {
     mesh(bodyGeo, ink0, { parent: cab });
     // side art (profile-shaped decal, both sides): diagonal coral / sun / cyan bands + a vinyl glyph
     const artCanvas = createCanvas(512, 1024), ag = artCanvas.getContext("2d");
-    ag.fillStyle = PAL.ink; ag.fillRect(0, 0, 512, 1024);
+    const side = baked ? { bg: "#3a271b", bands: ["#b4632c", "#c99a3e", "#7d3520"], disc: "#17110d", label: "#b4632c", hole: "#e8dcc4", groove: "rgba(255,236,210,.12)" }
+      : { bg: PAL.ink, bands: [PAL.coral, PAL.sun, PAL.cyan], disc: "#0b0d1d", label: PAL.coral, hole: PAL.paper, groove: "rgba(255,246,227,.2)" };
+    ag.fillStyle = side.bg; ag.fillRect(0, 0, 512, 1024);
+    if (baked) { const r = rng(9); for (let i = 0; i < 220; i++) { ag.fillStyle = `rgba(${r() < .5 ? "255,210,160" : "0,0,0"},${(.03 + r() * .06).toFixed(3)})`; ag.fillRect(r() * 512, 0, 1 + r() * 3, 1024); } }   // walnut grain
     ag.save(); ag.translate(256, 512); ag.rotate(-.5);
-    [[PAL.coral, -330], [PAL.sun, -240], [PAL.cyan, -150]].forEach(([col, off]) => { ag.fillStyle = col; ag.fillRect(-700, off, 1400, 70); });
+    side.bands.forEach((col, i) => { ag.fillStyle = col; ag.fillRect(-700, -330 + i * 90, 1400, 70); });
     ag.restore();
-    ag.fillStyle = "#0b0d1d"; ag.beginPath(); ag.arc(256, 740, 150, 0, PI * 2); ag.fill();
-    ag.strokeStyle = "rgba(255,246,227,.2)"; ag.lineWidth = 2; for (let r = 60; r < 145; r += 12) { ag.beginPath(); ag.arc(256, 740, r, 0, PI * 2); ag.stroke(); }
-    ag.fillStyle = PAL.coral; ag.beginPath(); ag.arc(256, 740, 48, 0, PI * 2); ag.fill();
-    ag.fillStyle = PAL.paper; ag.beginPath(); ag.arc(256, 740, 8, 0, PI * 2); ag.fill();
+    if (baked) { ag.fillStyle = "rgba(20,14,10,.25)"; for (let i = 0; i < 400; i++) ag.fillRect(Math.random() * 512, Math.random() * 1024, 2, 2); }   // wear
+    ag.fillStyle = side.disc; ag.beginPath(); ag.arc(256, 740, 150, 0, PI * 2); ag.fill();
+    ag.strokeStyle = side.groove; ag.lineWidth = 2; for (let r = 60; r < 145; r += 12) { ag.beginPath(); ag.arc(256, 740, r, 0, PI * 2); ag.stroke(); }
+    ag.fillStyle = side.label; ag.beginPath(); ag.arc(256, 740, 48, 0, PI * 2); ag.fill();
+    ag.fillStyle = side.hole; ag.beginPath(); ag.arc(256, 740, 8, 0, PI * 2); ag.fill();
     const sideTex = textureFrom(artCanvas, { srgb: true, repeat: false, anisotropy: ctx.quality.anisotropy });
-    const sideMat = new THREE.MeshStandardMaterial({ map: sideTex, roughness: .4, metalness: 0 });
+    const sideMat = new THREE.MeshStandardMaterial({ map: sideTex, roughness: baked ? .6 : .4, metalness: 0 });
     ctx.owned.push(sideMat, sideTex);
     const sideGeo = new THREE.ShapeGeometry(profile);
     { const pos = sideGeo.attributes.position, uv = sideGeo.attributes.uv; for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + .4) / .9, pos.getY(i) / 1.78); }
@@ -444,17 +473,27 @@ export function buildAppsRack(ctx, applications) {
     sideR.scale.x = -1;
     // marquee (self-lit, pulses gently)
     const mqCanvas = createCanvas(512, 190), mg = mqCanvas.getContext("2d");
-    mg.fillStyle = PAL.ink0; mg.fillRect(0, 0, 512, 190);
-    mg.strokeStyle = "#5fe4f2"; mg.lineWidth = 6; roundRectPath(mg, 8, 8, 496, 174, 18); mg.stroke();
-    mg.textAlign = "center"; mg.textBaseline = "middle"; mg.shadowColor = "#19d5e8"; mg.shadowBlur = 18; mg.fillStyle = "#e6fcff";
-    fitPx(mg, "SOPP", FONT.display, 900, 400, 78); mg.fillText("SOPP", 256, 70);
-    mg.shadowColor = "#3ee6a8"; mg.fillStyle = "#7ff0c4"; fitPx(mg, "AGENTS", FONT.display, 900, 400, 62); mg.fillText("AGENTS", 256, 138);
+    mg.textAlign = "center"; mg.textBaseline = "middle";
+    if (baked) {
+      const bg = mg.createLinearGradient(0, 0, 0, 190); bg.addColorStop(0, "#f3e2b8"); bg.addColorStop(1, "#e2c48a");
+      mg.fillStyle = bg; mg.fillRect(0, 0, 512, 190);
+      mg.strokeStyle = "#8a2a1c"; mg.lineWidth = 6; roundRectPath(mg, 10, 10, 492, 170, 14); mg.stroke();
+      mg.fillStyle = "#8a2a1c"; fitPx(mg, "SOPP", FONT.display, 900, 400, 78); mg.fillText("SOPP", 256, 70);
+      mg.fillStyle = "#1d1612"; fitPx(mg, "AGENTS", FONT.display, 900, 400, 62); mg.fillText("AGENTS", 256, 138);
+    } else {
+      mg.fillStyle = PAL.ink0; mg.fillRect(0, 0, 512, 190);
+      mg.strokeStyle = "#5fe4f2"; mg.lineWidth = 6; roundRectPath(mg, 8, 8, 496, 174, 18); mg.stroke();
+      mg.shadowColor = "#19d5e8"; mg.shadowBlur = 18; mg.fillStyle = "#e6fcff";
+      fitPx(mg, "SOPP", FONT.display, 900, 400, 78); mg.fillText("SOPP", 256, 70);
+      mg.shadowColor = "#3ee6a8"; mg.fillStyle = "#7ff0c4"; fitPx(mg, "AGENTS", FONT.display, 900, 400, 62); mg.fillText("AGENTS", 256, 138);
+    }
     const mqTex = textureFrom(mqCanvas, { srgb: true, repeat: false, anisotropy: ctx.quality.anisotropy });
-    const mqMat = new THREE.MeshStandardMaterial({ map: mqTex, emissive: 0xffffff, emissiveMap: mqTex, emissiveIntensity: .9, roughness: .5 });
+    const mqMat = new THREE.MeshStandardMaterial({ map: mqTex, emissive: 0xffffff, emissiveMap: mqTex, emissiveIntensity: baked ? .55 : .9, roughness: .5 });
     ctx.owned.push(mqMat, mqTex);
     mesh(new THREE.PlaneGeometry(.58, .215), mqMat, { position: [0, 1.64, .3 + .004], parent: cab, cast: false });
     const calm = reducedMotion();
-    ctx.updaters.push((dt, elapsed) => { mqMat.emissiveIntensity = calm ? .9 : .85 + Math.sin(elapsed * 1.7) * .12; });
+    const mq0 = baked ? .55 : .9;
+    ctx.updaters.push((dt, elapsed) => { mqMat.emissiveIntensity = calm ? mq0 : mq0 - .05 + Math.sin(elapsed * 1.7) * (baked ? .03 : .12); });
     // screen: level-select list of the apps
     const drawScreen = (lang) => {
     const scCanvas = createCanvas(320, 256), sg = scCanvas.getContext("2d");
@@ -481,15 +520,15 @@ export function buildAppsRack(ctx, applications) {
     mesh(new THREE.CylinderGeometry(.03, .035, .02, 16), pickMat(m, "plasticBlack", "steel"), { position: [-.15, .012, 0], parent: panel, cast: false });
     mesh(new THREE.CylinderGeometry(.007, .007, .09, 8), m.steel, { position: [-.15, .06, 0], parent: panel, cast: false });
     mesh(new THREE.SphereGeometry(.026, 16, 12), pickMat(m, "plasticCoral", "paintedCoral"), { position: [-.15, .11, 0], parent: panel, cast: false });
-    [[.0, "plasticSun"], [.07, "plasticCyan"], [.14, "plasticMint"], [.21, "plasticCoral"]].forEach(([bx, key], i) => mesh(new THREE.CylinderGeometry(.021, .023, .018, 16), pickMat(m, key, "steel"), { position: [bx, .01, i % 2 ? .03 : -.02], parent: panel, cast: false }));
+    (baked ? [[.0, "plasticCoral"], [.07, "plasticBeige"], [.14, "plasticBlack"], [.21, "plasticCoral"]] : [[.0, "plasticSun"], [.07, "plasticCyan"], [.14, "plasticMint"], [.21, "plasticCoral"]]).forEach(([bx, key], i) => mesh(new THREE.CylinderGeometry(.021, .023, .018, 16), pickMat(m, key, "steel"), { position: [bx, .01, i % 2 ? .03 : -.02], parent: panel, cast: false }));
     mesh(new THREE.CylinderGeometry(.012, .012, .012, 12), pickMat(m, "plasticBeige", "steel"), { position: [.1, .008, .075], parent: panel, cast: false });
     bakeStatic(panel);
     cab.add(panel);
     // coin door with two lit slots
     mesh(woodBox(.22, .16, .012, { bevel: .004, tile: .3 }), m.blackMetal, { position: [0, .42, .4 + .004], parent: cab, cast: false });
-    for (const sx of [-.05, .05]) mesh(new THREE.BoxGeometry(.03, .05, .004), ledMat(ctx, sx < 0 ? NEON.coral : NEON.sun, 2.4), { position: [sx, .42, .4 + .012], parent: cab, cast: false });
-    // cyan light lines up the front edges of the marquee box
-    for (const sx of [-wd / 2 + .02, wd / 2 - .02]) mesh(new THREE.BoxGeometry(.012, .26, .012), neonOf(ctx, NEON.cyan, 3.2), { position: [sx, 1.64, .31], parent: cab, cast: false });
+    for (const sx of [-.05, .05]) mesh(new THREE.BoxGeometry(.03, .05, .004), ledMat(ctx, baked ? 0xff8a3a : sx < 0 ? NEON.coral : NEON.sun, baked ? 1.6 : 2.4), { position: [sx, .42, .4 + .012], parent: cab, cast: false });
+    // cyan light lines up the front edges of the marquee box (procedural shop)
+    if (!baked) for (const sx of [-wd / 2 + .02, wd / 2 - .02]) mesh(new THREE.BoxGeometry(.012, .26, .012), neonOf(ctx, NEON.cyan, 3.2), { position: [sx, 1.64, .31], parent: cab, cast: false });
     bakeStatic(cab, [sideL, sideR]);
     ctx.scene.add(cab);
     addContactShadow(ctx, { x: x - .42, z: zc + w / 2 + .62, width: 1.1, depth: 1.2, opacity: .4 });
@@ -661,21 +700,23 @@ function getLeafTexture() {
   return leafTexture;
 }
 
-export function buildPlant(ctx, x, y, z, scale = 1, seed = 1) {
+export function buildPlant(ctx, x, y, z, scale = 1, seed = 1, { pot = null } = {}) {
   const rand = rng(seed * 31 + 5);
   const group = new THREE.Group();
   group.position.set(x, y, z);
   group.scale.setScalar(scale);
   const potProfile = [[0, 0], [.1, 0], [.13, .05], [.15, .2], [.16, .26], [.14, .26], [.0, .24]].map(([a, b]) => new THREE.Vector2(a, b));
   const potColors = [0xf0e4c9, 0xf0584a, 0x1b2145, 0xf5b92f];
-  const clay = new THREE.MeshPhysicalMaterial({ color: potColors[(seed - 1 + potColors.length) % potColors.length], roughness: .42, clearcoat: .6, clearcoatRoughness: .2 });
+  const clay = pot !== null
+    ? new THREE.MeshStandardMaterial({ color: pot, roughness: .55, metalness: .35 })
+    : new THREE.MeshPhysicalMaterial({ color: potColors[(seed - 1 + potColors.length) % potColors.length], roughness: .42, clearcoat: .6, clearcoatRoughness: .2 });
   ctx.owned.push(clay);
   mesh(new THREE.LatheGeometry(potProfile, 24), clay, { parent: group });
   const soil = mesh(new THREE.CircleGeometry(.14, 16), new THREE.MeshStandardMaterial({ color: 0x241d3a, roughness: 1 }), { position: [0, .24, 0], rotation: [-PI / 2, 0, 0], parent: group, cast: false });
   void soil;
   const leafGeo = new THREE.PlaneGeometry(.17, .34);
   leafGeo.translate(0, .17, 0);
-  const leafMat = new THREE.MeshStandardMaterial({ map: getLeafTexture(), alphaTest: .5, side: THREE.DoubleSide, roughness: .4, metalness: 0 });
+  const leafMat = new THREE.MeshStandardMaterial({ map: getLeafTexture(), alphaTest: .5, side: THREE.DoubleSide, roughness: .4, metalness: 0, color: ctx.baked ? 0x8da37c : 0xffffff });
   ctx.owned.push(leafMat);
   const count = 46;
   const leaves = new THREE.InstancedMesh(leafGeo, leafMat, count);

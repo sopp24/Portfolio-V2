@@ -250,18 +250,24 @@ export function featheredHair(ctx, { base, light, dark, seed = 11 }) {
   const hairWorld = ctx.place(hairLocal);
   const bounds = { min: [-0.15 * HS + hc[0], -0.1 * HS + hc[1], -0.15 * HS + hc[2]], max: [0.15 * HS + hc[0], 0.2 * HS + hc[1], 0.17 * HS + hc[2]] };
   const under = tint(dark, base, 0.35);
+  const skinAt = head.colorFn ? (lp) => head.colorFn(lp) : null;
   return [{
     name: "hair", material: "hair", shape: hairWorld, ...bounds, h: q.hair.h, tris: q.hair.tris,
     color: withAO((p) => {
       const lp = local(p);
       const hit = cloud.colorAt(lp);
       // the underlayer between the locks is the dark root colour; locks go lighter towards their tips (sun-bleached ends)
-      let c = hit ? tint(tint(hit.color, light, smoothstep(0.35, 1.0, hit.t) * 0.3), under, hit.crease * 0.55) : under;
+      // phase 6: deeper grooves between the locks (the locks read one by one), the sun-bleached ends a little stronger
+      let c = hit ? tint(tint(hit.color, light, smoothstep(0.35, 1.0, hit.t) * 0.36), under, hit.crease * 0.72) : under;
       // roots: darker where the shell is thin (just above the hairline), a warm light on the lifted tips of the quiff
-      const rootT = 1 - smoothstep(0.0, 0.03, lp[1] - line(lp[0], lp[2]));
+      const hh = lp[1] - line(lp[0], lp[2]);
+      const rootT = 1 - smoothstep(0.0, 0.03, hh);
       c = tint(c, dark, rootT * 0.5);
       const topT = smoothstep(0.1, 0.15, lp[1]) * smoothstep(-0.02, 0.05, lp[2]);
       c = tint(c, light, topT * 0.15);
+      // the very edge of the shell takes the colour of the skin under it (a few fine hairs over skin): its stepped silhouette, a voxel thick on
+      // the low LOD, disappears into the forehead instead of reading as a torn edge
+      if (skinAt && hh < 0.008) c = tint(c, tint(skinAt(lp), dark, 0.22), 1 - smoothstep(0.0015, 0.008, hh));
       return c;
     }, hairWorld, { small: 0.005, large: 0.03, strength: 0.7 }),
     rigid: "head", lockBorder: true

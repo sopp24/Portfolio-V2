@@ -13,7 +13,7 @@
 import { ellipsoid, ellipsoidRot, ellipsoidAxes, capsule, union, subtract, smoothstep, mix, clamp, fromFn, smax } from "./sdf.js";
 import { surfaceZ } from "./head.js";
 import { translate } from "./util.js";
-import { polyTube, surfaceBumps, faceTone, gauss3, tintC, shade, v3 } from "./realism.js";
+import { polyTube, surfaceBumps, faceTone, gauss3, tintC, shade, v3, mouthInterior } from "./realism.js";
 
 // Lid lines shared with the runtime eyes (head-local metres, relative to the eye centre; x > 0 = towards the temple).
 // inner / outer: the corners [x, y]; upper / lower: height of the lid margin at the top of its arch (above / below the corner line);
@@ -152,15 +152,20 @@ export function buildHeadShopkeeper(opts = {}) {
 
   // --- mouth: full lips (the lower one fuller), cupid's bow, philtrum columns, vermilion edge, soft corners ----------------
   const LP = P.lip, LF = P.lipFull, MW = 0.0258 * LP; // half width: the corners fall roughly under the inner edge of the irises
+  // phase 6: the lips taper into the corners (an outer, thinner, set-back segment on each side) and the corners are small and tucked in (a
+  // commissure, not a bulge); the tubercle and the fuller lower-lip centre stay
   const upperTub = ellipsoid(0, MY + 0.0052, 0.0938, 0.0082, 0.0058 * LF, 0.0066 * LF);
-  const upperSides = [-1, 1].map((s) => ellipsoidRot(s * 0.0114, MY + 0.0044, 0.0893, 0.0118 * LP, 0.0052 * LF, 0.007 * LF, 0, s * 0.45, s * 0.12));
-  const lowerLip = [-1, 1].map((s) => ellipsoidRot(s * 0.0071, MY - 0.0058, 0.0898, 0.012 * LP, 0.0074 * LF, 0.0084 * LF, -0.12, s * 0.32, s * -0.06));
+  const upperSides = [-1, 1].map((s) => ellipsoidRot(s * 0.0098, MY + 0.0046, 0.0902, 0.0092 * LP, 0.0051 * LF, 0.0068 * LF, 0, s * 0.42, s * 0.1));
+  const upperOuter = [-1, 1].map((s) => ellipsoidRot(s * 0.0178 * LP, MY + 0.0026, 0.0856, 0.0074 * LP, 0.0033 * LF, 0.0056 * LF, 0, s * 0.62, s * 0.18));
+  const lowerLip = [-1, 1].map((s) => ellipsoidRot(s * 0.0066, MY - 0.0058, 0.0899, 0.0102 * LP, 0.0073 * LF, 0.0083 * LF, -0.12, s * 0.32, s * -0.06));
+  const lowerOuter = [-1, 1].map((s) => ellipsoidRot(s * 0.0168 * LP, MY - 0.0031, 0.0852, 0.0074 * LP, 0.0037 * LF, 0.0056 * LF, 0, s * 0.62, s * -0.16));
   const lowerMid = ellipsoid(0, MY - 0.0062, 0.0915, 0.0088, 0.007 * LF, 0.0071 * LF);
-  const cornersM = [-1, 1].map((s) => ellipsoid(s * (MW - 0.0021), MY + 0.0002, 0.0785, 0.0044, 0.0049, 0.0054));
-  const lipsU = union(0.0026, upperTub, ...upperSides);
-  const lipsD = union(0.0028, ...lowerLip, lowerMid);
-  const lips = union(0.002, lipsU, lipsD, ...cornersM);
+  const cornersM = [-1, 1].map((s) => ellipsoid(s * (MW - 0.0028), MY + 0.0001, 0.0772, 0.0031, 0.0034, 0.0042));
+  const lipsU = union(0.0026, upperTub, ...upperSides, ...upperOuter);
+  const lipsD = union(0.0028, ...lowerLip, lowerMid, ...lowerOuter);
+  const lips = union(0.002, lipsU, lipsD);           // the vermilion (colour, gloss, the beard's bare margin)
   skull = union(0.0034, skull, lips);
+  skull = union(0.0036, skull, ...cornersM);
   // philtrum columns (two soft ridges from the bow peaks to the columella base)
   const philtrum = [-1, 1].map((s) => capsule([s * 0.0046, MY + 0.0098, 0.0905], [s * 0.0032, -0.0362, 0.0885], 0.0017, 0.0015));
   skull = union(0.0026, skull, ...philtrum);
@@ -171,13 +176,17 @@ export function buildHeadShopkeeper(opts = {}) {
     return Math.max(Math.abs(y - yl) - 0.0004, Math.abs(x) - MW * 0.96, 0.066 - z);
   }, [0, MY, 0.085], 0.04);
   // (the slit is open towards +z, so the set-back needs no change)
-  const cavity = ellipsoid(0, MY - 0.0026, 0.0555, 0.0158 * LP, 0.0088, 0.0285);
+  const cavity = ellipsoid(0, MY - 0.0026, 0.0585, 0.0195 * LP, 0.0092, 0.0295);
+  // the vestibule: a thin hollow behind the lips across the whole mouth (the opened seam always looks into the mouth, never into the head)
+  const vestibule = ellipsoid(0, MY - 0.0008, 0.0805, MW * 1.0, 0.0042, 0.0085);
   skull = subtract(skull, slit, 0.0016);
   skull = subtract(skull, cavity, 0.007);
-  const teethU = ellipsoid(0, MY + 0.0024, 0.0702, 0.0118 * LP, 0.0042, 0.0058);
-  const teethL = ellipsoid(0, MY - 0.0055, 0.0679, 0.0108 * LP, 0.0038, 0.0052);
-  const tongue = ellipsoid(0, MY - 0.0085, 0.0585, 0.0102 * LP, 0.0036, 0.0165);
-  skull = union(0.0008, skull, teethU, teethL, tongue);
+  skull = subtract(skull, vestibule, 0.003);
+  // teeth on a curved dental arch and the tongue (realism kit); the jaw split inside the mouth is sharp at the bite plane (P.mouthInner)
+  // (the upper incisors reach ~2.4 mm under the lip line: they show under the upper lip when the jaw opens; the rows are 2.8 mm apart)
+  const mouthIn = mouthInterior({ MY, front: 0.0832, halfW: 0.0182 * LP, depth: 0.016, tooth: [0.7, 0.66, 0.58], upper: [MY - 0.0024, MY + 0.0068], lower: [MY - 0.0118, MY - 0.0052] });
+  skull = union(0.0008, skull, mouthIn.teethU, mouthIn.teethL, mouthIn.tongue);
+  P.mouthInner = { bite: mouthIn.bite, zMax: 0.0875, halfW: 0.021, mw: MW, cutW: MW * 0.74 };
 
   // --- eyes ------------------------------------------------------------------------------------------------------------
   // The runtime places a sphere of radius R at each eye centre and covers it with lid shells (character.js, real eyes). Here: the orbit
@@ -228,6 +237,7 @@ export function buildHeadShopkeeper(opts = {}) {
     D.push({ a: onFace(ex(-0.012), c[1] - 0.0112), b: onFace(ex(0.0035), c[1] - 0.0158), w: 0.0036, amp: 0.0008 });  // tear trough
     D.push({ a: onFace(ex(0.0035), c[1] - 0.0158), b: onFace(ex(0.019), c[1] - 0.0128), w: 0.0045, amp: 0.0005 });   // palpebro-malar groove
     D.push({ a: onFace(s * 0.0198 * NW, -0.0215), b: onFace(s * 0.0232 * NW, -0.0312), w: 0.0016, amp: 0.0011 });   // alar crease
+    D.push({ a: onFace(s * 0.0084 * NW, -0.0268), b: onFace(s * 0.0132 * NW, -0.0218), w: 0.0011, amp: 0.00045 });  // supra-alar groove (wing / tip)
     D.push({ a: onFace(s * 0.0225 * NW, -0.0305), b: onFace(s * 0.029, -0.051), w: 0.0045, amp: 0.0006 });          // nasolabial fold
     D.push({ a: onFace(s * 0.029, -0.051), b: onFace(s * 0.031, -0.0625), w: 0.0032, amp: 0.0004 });
     D.push({ a: onFace(s * (MW + 0.0018), MY + 0.003), b: onFace(s * (MW + 0.0012), MY - 0.0035), w: 0.0018, amp: 0.0003 }); // mouth corner (commissure)
@@ -272,12 +282,13 @@ export function buildHeadShopkeeper(opts = {}) {
       const lc = p[1] > MY + 0.0003 ? P.lipColor : lowerC;
       c = tintC(c, lc, lipT * 0.92);
     }
-    // inside the mouth, teeth, tongue
-    const ds = slit.d(p[0], p[1], p[2]), dc = cavity.d(p[0], p[1], p[2]);
-    if (dc < 0.002 || ds < 0.0008) c = tintC(c, [0.06, 0.02, 0.02], 1 - smoothstep(-0.0012, 0.0018, Math.min(ds * 2.2, dc)));
-    const dtU = teethU.d(p[0], p[1], p[2]), dtL = teethL.d(p[0], p[1], p[2]), dtg = tongue.d(p[0], p[1], p[2]);
-    if (dtU < 0.0012 || dtL < 0.0012) c = tintC(c, [0.66, 0.62, 0.56], 1 - smoothstep(-0.0008, 0.0012, Math.min(dtU, dtL)));
-    else if (dtg < 0.0012) c = tintC(c, [0.32, 0.11, 0.11], 1 - smoothstep(-0.0008, 0.0012, dtg));
+    // inside the mouth: the inner lips a moist dark red, the cavity darker deeper in; then the teeth and the tongue
+    const ds = slit.d(p[0], p[1], p[2]), dc = Math.min(cavity.d(p[0], p[1], p[2]), vestibule.d(p[0], p[1], p[2]));
+    if (dc < 0.002 || ds < 0.0008) {
+      const inC = tintC([0.2, 0.065, 0.06], [0.035, 0.012, 0.012], 1 - smoothstep(0.06, 0.086, p[2]));
+      c = tintC(c, inC, 1 - smoothstep(-0.0012, 0.0018, Math.min(ds * 2.2, dc)));
+    }
+    c = mouthIn.color(p, c);
     // nostrils (dark throat), the alar crease a little darker
     const dn = Math.min(nostrils[0].d(p[0], p[1], p[2]), nostrils[1].d(p[0], p[1], p[2]));
     if (dn < 0.004) c = tintC(c, [0.08, 0.035, 0.03], (1 - smoothstep(-0.0016, 0.003, dn)) * 0.8);

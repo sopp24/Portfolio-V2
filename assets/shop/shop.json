@@ -7,10 +7,56 @@
    "2048": "lightmap-2k.webp",
    "1024": "lightmap-1k.webp"
   },
-  "scale": 1.67174,
+  "scale": 1.66134,
   "gain": 1.7,
   "encoding": "srgb",
   "note": "texel = srgb(irradiance / scale); the runtime multiplies by scale (and pi: three.js divides indirect diffuse by pi); gain = exposure trim of the bake vs the site's grade"
+ },
+ "lightmapExt": {
+  "files": {
+   "1024": "lightmap-ext.webp",
+   "512": "lightmap-ext-512.webp"
+  },
+  "scale": 4.41297,
+  "gain": 1.0,
+  "note": "the exterior atlas (materials with lightmap: ext): daylight, sun + sky; not dimmed with the shop lights"
+ },
+ "volume": {
+  "file": "light-volume.webp",
+  "min": [
+   -3.7,
+   0.38,
+   -2.87
+  ],
+  "max": [
+   3.74,
+   1.4,
+   2.35
+  ],
+  "size": [
+   124,
+   17,
+   87
+  ],
+  "tiles": [
+   5,
+   18
+  ],
+  "sets": [
+   "front",
+   "back"
+  ],
+  "tilt": 0.3,
+  "note": "file tiles: z slices left-to-right then top-down, front set (+z faces) in the top half, back set below; each tile is one z slice, x across, y up (row 0 = top)"
+ },
+ "sky": {
+  "map": "sky",
+  "worldStrength": 0.1511,
+  "sunDir": [
+   0.5014,
+   -0.4613,
+   -0.732
+  ]
  },
  "materials": {
   "plaster": {
@@ -217,6 +263,184 @@
    ],
    "intensity": 3.4,
    "neon": true
+  },
+  "x_brick": {
+   "map": "x-brick",
+   "normalMap": "x-brick-n",
+   "roughness": 0.9,
+   "normalScale": 0.9,
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "lightmap": "ext"
+  },
+  "x_paint": {
+   "map": "x-paint",
+   "normalMap": "wood-n",
+   "roughness": 0.5,
+   "normalScale": 0.25,
+   "color": [
+    0.03,
+    0.088,
+    0.056
+   ],
+   "lightmap": "ext",
+   "envMapIntensity": 0.28
+  },
+  "x_paint_red": {
+   "map": "x-paint",
+   "normalMap": "wood-n",
+   "roughness": 0.45,
+   "normalScale": 0.25,
+   "color": [
+    0.2,
+    0.022,
+    0.018
+   ],
+   "lightmap": "ext"
+  },
+  "x_frame": {
+   "map": "x-paint",
+   "roughness": 0.5,
+   "color": [
+    0.78,
+    0.75,
+    0.69
+   ],
+   "lightmap": "ext"
+  },
+  "x_stone": {
+   "map": "x-stone",
+   "roughness": 0.8,
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "lightmap": "ext"
+  },
+  "x_pave": {
+   "map": "x-pave",
+   "normalMap": "x-pave-n",
+   "roughness": 0.85,
+   "normalScale": 0.8,
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "lightmap": "ext"
+  },
+  "x_asphalt": {
+   "map": "x-asphalt",
+   "roughness": 0.92,
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "lightmap": "ext"
+  },
+  "x_line": {
+   "roughness": 0.7,
+   "color": [
+    0.78,
+    0.77,
+    0.72
+   ],
+   "lightmap": "ext"
+  },
+  "x_awning": {
+   "map": "x-awning",
+   "roughness": 0.95,
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "lightmap": "ext"
+  },
+  "x_glass": {
+   "roughness": 0.06,
+   "metalness": 0.1,
+   "color": [
+    0.018,
+    0.022,
+    0.026
+   ],
+   "envMapIntensity": 1.4,
+   "lightmap": "ext"
+  },
+  "x_iron": {
+   "roughness": 0.45,
+   "metalness": 0.55,
+   "color": [
+    0.016,
+    0.022,
+    0.019
+   ],
+   "lightmap": "ext"
+  },
+  "x_brass": {
+   "roughness": 0.32,
+   "metalness": 0.9,
+   "color": [
+    0.62,
+    0.45,
+    0.2
+   ],
+   "lightmap": "ext"
+  },
+  "x_lamp": {
+   "roughness": 0.2,
+   "color": [
+    0.9,
+    0.86,
+    0.74
+   ],
+   "lightmap": "ext"
+  },
+  "x_bark": {
+   "map": "x-bark",
+   "normalMap": "x-bark-n",
+   "roughness": 0.95,
+   "normalScale": 1,
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "lightmap": "ext"
+  },
+  "x_leaves": {
+   "map": "x-leaves",
+   "roughness": 0.8,
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "lightmap": "ext"
+  },
+  "x_sign": {
+   "atlas": "sign",
+   "normalMap": "wood-n",
+   "roughness": 0.42,
+   "normalScale": 0.2,
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "lightmap": "ext",
+   "envMapIntensity": 0.35
+  },
+  "x_facades": {
+   "emissiveMap": "x-facades",
+   "intensity": 1.0,
+   "fog": true
   }
  },
  "textures": {
@@ -228,7 +452,9 @@
    "plaster",
    "rug",
    "wood",
-   "wood-dark"
+   "wood-dark",
+   "x-brick",
+   "x-pave"
   ]
  },
  "anchors": {
@@ -355,6 +581,21 @@
    0.0,
    4.4,
    1.5
+  ],
+  "fascia": [
+   0.0,
+   3.31,
+   5.36
+  ],
+  "street-lamp": [
+   5.2,
+   4.2,
+   8.1
+  ],
+  "tree": [
+   -5.4,
+   0.0,
+   7.7
   ]
  },
  "colliders": [
@@ -481,9 +722,17 @@
  "bake": {
   "size": 2048,
   "samples": 96,
-  "seconds": 625,
+  "seconds": 747,
+  "exterior": {
+   "size": 1024,
+   "seconds": 60
+  },
+  "volume": {
+   "seconds": 58
+  },
   "denoise": "OIDN (compositor, normal guide)",
   "blender": "5.3.0",
-  "faces": 4132
+  "faces": 4132,
+  "facesExterior": 4854
  }
 }

@@ -26,10 +26,19 @@ The visual brief (art direction v2, "a video-club game hub, but by day") lives i
 3. Lightmapped materials take their diffuse light from the lightmap only: a small shader patch drops the image-based diffuse and the
    real-time lights' diffuse (both are in the bake) and keeps their specular, so the track spots still glint on the sealed floor tiles.
 4. With `ctx.baked` set, `room.js`, `shopfit.js`, `furniture.js`, `props.js` and `details.js` skip the parts the GLB provides and build only
-   the dynamic / interactive / localized objects (and the storefront and street). `?procedural=1`, or a failed load, builds the old
-   procedural shop instead.
+   the dynamic / interactive / localized objects (the doors and glass of the storefront, the OPEN / CLOSED card, passers-by and cars
+   outside). `?procedural=1`, or a failed load, builds the old procedural shop instead.
 5. The cover and poster quads of the GLB carry atlas-coded UVs and are painted with the runtime artwork atlases (`artwork.js`): no artwork
-   is baked into a file. Licences and sources: `assets/shop/CREDITS.md`. Pipeline: `scripts/blender/README.md`.
+   is baked into a file; the fascia's lettering is drawn at runtime too (`shop.js drawFascia`). Licences and sources:
+   `assets/shop/CREDITS.md`. Pipeline: `scripts/blender/README.md`.
+6. The outside (storefront, facade, pavement, street, tree, lamp post) is in the same GLB on a second lightmap, baked in daylight (sun +
+   physical sky; `lightmap-ext.webp`, materials `x_*` with `lightmap: "ext"`). It is not dimmed with the shop lights; seen from inside it
+   is lifted (`setInside`, driven by world.js's eye adaptation) so the street reads as daylight. Exterior surfaces reflect the daylight
+   environment, not the shop probe, and the shadowless real-time sun only glints where the bake says the sun reaches.
+7. The light volume (`light-volume.webp`, `shop.json → volume`): the crates' baked light on a 3D grid (two 3D textures, faces toward the
+   entrance / the back). `patchVolumeMaterial` makes the filler sleeves (per-instance "exposed" flags) and the project records standing in
+   the crates take their diffuse light from it, with a crevice term; outside the grid (a record carried to the camera) the material falls
+   back to the probe and the spots. Same draws, no shadow maps.
 
 ## 2. Module map
 
@@ -42,10 +51,10 @@ The visual brief (art direction v2, "a video-club game hub, but by day") lives i
 | `src/core/i18n.js`, `src/core/storage.js` | UI strings (FR/EN) and language helper; safe `localStorage` wrapper (private-mode safe). |
 | `src/ui/*` | DOM only: `dom` (helpers: `$`, `h`, `ico`, focus trap, clock), `intro` (closed/open screen, entry with/without sound, returning-visitor shortcut), `header` (Esc / mobile menu drawer), `hud` (hover label, keycap hint chips, status chip, touch buttons), `record-dock` (flip / open / details / put back), `panels` (project liner notes, about, contact, CV, app panel), `assistant` (chat), `directory2d` (accessible 2D collection), `radio` (the visible YouTube player card), `toast`. |
 | `src/scene/world.js` | `createWorld()`: renderer, assembly, intro/outro camera choreography, render loop, quality governor, event emitter, public API. |
-| `src/scene/shop.js` | The baked shop: loads `assets/shop/` (GLB, lightmaps, textures, manifest), lightmapped materials, anchors, colliders, the lights-on ramp of the bake, the shop probe capture (`captureShopProbe`). |
+| `src/scene/shop.js` | The baked shop: loads `assets/shop/` (GLB, interior + exterior lightmaps, light volume, sky, textures, manifest), lightmapped materials, the fascia lettering, anchors, colliders, the lights-on ramp of the bake and the street's eye adaptation, the light-volume shader patch for records and sleeves (`patchVolumeMaterial`), the shop probe capture (`captureShopProbe`). |
 | `src/scene/layout.js` | Single source of truth for geometry: room, camera, the owner's-plans floor plan (`CRATE`, `ISLAND` head rows + tail, `WALL_UNIT` / `WALL_RUNS`, `LEDGE`, `CD_RACK`, `BACK_WINDOW`, `NEON_SIGN`, `CEILING`), counter, shopkeeper, sun direction, floor-AO footprints. See §5.1. |
 | `src/scene/shopfit.js` | The owner's-plans shop fit: white crates on blue racks, the central island (two rows of category crates holding the project records at its front end, filler crates behind), the two wall runs with their LP ledges, gold records and vinyl clocks, hand-lettered category cards and divider tabs. All tabs, cards, gold records, clocks and stored-record strips are cells of ONE localized atlas (one material, one draw); coloured tape strips share one palette material. **Baked shop:** the crates, stands, storage boxes and ledge boards come from the GLB; this file keeps the records, filler sleeves, tabs, cards, face-out covers of the procedural fallback, gold records and clocks. |
-| `src/scene/room.js` | Floor (grey patterned tiles, baked AO), sponge-painted walls (one mural per wall with the racks' and ledges' shade baked in), coffered ceiling (deep-blue recesses, sky-blue beams, fluorescent tubes), the blue gridded back window, storefront, animated doors, open/closed card, exterior facade/street/sky. **Baked shop:** only the storefront (frames, sills, glass, animated doors, open/closed card) and the street are built here. |
+| `src/scene/room.js` | Floor (grey patterned tiles, baked AO), sponge-painted walls (one mural per wall with the racks' and ledges' shade baked in), coffered ceiling (deep-blue recesses, sky-blue beams, fluorescent tubes), the blue gridded back window, storefront, animated doors, open/closed card, exterior facade/street/sky. **Baked shop:** only the glass, the animated doors (green paint, brass), the open/closed card, a chalkboard A-frame, the sky backdrop (the bake's sky), passers-by and cars (`makeCar`) are built here; the storefront joinery and the street are in the GLB. |
 | `src/scene/furniture.js` | Posters and the two interactive framed prints, counter + staff-picks wall (hero backdrop behind the boss), the CD rack, the window display. **Baked shop:** only the two interactive prints and the window display (the counter, staff-picks wall, CD shelf and static posters are baked). |
 | `src/scene/details.js` | Game-hub accents: counter toe-kick neon, the neon vinyl, sticker accents, entrance mat, the big vinyl by the door, the belt runner. v2 is clean (no grime or scuffs). **Baked shop:** skipped. |
 | `src/scene/props.js` | Turntable, counter clutter, speakers, lucky cat, CV folder + business cards, SOPP Agents rack, about corner (corkboard, guitar, keyboard, own records), listening corner, plants. |
@@ -174,7 +183,7 @@ No key, token or secret exists in the browser or the repository (`scripts/check.
 - Performance has been measured only in headless Chromium on a software renderer (SwiftShader): no frame-rate claim exists for real hardware. See `docs/ACCESSIBILITY_PERFORMANCE.md` for the protocol.
 - All sleeves are **provisional generated artwork**; `visualStatus: "provisional"` marks them. `cover.front` / `cover.back` are consumed by `records.js` (see `docs/CONTENT.md`) but have not been exercised with a real image yet.
 - Project data has no `images`/`videos`/`documents`/`externalUrl` fields yet, although the brief lists them.
-- People and furniture are stylised procedural models, not GTA-class photoreal assets (the characters are sculpted and rigged, with eyes, blink, jaw and head tracking, but hair/cloth do not simulate and faces are simpler than a hand-made game hero); there is no screen-space reflection. The baked global illumination covers the static shop only: dynamic objects get the shop probe and a few spots, not per-object GI.
+- People and furniture are stylised procedural models, not GTA-class photoreal assets (the characters are sculpted and rigged, with eyes, blink, jaw and head tracking, but hair/cloth do not simulate and faces are simpler than a hand-made game hero); there is no screen-space reflection. The baked global illumination covers the static shop and street; the records and sleeves in the crates sample a baked light volume, the other dynamic objects (apps, props, characters, passers-by) get the shop probe and a few spots, not per-object GI.
 - The YouTube random start depends on the stream exposing a DVR window; unverified from the build sandbox.
 - The AI is real only after the Worker is deployed with a key; the answer quality was not tested against a live model.
 - Sound effects are synthesized and were only checked for levels/clipping, not by ear.

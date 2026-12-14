@@ -27,6 +27,13 @@ ASSETS = {
     "wood_table_001": (["Diffuse"], "ceiling beams and dark trims (dark-stained timber)"),
     "fabric_leather_02": (["Diffuse", "nor_gl"], "sofa leather"),
     "dirty_carpet": (["nor_gl"], "rug pile (normal map only; the rug pattern is original, drawn by the build)"),
+    # exterior (storefront, street)
+    "large_red_bricks": (["Diffuse", "nor_gl"], "exterior: the brick facade of the shop's building and its neighbours"),
+    "concrete_pavement": (["Diffuse", "nor_gl"], "exterior: pavement slabs"),
+    "asphalt_02": (["Diffuse"], "exterior: road asphalt"),
+    "granite_tile": (["Diffuse"], "exterior: stone plinth, sills, kerb"),
+    "plaster_grey_04": (["Diffuse"], "exterior: rendered facades across the street (tinted, with windows drawn by the build)"),
+    "bark_platanus": (["Diffuse", "nor_gl"], "exterior: plane-tree trunk"),
 }
 
 

@@ -14,7 +14,7 @@
 // are chosen for this character (NOT measured on any photograph); every number below is a parameter.
 import { ellipsoid, ellipsoidRot, ellipsoidAxes, capsule, strand, union, subtract, smoothstep, mix, clamp, fromFn, noise3 } from "./sdf.js";
 import { surfaceZ } from "./head.js";
-import { surfaceBumps, faceTone } from "./realism.js";
+import { surfaceBumps, faceTone, mouthInterior } from "./realism.js";
 
 const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -102,6 +102,10 @@ export function sculptRealHead(opts = {}, paint = null) {
   skull = union(0.018, skull, ...ramus, ...jawBody, chin, ...masseter);
   skull = union(0.008, skull, ...mentalTub);
   skull = union(0.02, skull, ...cheekPad, arch);
+  // phase 6: the buccal fill (soft tissue between the cheekbone and the jaw): no gaunt diagonal hollow from the cheekbone to the jaw angle
+  const buccal = [-1, 1].map((s) => ellipsoid(s * 0.0455 * W, -0.043, 0.036, 0.0145, 0.022, 0.024));
+  const preAur = [-1, 1].map((s) => ellipsoid(s * 0.0575 * W, -0.031, 0.012, 0.0115, 0.02, 0.02));   // under the zygomatic arch, before the ear
+  if ((P.buccal ?? 0) > 0) skull = union(0.02 * P.buccal, skull, ...buccal, ...preAur);
   skull = union(0.022, skull, lowerFace, ...jowl);
   skull = union(0.019, skull, neck, ...nape);
   skull = union(0.016, skull, ...submand, submental);
@@ -196,13 +200,17 @@ export function sculptRealHead(opts = {}, paint = null) {
   const slit = union(0.0008,
     ...[-1, 1].map((sd) => ellipsoidRot(sd * 0.0085 * (MW / 0.0236), MY + 0.0002 + (sd > 0 ? 0.00015 * A : 0), 0.0905, 0.0108 * (MW / 0.0236), 0.0006, 0.0125, 0, 0, sd * -0.035)),
     ellipsoid(0, MY + 0.0001, 0.083, 0.0165 * (MW / 0.0236), 0.0015, 0.0105));
-  const cavity = ellipsoid(0, MY - 0.0024, 0.0605, 0.0148 * (MW / 0.0236), 0.0085, 0.026);
+  // phase 6 (realism kit): a wider cavity, a thin vestibule behind the lips across the whole mouth, teeth on a curved dental arch and the
+  // tongue (mouthInterior); the jaw split inside the mouth is sharp at the bite plane and the lip seam is opened in the bake (P.mouthInner)
+  const cavity = ellipsoid(0, MY - 0.0026, 0.0615, 0.0185 * (MW / 0.0236), 0.009, 0.0265);
+  const vestibule = ellipsoid(0, MY - 0.0008, 0.081, MW * 0.9, 0.0042, 0.0085);
   skull = subtract(skull, slit, 0.001);
   skull = subtract(skull, cavity, 0.004);
-  const teethU = ellipsoid(0, MY + 0.003, 0.0745, 0.0112, 0.0034, 0.0038);
-  const teethL = ellipsoid(0, MY - 0.0052, 0.0728, 0.0102, 0.003, 0.0036);
-  const tongue = ellipsoid(0, MY - 0.008, 0.0655, 0.0104, 0.0036, 0.0155);
+  skull = subtract(skull, vestibule, 0.003);
+  const mouthIn = mouthInterior({ MY, front: 0.0835, halfW: 0.0175 * (MW / 0.0236), depth: 0.016, tooth: P.tooth || [0.78, 0.74, 0.66], upper: [MY - 0.0009, MY + 0.0075], lower: [MY - 0.0105, MY - 0.0038] });
+  const { teethU, teethL, tongue } = mouthIn;
   skull = union(0.0008, skull, teethU, teethL, tongue);
+  P.mouthInner = { bite: mouthIn.bite, zMax: 0.0875, halfW: 0.021, mw: MW, cutW: MW * 0.68 };
 
   // --- ears: auricle plane turned out at the back (~20 degrees) and leaning back (~15 degrees); helix rim, antihelix with its two crura, concha
   // bowl, tragus, antitragus, a soft lobe. The top of the ear is level with the brows, the lobe with the base of the nose. ------------------------
@@ -250,7 +258,7 @@ export function sculptRealHead(opts = {}, paint = null) {
     D.push({ a: onFace(s * 0.043 * W, -0.032), b: onFace(s * 0.046 * W, -0.045), w: 0.011, amp: 0.0007 * (P.hollow ?? 1) });     // under the cheekbone
     D.push({ a: onFace(s * 0.0055, MY + 0.0175), b: onFace(s * 0.0058, MY + 0.0098), w: 0.0017, amp: -0.0004 });                // philtral columns (raise)
   }
-  for (const s of [-1, 1]) D.push({ a: onFace(s * (P.mouthW + 0.003), MY + 0.001), b: onFace(s * (P.mouthW + 0.004), MY - 0.003), w: 0.0026, amp: 0.0008 }); // mouth corners
+  for (const s of [-1, 1]) D.push({ a: onFace(s * (P.mouthW + 0.003), MY + 0.001), b: onFace(s * (P.mouthW + 0.004), MY - 0.003), w: 0.0026, amp: 0.0006 * (P.cornerDent ?? 1) }); // mouth corners
   D.push({ a: onFace(0, MY + 0.017), b: onFace(0, MY + 0.0095), w: 0.0024, amp: 0.0006 });                                         // philtrum groove
   D.push({ a: onFace(-0.011, MY - 0.0158), b: onFace(0.011, MY - 0.0158), w: 0.0032, amp: 0.0016 });                              // mentolabial groove
   D.push({ a: onFace(0, ey + 0.012), b: onFace(0, ey + 0.012), w: 0.0055, amp: 0.0008 });                                          // nasion
@@ -259,7 +267,7 @@ export function sculptRealHead(opts = {}, paint = null) {
   const shape = surfaceBumps(raw, D, { band: 0.01 });
 
   P.mouthY = MY; // jawWeight() reads it
-  const F = { lips, slit, cavity, teethU, teethL, tongue, nostrils, fissures, eyeCenters, mounds, folds, ears, earFrames, MY, tY, tZ, lens, xm, hw };
+  const F = { lips, slit, cavity, vestibule, mouthIn, teethU, teethL, tongue, nostrils, fissures, eyeCenters, mounds, folds, ears, earFrames, MY, tY, tZ, lens, xm, hw };
   const head = {
     P, shape, raw, bare, eyeCenters, lips, slit, cavity, sockets: fissures, features: F, lids: L,
     lipRegion: { c: [0, MY - 0.0008, 0.0915], r: [P.mouthW + 0.003, 0.0118, 0.011] },
@@ -296,12 +304,14 @@ export function paintSkin(head, look) {
       c = tint3(c, lc, lipT);
     }
     // mouth: lip seam, cavity walls, teeth, tongue
-    const ds = F.slit.d(p[0], p[1], p[2]), dc = F.cavity.d(p[0], p[1], p[2]);
-    if (dc < 0.002 || ds < 0.0006) c = tint3(c, [0.14, 0.04, 0.04], 1 - smoothstep(-0.0012, 0.0016, Math.min(ds * 2.2, dc)));
+    // the inner lips a moist dark red, the cavity darker deeper in, then the teeth and the tongue (mouthInterior)
+    const ds = F.slit.d(p[0], p[1], p[2]), dc = Math.min(F.cavity.d(p[0], p[1], p[2]), F.vestibule.d(p[0], p[1], p[2]));
+    if (dc < 0.002 || ds < 0.0006) {
+      const inC = tint3([0.3, 0.1, 0.09], [0.05, 0.016, 0.016], 1 - smoothstep(0.062, 0.088, p[2]));
+      c = tint3(c, inC, 1 - smoothstep(-0.0012, 0.0016, Math.min(ds * 2.2, dc)));
+    }
     if (Math.abs(p[0]) < P.mouthW * 0.85 && p[2] > 0.075) c = tint3(c, [0.26, 0.1, 0.1], 0.55 * (1 - smoothstep(0.0003, 0.001, Math.abs(p[1] - MY - 0.0002))) * (1 - smoothstep(P.mouthW * 0.45, P.mouthW * 0.82, Math.abs(p[0]))));
-    const dtU = F.teethU.d(p[0], p[1], p[2]), dtL = F.teethL.d(p[0], p[1], p[2]), dtg = F.tongue.d(p[0], p[1], p[2]);
-    if (dtU < 0.0012 || dtL < 0.0012) c = tint3(c, [0.74, 0.7, 0.64], 1 - smoothstep(-0.0008, 0.0012, Math.min(dtU, dtL)));
-    else if (dtg < 0.0012) c = tint3(c, [0.5, 0.2, 0.2], 1 - smoothstep(-0.0008, 0.0012, dtg));
+    c = F.mouthIn.color(p, c);
     // nostrils: dark inside, a soft warm shade at the rim
     const dn = Math.min(F.nostrils[0].d(p[0], p[1], p[2]), F.nostrils[1].d(p[0], p[1], p[2]));
     if (dn < 0.0012) c = tint3(c, [0.3, 0.13, 0.11], (1 - smoothstep(-0.0015, 0.0008, dn)) * 0.7);
@@ -329,8 +339,9 @@ export function buildHeadVisitorA(opts = {}) {
   return sculptRealHead({
     // customer A's own face: a slightly long oval with a defined jaw and a firm chin, a straight, medium nose, a wide mouth with medium lips,
     // deep-ish set eyes (phase 5: shorter, less projecting nose; wider mouth; stronger chin; a narrower lower face)
-    W: 0.97, jaw: 0.97, jawX: 0.0472, chinW: 1.02, chinZ: 0.0925, chinY: -0.1025, masseter: 0.85, brow: 1.05, nose: 0.9, noseW: 0.9, hump: 0.35,
-    tipZ: 0.111, tipY: -0.0235, mouthW: 0.0262, mouthY: -0.0558, lipU: 1.08, lipD: 1.1, fold: 0.8, cheekPad: 0.9,
+    // phase 6: a shorter midface and lower face (nose tip, mouth and chin raised, the jaw angle a little higher), a touch wider
+    W: 0.985, jaw: 0.98, jawX: 0.0478, chinW: 1.02, chinZ: 0.0915, chinY: -0.0975, gonY: -0.0685, masseter: 0.85, brow: 1.05, nose: 0.88, noseW: 0.92, hump: 0.3,
+    tipZ: 0.1095, tipY: -0.0222, mouthW: 0.0258, mouthY: -0.0528, lipU: 1.08, lipD: 1.1, fold: 0.8, cheekPad: 0.92, nasolabial: 0.45, hollow: 0.45, buccal: 0.8,
     ...opts
   }, (head) => {
     const { P, features: F } = head;
@@ -366,7 +377,7 @@ export function buildHeadVisitorA(opts = {}) {
     };
     return paintSkin(head, {
       skin, lip: [0.7, 0.45, 0.43], lash: 0.8, lashColor: [0.22, 0.15, 0.11],
-      tone: { red: 0.9, lids: 0.8, underEye: 0.3, perioral: 0.6, highlight: 0.6, ears: 1, neck: 1, mottle: 1, seed: 5 },
+      tone: { red: 0.9, lids: 0.6, underEye: 0.12, perioral: 0.6, highlight: 0.6, ears: 1, neck: 1, mottle: 1, seed: 5 },
       extra: (p, c) => freckles(p, stubble(p, c))
     });
   });

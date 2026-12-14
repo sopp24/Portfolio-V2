@@ -23,6 +23,8 @@ import numpy as np  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
 import shoplib as S  # noqa: E402
+import exterior as EXT  # noqa: E402
+import volume as VOL  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 CACHE = os.path.join(HERE, ".cache")
@@ -34,6 +36,8 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--stage", default="all")
 ap.add_argument("--lightmap", type=int, default=2048)
 ap.add_argument("--samples", type=int, default=96)        # the shipped bake
+ap.add_argument("--lightmap-ext", type=int, default=0)    # exterior atlas size (default: half the interior one)
+ap.add_argument("--volume-samples", type=int, default=0)  # light-volume bake samples (default: 2/3 of --samples)
 ap.add_argument("--preview", default="")          # comma list of preview views to render after building the scene
 ap.add_argument("--preview-samples", type=int, default=48)
 args = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
@@ -230,37 +234,9 @@ def make_textures():
     stk *= (0.9 + 0.2 * S.fbm(C, 8, 77, 2))[..., None]
     save("stack", S.linear_to_srgb(stk), 86, low=False)
 
-    # ---- the street seen through the back window: an original, defocused daylight street (sky, a facade across, pavement)
-    Wd, Hd = 1024, 768
-    yy, xx = np.mgrid[0:Hd, 0:Wd].astype(np.float32)
-    y = yy / Hd; x = xx / Wd
-    img = np.zeros((Hd, Wd, 3), np.float32)
-    sky = S.srgb_to_linear(np.array([0.80, 0.88, 0.97])); facade = S.srgb_to_linear(np.array([0.86, 0.80, 0.70]))
-    img[:] = sky
-    fac = (y > .12) & (y < .80)
-    img[fac] = facade * (0.95 + .1 * S.fbm(1024, 8, 51, 3)[:Hd, :Wd][fac])[..., None]
-    img[(y > .12) & (y < .145)] = facade * .78                      # cornice
-    for i in range(6):                                              # upper-floor windows: dark glass, white frames, sky reflection
-        for j in range(2):
-            x0, x1 = .06 + i * .155, .06 + i * .155 + .085
-            y0, y1 = .2 + j * .2, .2 + j * .2 + .13
-            m = (x > x0) & (x < x1) & (y > y0) & (y < y1)
-            frame = (x > x0 - .012) & (x < x1 + .012) & (y > y0 - .012) & (y < y1 + .01)
-            img[frame & ~m] = S.srgb_to_linear(np.array([0.95, 0.94, 0.9]))
-            refl = .35 + .4 * np.clip((y1 - y) / (y1 - y0), 0, 1)
-            img[m] = (S.srgb_to_linear(np.array([0.22, 0.27, 0.33])) * (1 - refl[m])[..., None] + sky * refl[m][..., None] * .7)
-    shop = (y > .6) & (y < .8)                                      # a shop front across the street: dark green fascia and lit windows
-    img[shop] = S.srgb_to_linear(np.array([0.10, 0.22, 0.17]))
-    win = shop & (y > .65) & (y < .79) & (((x * 3.2) % 1) > .12)
-    img[win] = S.srgb_to_linear(np.array([0.95, 0.83, 0.62]))
-    img[(y > .8) & (y < .9)] = S.srgb_to_linear(np.array([0.62, 0.62, 0.6]))     # far pavement
-    img[(y >= .9)] = S.srgb_to_linear(np.array([0.38, 0.38, 0.4]))              # road
-    img[(y > .895) & (y < .905)] = S.srgb_to_linear(np.array([0.85, 0.85, 0.82]))
-    tree = ((x - .82) ** 2 / .012 + (y - .42) ** 2 / .05) < 1
-    img[tree] = S.srgb_to_linear(np.array([0.24, 0.36, 0.18])) * (0.8 + .4 * S.fbm(1024, 32, 61, 3)[:Hd, :Wd][tree])[..., None]
-    img[(np.abs(x - .82) < .006) & (y > .55) & (y < .85)] = S.srgb_to_linear(np.array([0.2, 0.15, 0.1]))
-    img = S.box_blur(img, 5, 3, wrap=False)
-    save("street", S.linear_to_srgb(img), 86, low=False)
+    # ---- outside: storefront paint, brick, stone, pavement, asphalt, awning, foliage, bark, the facades across the street, and the
+    # view through the back window (exterior.py)
+    EXT.make_textures(save, ph)
     return sizes
 
 
@@ -295,17 +271,27 @@ MATERIALS = {
     "street":     {"emissiveMap": "street", "intensity": 1.35},
     "neon_coral": {"emissive": [1.0, .36, .29], "intensity": 3.2, "neon": True},
     "neon_cyan":  {"emissive": [.1, .84, .91], "intensity": 3.4, "neon": True},
+    # outside (exterior.py): lightmapped by the exterior atlas; the facades across the street are pre-shaded and unlit (they cast no shadow)
+    **EXT.MATERIALS,
+    "x_facades":  {"emissiveMap": "x-facades", "intensity": 1.0, "fog": True},
 }
 LIT = [k for k, v in MATERIALS.items() if "emissive" not in v and "emissiveMap" not in v]
+# the day: the runtime sun of lighting.js (DAY_SUN.direction, the direction the light travels), the sun of the bake
+SUN_DIR = np.array(L.get("SUN_DIR", [.50, -.46, -.73]), dtype=np.float64)
+SUN_DIR /= np.linalg.norm(SUN_DIR)
 
 
 def make_materials():
     m = MATERIALS
     for name in LIT:
         d = m[name]
+        if name in EXT.BAKE_ALBEDO:
+            S.principled(name, color=EXT.BAKE_ALBEDO[name], rough=d.get("roughness", .6))
+            continue
         S.principled(name, color=tuple(d.get("color", [1, 1, 1])), rough=d.get("roughness", .6), metal=d.get("metalness", 0),
                      albedo=tex(d["map"]) if "map" in d else None, normal=tex(d["normalMap"]) if "normalMap" in d else None,
                      normal_strength=d.get("normalScale", .6))
+    S.principled("x_facades", emission=(1, 1, 1), emission_strength=.7, albedo=tex("x-facades"))
     # covers and posters bake with a mid, slightly warm albedo (their art is painted at runtime: artwork.js)
     for name, c in (("decor", (.42, .34, .3)), ("poster", (.55, .48, .42))):
         S.principled(name, color=c, rough=.6)
@@ -322,13 +308,15 @@ def build_scene():
     for c in list(bpy.data.collections):
         bpy.data.collections.remove(c)
     scene = bpy.context.scene
-    cols = {k: bpy.data.collections.new(k) for k in ("LM", "EMIT", "BAKEONLY", "MARKERS")}
+    cols = {k: bpy.data.collections.new(k) for k in ("LM", "LMX", "EMIT", "FAR", "BAKEONLY", "VOLUME", "MARKERS")}
     for c in cols.values():
         scene.collection.children.link(c)
     make_materials()
     B = S.Builder()          # lightmapped static geometry
     E = S.Builder()          # emissive (exported, unlit)
     P = S.Builder()          # bake-only stand-ins
+    X = S.Builder()          # outside: lightmapped by the exterior atlas
+    XF = S.Builder()         # the facades across the street (unlit)
     rng = np.random.default_rng(31)
     x0, x1, zb, zf = ROOM["x0"], ROOM["x1"], ROOM["zBack"], ROOM["zFront"]
     W, D = x1 - x0, zf - zb
@@ -792,8 +780,15 @@ def build_scene():
         anchors[name] = [px_, 0, pz_, sc]
     collider("plant-lounge", -3.62, -5.4, -3.12, -4.86); collider("plant-window", -1.42, -5.45, -.98, -4.95)
 
+    # ------------------------------------------------------------------------- outside: storefront, facade, pavement, street (exterior.py)
+    EXT.build(X, XF, L, anchors)
+
     # ------------------------------------------------------------------------- objects
     lm_objs = B.objects(cols["LM"], "lm_")
+    X.objects(cols["LMX"], "x_", merge="density")      # welded: coplanar wall cells unwrap as one island (no seams on the brick)
+    for o in XF.objects(cols["FAR"], "far_"):
+        o["unlit"] = True
+        o.visible_shadow = False
     em_objs = E.objects(cols["EMIT"], "emit_")
     P.objects(cols["BAKEONLY"], "proxy_")
     for o in em_objs:
@@ -830,12 +825,17 @@ def build_scene():
         ob.rotation_mode = "QUATERNION"
         ob.rotation_quaternion = Vector(S.to_blender(dirv).tolist()).to_track_quat("-Z", "Y")
         cols["BAKEONLY"].objects.link(ob)
-    world = bpy.data.worlds.new("sky")
-    world.use_nodes = True
-    bg = world.node_tree.nodes.get("Background")
-    bg.inputs["Color"].default_value = (.62, .74, .95, 1)
-    bg.inputs["Strength"].default_value = 1.3
-    scene.world = world
+    # the sun: lights the outside only (light linking), the inside gets the daylight through the windows (sky + what the sunlit street
+    # bounces in); the sky is Blender's physical sky (exterior.py; the world strength is set in main() once the sky is measured)
+    ld = bpy.data.lights.new("sun", "SUN")
+    ld.energy = 15.0
+    ld.color = (1.0, .86, .68)
+    ld.angle = math.radians(1.2)
+    sun = bpy.data.objects.new("sun", ld)
+    sun.rotation_mode = "QUATERNION"
+    sun.rotation_quaternion = Vector(S.to_blender(SUN_DIR).tolist()).to_track_quat("-Z", "Y")
+    cols["BAKEONLY"].objects.link(sun)
+    sun.light_linking.receiver_collection = cols["LMX"]
     log("scene:", sum(len(o.data.polygons) for o in lm_objs), "lightmapped polygons in", len(lm_objs), "materials;", len(anchors), "anchors;", len(colliders), "colliders")
     return anchors, colliders
 
@@ -857,22 +857,20 @@ def setup_cycles(samples):
     sc.view_settings.view_transform = "Standard"
 
 
-def join_lightmapped():
-    objs = list(bpy.data.collections["LM"].objects)
+def join_lightmapped(collection="LM", name="shop_static"):
+    objs = list(bpy.data.collections[collection].objects)
     bpy.ops.object.select_all(action="DESELECT")
-    groups = []
     for o in objs:
         o.select_set(True)
-        groups.append((o, o.get("lm_group", "")))
     bpy.context.view_layer.objects.active = objs[0]
     bpy.ops.object.join()
     obj = bpy.context.view_layer.objects.active
-    obj.name = "shop_static"
-    obj.data.name = "shop_static"
+    obj.name = name
+    obj.data.name = name
     return obj
 
 
-def lightmap_uvs(obj):
+def lightmap_uvs(obj, shape="AABB"):
     t0 = time.time()
     me = obj.data
     lm = me.uv_layers.new(name="LM")
@@ -889,7 +887,7 @@ def lightmap_uvs(obj):
     n = S.scale_uv_islands(obj, "LM", factors)
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.uv.select_all(action="SELECT")
-    bpy.ops.uv.pack_islands(rotate=True, rotate_method="AXIS_ALIGNED", scale=True, margin_method="FRACTION", margin=.0022, shape_method="AABB")
+    bpy.ops.uv.pack_islands(rotate=True, rotate_method="AXIS_ALIGNED", scale=True, margin_method="FRACTION", margin=.0022, shape_method=shape)
     bpy.ops.object.mode_set(mode="OBJECT")
     me.uv_layers["UV0"].active_render = True
     log(f"lightmap UVs: {len(me.polygons)} faces, {n} low-density islands, {time.time() - t0:.1f}s")
@@ -898,8 +896,8 @@ def lightmap_uvs(obj):
 def bake(obj, size, samples):
     setup_cycles(samples)
     sc = bpy.context.scene
-    img = bpy.data.images.new("lightmap", size, size, alpha=True, float_buffer=True)
-    nimg = bpy.data.images.new("lm_normal", size, size, alpha=True, float_buffer=True)
+    img = bpy.data.images.new("lightmap_" + obj.name, size, size, alpha=True, float_buffer=True)
+    nimg = bpy.data.images.new("lm_normal_" + obj.name, size, size, alpha=True, float_buffer=True)
     nodes = []
     for slot in obj.material_slots:
         nt = slot.material.node_tree
@@ -915,7 +913,7 @@ def bake(obj, size, samples):
     t0 = time.time()
     bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, uv_layer="LM", margin=8, margin_type="EXTEND", use_clear=True)
     bake_s = time.time() - t0
-    log(f"bake: {size}px, {samples} samples, {bake_s:.0f}s")
+    log(f"bake {obj.name}: {size}px, {samples} samples, {bake_s:.0f}s")
     for nt, n in nodes:
         n.image = nimg
     sc.cycles.samples = 1
@@ -927,7 +925,7 @@ def bake(obj, size, samples):
     return lm, nrm, bake_s
 
 
-def denoise(lm, nrm):
+def denoise(lm, nrm, tag="lightmap"):
     """OIDN (Blender's compositor Denoise node, CPU) on the baked lightmap, with the baked normals as the guide."""
     size = lm.shape[0]
     src = bpy.data.images.new("dn_src", size, size, alpha=True, float_buffer=True)
@@ -956,7 +954,7 @@ def denoise(lm, nrm):
     ng.links.new(a.outputs[0], dn.inputs["Image"])
     ng.links.new(b.outputs[0], dn.inputs["Normal"])
     ng.links.new(dn.outputs[0], out.inputs[0])
-    path = os.path.join(CACHE, "lightmap-denoised.exr")
+    path = os.path.join(CACHE, tag + "-denoised.exr")
     sc.render.image_settings.file_format = "OPEN_EXR"
     sc.render.filepath = path
     bpy.ops.render.render(write_still=True, scene=sc.name)
@@ -975,10 +973,11 @@ def encode_lightmap(lm_rgb, alpha):
 
 
 # =================================================================================================== 4. export
-def export(anchors, colliders, lm_scale, bake_info, tex_sizes):
+def export(anchors, colliders, lm_scale, bake_info, tex_sizes, ext_scale=None, volume=None, sky_strength=None):
     sc = bpy.context.scene
-    for o in list(bpy.data.collections["BAKEONLY"].objects):
-        bpy.data.objects.remove(o)
+    for c in ("BAKEONLY", "VOLUME"):
+        for o in list(bpy.data.collections[c].objects):
+            bpy.data.objects.remove(o)
     raw = os.path.join(CACHE, "shop-raw.glb")
     bpy.ops.object.select_all(action="DESELECT")
     bpy.ops.export_scene.gltf(filepath=raw, export_format="GLB", export_texcoords=True, export_normals=True, export_materials="EXPORT",
@@ -991,6 +990,10 @@ def export(anchors, colliders, lm_scale, bake_info, tex_sizes):
         "glb": "shop.glb",
         "lightmap": {"files": {"2048": "lightmap-2k.webp", "1024": "lightmap-1k.webp"}, "scale": round(lm_scale, 5), "gain": 1.7, "encoding": "srgb",
                      "note": "texel = srgb(irradiance / scale); the runtime multiplies by scale (and pi: three.js divides indirect diffuse by pi); gain = exposure trim of the bake vs the site's grade"},
+        "lightmapExt": {"files": {"1024": "lightmap-ext.webp", "512": "lightmap-ext-512.webp"}, "scale": round(ext_scale or 1, 5), "gain": 1.0,
+                        "note": "the exterior atlas (materials with lightmap: ext): daylight, sun + sky; not dimmed with the shop lights"},
+        "volume": volume,
+        "sky": {"map": "sky", "worldStrength": round(sky_strength or 0, 4), "sunDir": [round(float(v), 4) for v in SUN_DIR]},
         "materials": MATERIALS,
         "textures": {"dir": "tex", "lowSuffix": "-512", "low": sorted(f[:-8] for f in os.listdir(TEX) if f.endswith("-512.jpg"))},
         "anchors": {k: [round(float(x), 4) for x in v] for k, v in anchors.items()},
@@ -1001,16 +1004,19 @@ def export(anchors, colliders, lm_scale, bake_info, tex_sizes):
         json.dump(manifest, f, indent=1)
     # credits
     lines = ["# Baked shop: texture credits", "", "Every source texture is CC0 1.0 (public domain dedication) from Poly Haven. The build",
-             "(`scripts/blender/build_shop.py`) tints, composes and resizes them; the floor motif, rug pattern, street view, CD spines,",
-             "record stacks, pegboard and cardboard are drawn by the build itself (original, no third-party artwork). Lightmaps are",
-             "baked from this repository's own scene.", "", "| Asset | Source | Authors | Licence | Used for |", "| --- | --- | --- | --- | --- |"]
+             "(`scripts/blender/build_shop.py`, `exterior.py`) tints, composes and resizes them; the floor motif, rug pattern, CD spines,",
+             "record stacks, pegboard, cardboard, awning stripes, foliage, the facades across the street (windows, shutters, shopfronts",
+             "without lettering), the view through the back window and the sky (Blender's physical sky model + drawn clouds) are drawn",
+             "by the build itself (original, no third-party artwork). Lightmaps and the light volume are baked from this repository's own scene.",
+             "", "| Asset | Source | Authors | Licence | Used for |", "| --- | --- | --- | --- | --- |"]
     for d in sorted(os.listdir(PH)):
         p = os.path.join(PH, d, "info.json")
         if os.path.exists(p):
             i = json.load(open(p))
             lines.append(f"| {i['name']} (`{i['id']}`) | {i['url']} | {', '.join(i['authors'])} | CC0 1.0 | {i['use']} |")
     lines += ["", "Downloaded by `scripts/blender/fetch_textures.py` (Poly Haven API). No real album art, logo, poster or brand is used anywhere:",
-              "covers and posters are painted at runtime by `src/scene/artwork.js` (original, fictional)."]
+              "covers and posters are painted at runtime by `src/scene/artwork.js` (original, fictional); the shop's fascia lettering is",
+              "painted at runtime too (`src/scene/shop.js`)."]
     with open(os.path.join(OUT, "CREDITS.md"), "w") as f:
         f.write("\n".join(lines) + "\n")
 
@@ -1019,6 +1025,7 @@ def export(anchors, colliders, lm_scale, bake_info, tex_sizes):
 VIEWS = {   # three.js camera position, yaw / pitch (degrees, like look.js), vertical fov
     "home": ((0, 1.64, 3.0), 0, -2, 55), "counter": ((0, 1.64, 3.0), -35, -8, 40), "left": ((0, 1.64, 3.0), 40, -4, 55),
     "right": ((0, 1.64, 3.0), -50, -4, 55), "back": ((0, 1.64, 3.0), 0, 6, 40), "front": ((0, 1.64, -2.6), 180, 0, 60),
+    "intro": ((.9, 1.6, 10.8), 4, 4, 46), "street": ((0, 1.64, 4.0), 180, 0, 60),
 }
 
 
@@ -1027,6 +1034,7 @@ def preview(names, samples):
     sc = bpy.context.scene
     sc.cycles.use_denoising = True
     sc.render.resolution_x, sc.render.resolution_y = 960, 540
+    sc.render.image_settings.file_format = "PNG"
     cam = bpy.data.objects.get("preview_cam") or bpy.data.objects.new("preview_cam", bpy.data.cameras.new("preview_cam"))
     if cam.name not in sc.collection.objects:
         sc.collection.objects.link(cam)
@@ -1060,25 +1068,44 @@ def main():
             return
     bpy.ops.wm.read_factory_settings(use_empty=True)
     anchors, colliders = build_scene()
+    sky_strength = EXT.render_sky(SUN_DIR, os.path.join(TEX, "sky.jpg"), CACHE)
+    bpy.context.scene.world = EXT.sky_world(SUN_DIR, sky_strength)
+    log(f"sky: world strength {sky_strength:.3f}")
     if args.preview:
         preview(args.preview.split(","), args.preview_samples)
     if args.stage == "preview":
         return
-    obj = join_lightmapped()
+    obj = join_lightmapped("LM", "shop_static")
     lightmap_uvs(obj)
-    lm, nrm, bake_s = bake(obj, args.lightmap, args.samples)
+    ext = join_lightmapped("LMX", "shop_exterior")
+    lightmap_uvs(ext, "CONCAVE")          # (the facades are islands with holes: the openings' space is packed too)
+    vol = VOL.build(L, bpy.data.collections["VOLUME"])
+    size = args.lightmap
+    ext_size = args.lightmap_ext or max(512, size // 2)
+    lm, nrm, bake_s = bake(obj, size, args.samples)
+    lmx, nrmx, bake_x = bake(ext, ext_size, max(16, args.samples * 2 // 3))
     t0 = time.time()
-    den = denoise(lm, nrm)
+    proxies = [o for o in bpy.data.collections["BAKEONLY"].objects if o.type == "MESH"]
+    vinfo, vraw = VOL.bake(vol, args.volume_samples or max(16, args.samples * 2 // 3), hide=proxies)
+    bake_v = time.time() - t0
+    log(f"bake light volume: {vinfo['n']}, {bake_v:.0f}s")
+    t0 = time.time()
+    den = denoise(lm, nrm, "lightmap")
+    denx = denoise(lmx, nrmx, "lightmap-ext")
     log(f"denoise: {time.time() - t0:.0f}s")
     np.save(os.path.join(CACHE, "lightmap-denoised.npy"), den.astype(np.float16))
     enc, scale = encode_lightmap(den, lm[..., 3])
-    size = args.lightmap
     S.save_image(enc, os.path.join(OUT, "lightmap-2k.webp" if size >= 2048 else "lightmap-1k.webp"), 92)
     if size >= 2048:
         S.save_image(S.resize(enc, 1024), os.path.join(OUT, "lightmap-1k.webp"), 92)
-    bake_info = {"size": size, "samples": args.samples, "seconds": round(bake_s), "denoise": "OIDN (compositor, normal guide)", "blender": bpy.app.version_string,
-                 "faces": len(obj.data.polygons)}
-    export(anchors, colliders, scale, bake_info, tex_sizes)
+    encx, scale_x = encode_lightmap(denx, lmx[..., 3])
+    S.save_image(encx if ext_size == 1024 else S.resize(encx, 1024), os.path.join(OUT, "lightmap-ext.webp"), 90)
+    S.save_image(S.resize(encx, 512), os.path.join(OUT, "lightmap-ext-512.webp"), 90)
+    volume = VOL.encode(vinfo, VOL.to_grid(vinfo, vraw), scale, os.path.join(OUT, "light-volume.webp"))
+    bake_info = {"size": size, "samples": args.samples, "seconds": round(bake_s), "exterior": {"size": ext_size, "seconds": round(bake_x)},
+                 "volume": {"seconds": round(bake_v)}, "denoise": "OIDN (compositor, normal guide)", "blender": bpy.app.version_string,
+                 "faces": len(obj.data.polygons), "facesExterior": len(ext.data.polygons)}
+    export(anchors, colliders, scale, bake_info, tex_sizes, ext_scale=scale_x, volume=volume, sky_strength=sky_strength)
     log(f"done in {time.time() - t_all:.0f}s")
 
 

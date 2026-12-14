@@ -206,7 +206,22 @@ Room unchanged (x -3.7..3.7, z 4.9 front .. -5.5 back, 3.3 m high); camera uncha
   timber stands, cardboard storage boxes of records below), wall runs of crates on both sides with LP ledges above, the wooden counter
   back right with a vintage cash register and the decks, the staff-picks wall with a pegboard bay behind the boss, a CD / cassette cube
   shelf on the right wall, a worn leather sofa on a medallion rug back left, plants.
-- **Kept from v2**: the in-world typography, the hand-lettered tabs and cards, the original artwork, the SOPP AGENTS sign (its rack is
-  now dark timber), the storefront and street (still stylised: see the open issues in `docs/PERFORMANCE.md`).
+- **Outside** (`scripts/blender/exterior.py`, baked with sun + sky into the exterior atlas): a bottle-green painted-timber shopfront
+  (pilasters on stone bases, panelled stall risers, frames with mullions and small-paned transom lights, a moulded fascia and cornice on
+  console brackets), "SIDE A RECORDS" in gilded lettering on the fascia (painted at runtime in the site's display face), green-and-cream
+  canvas awnings over both windows, the building in red brick (upper floors with recessed windows, stone sills, iron guard rails), the
+  neighbours' doors, concrete-slab pavement, granite kerb, asphalt, facades across the street (brick, cream and ochre render, grey stone,
+  shutters and balcony rails, ground-floor shops without any lettering), a plane tree in a cast-iron grate, a lamp post, Blender's physical
+  sky with drawn clouds. Dynamic: the green doors with brass push bars and kick plates, a cream OPEN / CLOSED card, a chalkboard A-frame,
+  two zinc planters, passers-by in everyday colours, a generic hatchback parked across the street and another driving past (no make, no
+  badge). The intro frames the whole storefront and its fascia; the street reads brighter from inside the shop (eye adaptation).
+- **Props in the realistic style**: walnut speaker cabinets with black baffles and worn aluminium trim rings, a vintage arcade cabinet
+  (black-painted timber, faded 70s stripes on walnut sides, a backlit cream marquee), the SOPP AGENTS header as a hand-painted walnut sign
+  (cream and gold lettering), a stained-wood window display, neutral blacks for metal and plastic.
+- **Records in the bake's light**: the filler sleeves and the project records standing in the crates take their diffuse light from a baked
+  light volume (`scripts/blender/volume.py`): deeper in a crate they darken, the crate walls shade them, the spots' pools land on them, and
+  a sleeve pressed in a stack only shows a lit top edge.
+- **Kept from v2**: the in-world typography, the hand-lettered tabs and cards, the original artwork, the SIDE A and target neons, the
+  window neons (LP, 33⅓ RPM, OPEN: real tube signs hang in record-shop windows).
 - Textures: CC0 (Poly Haven), listed with authors in `assets/shop/CREDITS.md`; the tile motif, rug, street view, CD spines, record stacks,
-  pegboard and cardboard are drawn by the build.
+  pegboard, cardboard, awning, foliage, the facades across the street and the clouds are drawn by the build.

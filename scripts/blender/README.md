@@ -2,9 +2,13 @@
 
 The static environment of the shop (room shell, ceiling tiles and timber beams, track rails and spots, fluorescent tubes, floor, back
 window and street, crates and stands, storage boxes, LP ledges, counter and cash register, staff-picks wall, CD cube shelf, leather sofa
-and rug, posters) is built by code in Blender, its lighting is baked into a lightmap atlas with Cycles, and the result is exported for the
-site to `assets/shop/`. Everything dynamic, interactive or localized (records and their covers, filler sleeves, tabs and cards, apps, the
-about corner, turntables, CV folder, contact cards, signs, characters) stays procedural in `src/scene/` and is placed at the exported anchors.
+and rug, posters) and its outside (the painted-timber storefront with its fascia, awnings, frames and stall risers, the building's brick
+facade, the pavement, kerb and road, the facades across the street, a plane tree and a lamp post: `exterior.py`) are built by code in
+Blender, their lighting is baked with Cycles (the inside into one lightmap atlas, the outside, in daylight, into a second one) and the
+result is exported for the site to `assets/shop/`. A third bake samples the light of the crates on a 3D grid (`volume.py`) for the
+records standing in them. Everything dynamic, interactive or localized (records and their covers, filler sleeves, tabs and cards, apps,
+the about corner, turntables, CV folder, contact cards, signs, the doors and their glass, passers-by and cars, characters) stays
+procedural in `src/scene/` and is placed at the exported anchors.
 
 ## One command
 
@@ -20,12 +24,15 @@ npm run bake:shop -- --lightmap 1024 --samples 32       # quick draft (about 2.5
    coordinate) and the island plan computed from `src/data/projects.js` (`planIsland`, shared with `shopfit.js`).
 2. `python3 scripts/blender/fetch_textures.py`: downloads the CC0 source textures from Poly Haven into `.cache/polyhaven/` (skipped
    when already there; plain Python, standard library only).
-3. `<blender python> scripts/blender/build_shop.py`: composes the shipped textures (`assets/shop/tex/`), builds the scene, unwraps the
-   lightmap UVs, bakes, denoises, encodes the lightmaps, exports `.cache/shop-raw.glb`, writes `assets/shop/shop.json` and `CREDITS.md`.
+3. `<blender python> scripts/blender/build_shop.py`: composes the shipped textures (`assets/shop/tex/`, the exterior ones in
+   `exterior.py`), builds the scene, renders the sky (`tex/sky.jpg`), unwraps the lightmap UVs of the inside and the outside, bakes both
+   atlases and the light volume, denoises, encodes, exports `.cache/shop-raw.glb`, writes `assets/shop/shop.json` and `CREDITS.md`.
 4. gltfpack: `assets/shop/shop.glb` (meshopt compression, quantised positions/normals, float UVs, node names and extras kept).
 
-Options of `build_shop.py` (after `--`): `--lightmap 2048|1024`, `--samples N` (bake samples), `--stage textures|preview|all`,
-`--preview home,counter,left,right,back,front` (Cycles renders of those views into `.cache/preview-*.png`, for look development).
+Options of `build_shop.py` (after `--`): `--lightmap 2048|1024` (the interior atlas; the exterior one is half of it unless
+`--lightmap-ext N`), `--samples N` (bake samples; the exterior and the volume take 2/3 of it unless `--volume-samples N`),
+`--stage textures|preview|all`, `--preview home,counter,left,right,back,front,intro,street` (Cycles renders of those views into
+`.cache/preview-*.png`, for look development).
 
 The build is deterministic: fixed seeds for every random choice and for Cycles; same inputs, same outputs (up to the denoiser's float noise).
 
@@ -54,18 +61,43 @@ through the compositor's Denoise node, forced to the CPU device (a GPU composito
 | Time | draft 1K / 32 samples ≈ 1-2.5 min; full 2K / 96 samples: bake 625 s, whole build 645 s (bake log: `shop.json` → `bake`) |
 
 Lights in the bake: the track spots of `layout.js TRACKS` (warm 2900 K spot lights), the emissive tubes, the target neon, a stand-in for
-the SIDE A sign's glow, the street plane behind the back window (emissive) and a sky world lighting the storefront. Bake-only stand-ins
+the SIDE A sign's glow, the street plane behind the back window (emissive), Blender's physical sky (multiple scattering, no sun disc; its
+strength is set so the sky's mean radiance is ~0.75) and a sun along `lighting.js DAY_SUN` (the runtime sun). The sun is light-linked to
+the outside only: the storefront, the pavement and the street get crisp sun and shadows (awnings, cornice, the tree), the inside gets the
+daylight through the windows (sky + what the sunlit street bounces in) and keeps its own exposure. The facades across the street are
+unlit (pre-shaded) and cast no shadow in the bake (the low sun would put the whole storefront in their shade). Bake-only stand-ins
 (record stacks in every crate column, the hi-fi tower) put the shadows of the runtime objects into the bake without being exported.
+
+### The outside (`exterior.py`)
+
+Painted-timber shopfront in bottle green (pilasters on stone bases, panelled stall risers, frames with mullions and transom lights, a
+moulded fascia and cornice on console brackets), green-and-cream canvas awnings on iron arms over both windows, the building in brick
+(upper floors with recessed windows, stone sills and guard rails; the neighbours' doors and windows), concrete-slab pavement, a granite
+kerb, asphalt with a centre line, the far pavement and a row of 6 m facade modules across the street (one drawn atlas: brick, cream and
+ochre render, grey stone; shutters, balcony rails, ground-floor shops without lettering), a plane tree in a cast-iron grate, a lamp post.
+The fascia's lettering is painted at runtime on the `x_sign` quad (`shop.js drawFascia`, the site's display face): no text is baked.
+Exterior materials are named `x_*` and carry `lightmap: "ext"` in `shop.json`.
+
+### The light volume (`volume.py`)
+
+The records and filler sleeves are dynamic (instanced) and have no lightmap texels. The build bakes DIFFUSE irradiance on invisible
+vertical slices over the crates (a 6 cm grid: 124 x 17 x 87 points over the island and both wall runs, two sets: faces looking toward the
+entrance and toward the back, tilted up like the leaning sleeves) with the record-stack stand-ins hidden, so it holds the crate walls'
+shadow, the depth in the crate and the spots' pools. Texels inside geometry are filled from their neighbours; the atlas is written as
+`light-volume.webp`, encoded like the lightmap. The runtime turns it into two 3D textures (`shop.js decodeVolume`) and
+`patchVolumeMaterial` makes the sleeves' and the project records' diffuse light come from it (plus a crevice term: a sleeve pressed in a
+stack only shows the top of its faces); no extra draw, no shadow map.
 
 ## What the GLB contains (the runtime contract)
 
-* One mesh per material (`shop_static`: 17 lightmapped primitives with `TEXCOORD_1`; plus unlit `tube`, `lens`, `street`, `neon_*`).
+* One mesh per material (`shop_static`: 17 lightmapped primitives with `TEXCOORD_1`; `shop_exterior`: the `x_*` primitives on the
+  exterior atlas; plus unlit `tube`, `lens`, `street`, `neon_*`, `x_facades`).
   Material names map to `shop.json → materials` (textures, roughness...); `src/scene/shop.js` builds the three.js materials.
 * `decor` / `poster` quads (face-out LPs, posters) carry atlas-coded UVs (`u = cell index + u`): the runtime paints them with the
   original artwork atlases of `src/scene/artwork.js`, so no artwork is baked into a file.
 * Empties `anchor:<name>` (glTF extras `{ anchor, scale? }`): `home-camera`, `probe`, `shopkeeper`, `customer-a`, `customer-b`, `counter`,
   `register`, `turntable`, `turntable-2`, `apps-rack`, `about`, `neon-sign`, `target-neon`, `back-window`, `crate-<row>-<i>` (front record
-  slot of each category crate), `plant-*` (with `scale`).
+  slot of each category crate), `plant-*` (with `scale`), `fascia`, `street-lamp`, `tree`.
 * Empties `collider:<name>` (extras `{ collider, x0, z0, x1, z1 }`, world metres): walls, island, wall runs, CD shelf, counter + the area
   behind it, sofa, apps rack, about corner, window display, floor lamp, hi-fi tower, plants. `world.getColliders()` returns them.
 

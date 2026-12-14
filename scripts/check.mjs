@@ -217,9 +217,11 @@ section("(e) Payload sizes");
       // the baked shop (assets/shop) is the environment: medium/high fetch the GLB, the 2K lightmap and the 1K textures; low fetches the
       // GLB, the 1K lightmap and the 512 px textures. Budget (docs/PERFORMANCE.md): about 8 MB for everything the medium tier loads.
       const shop = rows.filter(([f]) => f.startsWith("assets/shop/"));
-      const shopLow = shop.filter(([f]) => /lightmap-2k|tex\/(plaster|floor|wood|wood-dark|leather|rug)\.jpg$|-n\.jpg$|-r\.jpg$/.test(f)).reduce((n, [, size]) => n + size, 0);
+      // (low: the 1K interior and 512 px exterior lightmaps, the -512 variant of every texture that has one, no normal / roughness maps)
+      const has512 = new Set(shop.filter(([f]) => f.endsWith("-512.jpg")).map(([f]) => f.replace(/-512\.jpg$/, ".jpg")));
+      const shopLow = shop.filter(([f]) => /lightmap-2k|lightmap-ext\.webp$|-n\.jpg$|-r\.jpg$/.test(f) || has512.has(f)).reduce((n, [, size]) => n + size, 0);
       const shopAll = shop.reduce((n, [, size]) => n + size, 0);
-      const shopMedium = shopAll - shop.filter(([f]) => /lightmap-1k|-512\.jpg$/.test(f)).reduce((n, [, size]) => n + size, 0);
+      const shopMedium = shopAll - shop.filter(([f]) => /lightmap-1k|lightmap-ext-512|-512\.jpg$/.test(f)).reduce((n, [, size]) => n + size, 0);
       console.log(`           (baked shop: ${fmt(shopMedium)} on medium/high, ${fmt(shopAll - shopLow)} on low)`);
       if (shopMedium > 8 * 1048576) warn(`the baked shop is ${fmt(shopMedium)} on the medium tier: over the 8 MB budget`);
       if (total - hi - shopAll > 3 * 1048576) warn(`assets/ is ${fmt(total - hi - shopAll)} without the hi-LOD characters and the baked shop: consider optimising`);

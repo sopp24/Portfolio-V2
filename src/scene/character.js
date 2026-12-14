@@ -287,6 +287,42 @@ function caruncleGeometry({ R, L, HS, side, color }) {
   g.deleteAttribute("uv");
   return g;
 }
+// tear line (realism kit): the wet meniscus where the lower lid margin meets the globe, and a thinner one under the upper lid. A narrow strip on a
+// sphere just outside the globe, from the lid's wet margin a little way onto the eye, bulged so its normals tilt towards the opening (it catches
+// the lights as a thin bright line). Drawn with the cornea's additive glossy material: it only adds reflections.
+function tearLineGeometry({ R, L, HS, side, upper = false, width = 0.0007 }) {
+  const x0 = L.inner[0], x1 = L.outer[0], xm = (x0 + x1) / 2, hw = (x1 - x0) / 2;
+  const N = 30, rows = 4, pos = [], nrm = [], idx = [];
+  const sgn = upper ? 1 : -1;
+  for (let i = 0; i <= N; i++) {
+    const u = -0.94 + (1.88 * i) / N;
+    const lx = xm + u * hw;
+    const lam = Math.asin(clamp((lx * HS * side) / R, -0.99, 0.99));
+    const ye = lidLine(L, u, upper) * HS;
+    const psiE = Math.asin(clamp(ye / (R * Math.cos(lam)), -0.97, 0.97));
+    const taper = Math.pow(Math.max(0, 1 - u * u), 0.35);
+    for (let r = 0; r <= rows; r++) {
+      const t = r / rows;                                  // 0 at the lid margin -> 1 towards the opening
+      const psi = psiE - sgn * (0.15 + t) * (width * HS * taper) / R;
+      const rad = R * (1.004 + 0.012 * Math.sin(Math.PI * t) * taper);
+      const p = new THREE.Vector3(rad * Math.sin(lam), rad * Math.cos(lam) * Math.sin(psi), rad * Math.cos(lam) * Math.cos(psi));
+      pos.push(p.x, p.y, p.z);
+      const n = p.clone().normalize();
+      const tilt = new THREE.Vector3(0, Math.cos(psi), -Math.sin(psi)).multiplyScalar(-sgn * 0.7 * Math.cos(Math.PI * t));
+      n.add(tilt).normalize();
+      nrm.push(n.x, n.y, n.z);
+    }
+  }
+  for (let i = 0; i < N; i++) for (let r = 0; r < rows; r++) {
+    const a = i * (rows + 1) + r, b = a + rows + 1;
+    if (upper) idx.push(a, a + 1, b, b, a + 1, b + 1); else idx.push(a, b, a + 1, b, b + 1, a + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
+  g.setIndex(idx);
+  return g;
+}
 // eye occlusion: a transparent dark shell just in front of the globe, fixed to the head; vertex alpha from the lid lines
 function occlusionGeometry({ R, L, HS, side, strength = 1 }) {
   const g = new THREE.SphereGeometry(R * 1.085, 30, 18, Math.PI / 2 - 1.1, 2.2, Math.PI / 2 - 0.95, 1.9);
@@ -475,6 +511,14 @@ export class Character {
       lowerGeo = mergeLidGeometries(lowerGeo, caruncleGeometry({ R, L, HS, side, color: E.caruncle || [0.33, 0.17, 0.15] }));
       const upper = new THREE.Mesh(upperGeo, skinMat), lower = new THREE.Mesh(lowerGeo, skinMat);
       holder.add(ball, upper, lower);
+      // wet tear lines (the lower one follows the lower lid, the upper one the upper lid, so they blink with them)
+      if (this.eyeDetail && (E.tear ?? 1) > 0) {
+        for (const [lid, isUpper] of [[lower, false], [upper, true]]) {
+          const tl = new THREE.Mesh(tearLineGeometry({ R, L, HS, side, upper: isUpper, width: (isUpper ? 0.00045 : 0.0008) * (E.tear ?? 1) }), corneaMat);
+          tl.renderOrder = 1; tl.castShadow = false; tl.raycast = () => {};
+          lid.add(tl);
+        }
+      }
       let occ = null;
       if (this.eyeDetail && (E.occlusion ?? 1) > 0) {
         occ = new THREE.Mesh(occlusionGeometry({ R, L, HS, side, strength: E.occlusion ?? 1 }), occMat);
@@ -552,7 +596,7 @@ export class Character {
     // jaw (speech): irregular open/close envelope
     s.talk += (talk - s.talk) * (1 - Math.exp(-8 * dt));
     const speech = s.talk * (0.35 + 0.65 * Math.abs(Math.sin(elapsed * 9.3) * Math.sin(elapsed * 5.1 + 1.3)));
-    s.jaw += (speech * 0.2 - s.jaw) * (1 - Math.exp(-18 * dt));
+    s.jaw += (speech * 0.15 - s.jaw) * (1 - Math.exp(-18 * dt));   // up to ~8.6 deg: the lips part 1-2 cm, the upper teeth show
     this.bones.jaw.rotation.x = s.jaw;
   }
 }

@@ -684,8 +684,12 @@ export function beardDensity(head, def) {
     return pts[pts.length - 1][1];
   };
   const top = b.top || [[0, -0.0375], [0.016, -0.04], [0.03, -0.047], [0.045, -0.036], [0.056, -0.016], [0.064, 0.006]];
+  const cav = head.cavity || null, slit = head.slit || null;
   return (x, y, z) => {
     const ax = Math.abs(x);
+    // nothing grows inside the mouth (the cavity walls and the lip seam are skin of the same surface)
+    if (cav && cav.d(x, y, z) < 0.004) return 0;
+    if (slit && slit.d(x, y, z) < 0.003) return 0;
     // the cheek line, a little irregular (hairs do not stop on a ruled line)
     const yt = line(top, ax) + (noise3(x * 160 + b.seed, y * 40, z * 160) - 0.5) * 0.004;
     let m = smoothstep(yt + 0.004, yt - 0.009, y);
@@ -695,7 +699,7 @@ export function beardDensity(head, def) {
     m *= smoothstep(-0.042, -0.012, z);                                   // not behind the jaw angle
     if (ax > 0.058) m *= smoothstep(-0.032, -0.004, z) * (1 - smoothstep(0.002, 0.012, y - yt)); // sideburns stop at the ear
     // keep the lips clear (a thin bare margin) and thin the moustache towards the corners
-    if (lips) { const dl = lips.d(x, y, z); m *= smoothstep(0.0006, 0.0034, dl); }
+    if (lips) { const dl = lips.d(x, y, z); m *= smoothstep(0.0005, 0.0024, dl); }
     if (y > MY && y < -0.03 && ax < 0.03) m *= 1 - 0.3 * smoothstep(0.014, 0.03, ax);
     // patchy upper cheeks and a soft density variation everywhere (hair grows in patches)
     m *= 1 - 0.3 * smoothstep(-0.075, -0.035, y) * smoothstep(0.028, 0.05, ax);
@@ -725,7 +729,7 @@ export function beardPart(head, def, q, HS, weights, skinColor = null) {
     const mu = y > MY - 0.002 && y < -0.032 && Math.abs(x) < 0.03 ? b.moustache : b.thick * (y < -0.075 ? 1.12 : 1);
     // soft lumps (hair clumps), no fine noise: the hairs themselves are drawn by the shader
     const rel = (noise3(x * 220, y * 220 + b.seed, z * 220) - 0.5) * b.relief + (noise3(x * 95 + b.seed, y * 95, z * 95) - 0.5) * b.relief * 0.8;
-    const k = smoothstep(0.14, 0.75, m);
+    const k = smoothstep(0.12, 0.7, m);
     return (mu + sink) * Math.pow(k, 0.8) + rel * k;
   };
   const local = (x, y, z) => [(x - hc[0]) / HS, (y - hc[1]) / HS, (z - hc[2]) / HS];
@@ -756,4 +760,73 @@ export function beardPart(head, def, q, HS, weights, skinColor = null) {
     color: withAO(color, shape, { small: 0.0015, large: 0.006, strength: 0.18 }), weights, lockBorder: false,
     density: (p) => { const lp = local(p[0], p[1], p[2]); return dens(lp[0], lp[1], lp[2]); }
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// MOUTH INTERIOR (head-local). mouthInterior(): what shows when the jaw opens while talking: the upper and lower teeth as two bands along a
+// curved dental arch (the incisors in front, the arch curving back to the premolars), the lower ones a little behind the upper (overbite), the
+// tongue lying low behind the lower teeth. color(p, c) paints them: off-white teeth with darker separations between the crowns, shading to
+// shadow towards the back of the mouth and the corners; the tongue a muted red, darker deeper in.
+// o = { MY (mouth line), front (z of the upper incisors' face), halfW (half width of the visible arch), depth (how far the arch curves back),
+//   upper: [y bottom (incisal edge), y top], lower: [y bottom, y top (incisal edge)], thick (crown thickness), overbite, tooth (sRGB),
+//   tongueC (sRGB) }. The bite plane (between the two incisal edges) is returned as `bite` for jawWeight (P.mouthInner).
+// ---------------------------------------------------------------------------------------------
+export function mouthInterior(o) {
+  const MY = o.MY, front = o.front, hw = o.halfW ?? 0.0195, depth = o.depth ?? 0.017, th = o.thick ?? 0.0062, ob = o.overbite ?? 0.0016;
+  // the two rows are ~2.8 mm apart at rest (hidden behind the closed lips): two voxels at least, so the bake never fuses them into one surface
+  // that the jaw would stretch into a membrane
+  const up = o.upper || [MY + 0.0004, MY + 0.0088], lo = o.lower || [MY - 0.0098, MY - 0.0024];
+  const toothC = o.tooth || [0.74, 0.7, 0.62], tongueC = o.tongueC || [0.42, 0.16, 0.15];
+  // the arch: a polyline in x / z (centre line of the crowns), with its arc length from the middle
+  const archPts = (zf) => {
+    const pts = [];
+    for (let i = -6; i <= 6; i++) { const x = (i / 6) * hw * 1.15; pts.push([x, zf - th / 2 - depth * Math.pow(Math.abs(x) / hw, 2.1)]); }
+    const s = [0];
+    for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const mid = s[6];
+    return { pts, s: s.map((v) => v - mid) };
+  };
+  const near = (A, x, z) => {
+    let best = Infinity, bs = 0;
+    for (let i = 0; i < A.pts.length - 1; i++) {
+      const a = A.pts[i], b = A.pts[i + 1], ex = b[0] - a[0], ez = b[1] - a[1], l2 = ex * ex + ez * ez;
+      const t = clamp(((x - a[0]) * ex + (z - a[1]) * ez) / l2, 0, 1);
+      const d = Math.hypot(x - a[0] - ex * t, z - a[1] - ez * t);
+      if (d < best) { best = d; bs = A.s[i] + (A.s[i + 1] - A.s[i]) * t; }
+    }
+    return { d: best, s: bs };
+  };
+  const AU = archPts(front), AL = archPts(front - ob);
+  const band = (A, y0, y1) => {
+    const yc = (y0 + y1) / 2, yh = (y1 - y0) / 2, rr = 0.0009;
+    return fromFn((x, y, z) => {
+      const n = near(A, x, z);
+      const qx = n.d - th / 2 + rr, qy = Math.abs(y - yc) - yh + rr;
+      return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rr;
+    }, [0, yc, front - depth / 2], hw + depth);
+  };
+  const teethU = band(AU, up[0], up[1]), teethL = band(AL, lo[0], lo[1]);
+  const tongue = ellipsoidAxes([0, lo[0] - 0.0005, front - 0.021], [1, 0, 0], [0, 1, 0], [0, 0, 1], hw * 0.62, 0.0042, 0.018);
+  // crown boundaries along the arch (metres of arc length from the middle): central incisors, laterals, canines, premolars
+  const gaps = [0, 0.0086, 0.0153, 0.0228, 0.0298, 0.0365];
+  const color = (p, c) => {
+    const dU = teethU.d(p[0], p[1], p[2]), dL = teethL.d(p[0], p[1], p[2]), dT = tongue.d(p[0], p[1], p[2]);
+    // depth: 1 at the front of the incisors, 0 a couple of centimetres back (in the mouth's shadow)
+    const deep = smoothstep(front - 0.014, front - 0.0015, p[2]);
+    if (dU < 0.0012 || dL < 0.0012) {
+      const A = dU < dL ? AU : AL;
+      const s = Math.abs(near(A, p[0], p[2]).s);
+      let g = 0;
+      for (const b of gaps) g = Math.max(g, Math.exp(-(((s - b) / 0.0005) ** 2)));
+      const edge = dU < dL ? smoothstep(up[0] + 0.0012, up[0], p[1]) : smoothstep(lo[1] - 0.0012, lo[1], p[1]);   // translucent incisal edge
+      // (brighter than the target: the head's baked AO darkens the inside of the mouth a lot); the incisal edge greyer and darker (translucent,
+      // and what shows through the lip seam at rest), the arch darkening fast towards the back and the sides
+      let tc = [toothC[0] * 1.3 * (1 - 0.5 * edge), toothC[1] * 1.3 * (1 - 0.48 * edge), toothC[2] * 1.3 * (1 - 0.42 * edge)];
+      tc = shade(tc, (1 - 0.3 * g) * mix(0.22, 1, Math.pow(deep, 1.2)));
+      return tintC(c, tc.map((v) => Math.min(1, v)), 1 - smoothstep(-0.0004, 0.001, Math.min(dU, dL)));
+    }
+    if (dT < 0.0015) return tintC(c, shade(tongueC, mix(0.35, 0.85, deep)), 1 - smoothstep(-0.0006, 0.0015, dT));
+    return c;
+  };
+  return { teethU, teethL, tongue, color, bite: (up[0] + lo[1]) / 2 };
 }
