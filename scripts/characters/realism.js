@@ -239,14 +239,15 @@ export function browMask(b0) {
   const C = browCurve(b0);
   return (ax, y) => {
     const u = (ax - C.x0) / (C.x1 - C.x0);
-    if (u < -0.08 || u > 1.06) return null;
+    if (u < -0.08 - 0.05 * (C.b.innerSoft || 0) || u > 1.06) return null;
     const uc = clamp(u, 0, 1);
     const yc = C.centre(uc), hh = C.half(uc);
     const v = (y - yc) / hh;
     if (Math.abs(v) > 1.5) return null;
     const soft = C.b.softness;
     const kAcross = 1 - smoothstep(1 - soft, 1 + soft, Math.abs(v));
-    const kEnds = smoothstep(-0.07, 0.1, u) * (1 - smoothstep(0.88, 1.06, u));
+    const is = C.b.innerSoft || 0;   // phase 7: a softer inner head (lo brows: no blunt, cut-off inner end)
+    const kEnds = smoothstep(-0.07 - 0.04 * is, 0.1 + 0.14 * is, u) * (1 - smoothstep(0.88, 1.06, u));
     return { k: kAcross * kEnds, u: uc, v };
   };
 }
@@ -261,8 +262,11 @@ export function browMask(b0) {
 //   skin (edge-blend colour, defaults to def.skin) }
 export function browStrandParts(head, def, q, HS = 1) {
   const hc = HEAD_C;
-  const b = { color: [0.05, 0.04, 0.036], density: 1, len: 1, lift: 0.0003, layer: 1, seed: 7, material: "skin", ...(def.brows || {}) };
   const hi = q.brow.h < 0.0013;
+  // def.brows.lo = { ... }: overrides for the low LOD only (phase 7: customer A's lo brows broke into tufts). Extra options used there:
+  //   edgeMin (strands root only where the mask coverage is above it), clip (a strand stops where it would leave the mask: no stray hair
+  //   beyond the brow's outline), smooth (blend radius between the strands and the layer, metres)
+  const b = { color: [0.05, 0.04, 0.036], density: 1, len: 1, lift: 0.0003, layer: 1, seed: 7, material: "skin", edgeMin: 0, clip: false, ...(def.brows || {}), ...((!hi && def.brows && def.brows.lo) || {}) };
   const r0 = b.r ?? (hi ? 0.00027 : 0.00042);
   const h = b.voxel ?? (hi ? 0.00028 : 0.00042);
   const C = browCurve(b);
@@ -290,7 +294,7 @@ export function browStrandParts(head, def, q, HS = 1) {
       const yc = C.centre(clamp(u, 0, 1)), hh = C.half(clamp(u, 0, 1));
       const y = yc + (rand() * 2 - 1) * hh * 1.05;
       const m = mask(ax, y);
-      if (!m || rand() > m.k * (0.6 + 0.4 * (1 - u * 0.5))) continue;
+      if (!m || m.k < b.edgeMin || rand() > m.k * (0.6 + 0.4 * (1 - u * 0.5))) continue;
       if (roots.some((r) => Math.hypot(r[0] - ax, r[1] - y) < minD)) continue;
       roots.push([ax, y]);
       const { ang: a0, headZone } = dirAt(m);
@@ -303,6 +307,7 @@ export function browStrandParts(head, def, q, HS = 1) {
       const d2 = [Math.cos(ang) * s, Math.sin(ang), 0];
       for (let k = 0; k <= n; k++) {
         const t = k / n;
+        if (b.clip && k > 1) { const mk = mask(s * p[0], p[1]); if (!mk || mk.k < 0.25) break; }
         const g = gradOf(sk, p, 0.0008);
         const lift = b.lift * Math.sin(Math.min(1, t * 1.6) * Math.PI * 0.5) * (1 - 0.5 * t) + (b.layer > 0 ? 0.0004 * m.k * (1 - t) : 0);
         pts.push(v3.add(p, v3.mul(g, lift + 0.00005)));
@@ -313,9 +318,10 @@ export function browStrandParts(head, def, q, HS = 1) {
         p = v3.sub(p, v3.mul(g, sk.d(p[0], p[1], p[2])));
       }
       strands.push(polyTube(pts.map((c) => [c[0] * HS + hc[0], c[1] * HS + hc[1], c[2] * HS + hc[2]]), rad.map((r) => r * HS)));
-      tones.push(clamp(1 - m.k, 0, 1) * 0.45 + (rand() < 0.15 ? 0.2 : 0));
+      tones.push((clamp(1 - m.k, 0, 1) * 0.45 + (rand() < 0.15 ? 0.2 : 0)) * (b.toneVar ?? 1));   // toneVar < 1: calmer strand tones (lo: big triangles turn tone changes into blotches)
     }
     const cloud = strands.length ? shapeCloud(strands, { k: hi ? 0.0002 : 0.0003, cell: 0.006 }) : null;
+    const smoothK = b.smooth ?? 0.00012;
     // base layer: from 0.5 mm under the skin to 0.12 .. 0.55 mm above it (by coverage), cut where the coverage fades out; fine combed grooves
     const layerT = 0.00014 * b.layer;
     const layer = {
@@ -335,7 +341,7 @@ export function browStrandParts(head, def, q, HS = 1) {
         return Math.max(top, bottom, (0.06 - m.k) * 0.004) * HS;
       }
     };
-    const shape = cloud && b.layer > 0 ? { c: layer.c, r: layer.r + 0.01, d: (x, y, z) => smin(layer.d(x, y, z), cloud.d(x, y, z), 0.00012 * HS) } : cloud || layer;
+    const shape = cloud && b.layer > 0 ? { c: layer.c, r: layer.r + 0.01, d: (x, y, z) => smin(layer.d(x, y, z), cloud.d(x, y, z), smoothK * HS) } : cloud || layer;
     const ptsAll = [];
     for (let u = 0; u <= 1.001; u += 0.1) ptsAll.push([s * (C.x0 + (C.x1 - C.x0) * u) * HS + hc[0], C.centre(u) * HS + hc[1], surfaceZ(sk, s * (C.x0 + (C.x1 - C.x0) * u), C.centre(u), 0.16, 0) * HS + hc[2]]);
     const bb = boundsFrom(ptsAll, 0.011 * HS);

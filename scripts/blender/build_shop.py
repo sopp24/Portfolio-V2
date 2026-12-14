@@ -586,7 +586,8 @@ def build_scene():
                 y0_, y1_ = y + .012, y + .012 + sz * math.cos(tilt)
                 # the cover faces the room (normal ~ +nx)
                 za_, zb_ = (zc + sz / 2, zc - sz / 2) if nx > 0 else (zc - sz / 2, zc + sz / 2)
-                decor_quad([(bot, y0_, za_), (bot, y0_, zb_), (topx, y1_, zb_), (topx, y1_, za_)], int(rng.integers(0, cells)), rng.random() < .2)
+                # (the third draw used to mirror one cover in five: mirrored lettering read as a bug; it is still drawn so the sequence stays)
+                decor_quad([(bot, y0_, za_), (bot, y0_, zb_), (topx, y1_, zb_), (topx, y1_, za_)], int(rng.integers(0, cells)), rng.random() < 0)
 
     # ------------------------------------------------------------------------- CD / cassette cube shelf (right wall)
     CD = L["CD_RACK"]

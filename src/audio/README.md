@@ -21,6 +21,12 @@ audio.stop();                                  // leave the store
 
 SFX names: `hover click vinyl-pull vinyl-return flip sleeve-open sleeve-close disc-slide needle-drop door-open door-close neon-on lights-on register cat-tap secret paper page chat-open chat-message error zoom`.
 
+Where the brief's sounds (§12.3) play: a record pulled out of its crate `vinyl-pull` (put back `vinyl-return`); a record placed on a deck
+`needle-drop` (the turntable starts or resumes the music); small mechanical noises `register` (the cash register's bell and drawer, clicking
+the till) and `click`; the shop ambience (`ambience.js`, its own switch); handled objects `cat-tap` (the lucky cat, the Walkman), `secret`
+(the "Winehouse" cassette); paper and sleeves `paper`, `page`, `flip`, `sleeve-open`, `disc-slide` (posters, the photo, the orders notebook,
+the CV and the cards). Music, effects and ambience are switched independently in the menu.
+
 ## YouTube: limits and honesty
 
 - **Visible player.** YouTube's embedded-player policy requires the player to be visible and at least 200×200 px. The player lives in `div.music-player` (200×200); the UI must show it (a small "radio" card). Without `mount()` it is pinned bottom-left. Do not hide it with `display:none`/`visibility:hidden`.

@@ -610,7 +610,7 @@ export async function loadCharacter(id, { lod = "hi", base = "assets/characters/
 
 // Concatenates skinned part geometries that share a material (same attribute layout: position, normal, color, skinIndex, skinWeight, plus the
 // optional density channel when every part carries it).
-function mergeGeometries(geometries) {
+export function mergeGeometries(geometries) {
   const names = ["position", "normal", "color", "skinIndex", "skinWeight"];
   if (geometries.every((g) => g.attributes.density)) names.push("density");
   let vertices = 0, indices = 0;

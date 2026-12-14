@@ -1026,6 +1026,48 @@ function decorCover(ctx, S, i, seed) {
 }
 
 // 4 x 4 atlas of fictional covers. Returns { canvas, cells, columns, rows }
+// The stock is partly second-hand (brief §3.3: "des pochettes parfois légèrement abîmées", "des prix écrits à la main"): some covers get
+// a ring worn through by the disc, a dog-eared corner, a split top seam with a strip of yellowed tape, and most carry the shop's price
+// sticker: a day-glo dot with the price written in marker. Decorative stock only; project sleeves are never priced or damaged.
+const PRICES = ["8 €", "5 €", "12 €", "10 €", "6 €", "15 €", "7 €", "20 €"];
+const DAYGLO = ["#ff8a1f", "#f4ff3a", "#ff4fa3", "#59ff5b", "#ffd21f"];
+function secondHand(ctx, S, i) {
+  const rand = rng(500 + i * 31);
+  ctx.save();
+  if (i % 4 === 1 || i % 7 === 3) {                     // ring wear: the disc's outline rubbed pale through the print
+    ctx.globalCompositeOperation = "soft-light";
+    for (let k = 0; k < 3; k++) {
+      ctx.strokeStyle = `rgba(255,248,232,${.32 - k * .08})`; ctx.lineWidth = S * (.012 + k * .008);
+      ctx.beginPath(); ctx.arc(S * .5 + (rand() - .5) * S * .02, S * .45, S * (.4 - k * .006), 0, TAU); ctx.stroke();
+    }
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = "rgba(255,246,228,.06)"; ctx.beginPath(); ctx.arc(S * .5, S * .45, S * .4, 0, TAU); ctx.fill();
+  }
+  if (i % 4 === 1) {                                    // dog-eared top-right corner: the fold shows the sleeve's bare board
+    const f = S * (.07 + rand() * .03);
+    ctx.fillStyle = "#e9dfc9"; ctx.beginPath(); ctx.moveTo(S - f, 0); ctx.lineTo(S, f); ctx.lineTo(S - f, f); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "rgba(0,0,0,.18)"; ctx.beginPath(); ctx.moveTo(S - f, 0); ctx.lineTo(S - f, f); ctx.lineTo(S - f * 1.12, f * .2); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.45)"; ctx.lineWidth = Math.max(1, S * .003); ctx.beginPath(); ctx.moveTo(S - f, 0); ctx.lineTo(S, f); ctx.stroke();
+  }
+  if (i % 4 === 3) {                                    // split top seam, mended with a strip of yellowed tape
+    const x0 = S * (.18 + rand() * .2), len = S * (.22 + rand() * .12);
+    ctx.fillStyle = "rgba(20,14,10,.55)"; ctx.fillRect(x0, 0, len, S * .008);
+    ctx.fillStyle = "rgba(255,250,240,.35)"; for (let k = 0; k < 18; k++) ctx.fillRect(x0 + rand() * len, S * .008, S * .004, S * (.004 + rand() * .01));
+    ctx.save(); ctx.translate(x0 + len * .55, S * .025); ctx.rotate((rand() - .5) * .12);
+    ctx.fillStyle = "rgba(236,214,150,.55)"; ctx.fillRect(-len * .4, -S * .03, len * .8, S * .06);
+    ctx.strokeStyle = "rgba(160,130,70,.35)"; ctx.lineWidth = 1; ctx.strokeRect(-len * .4, -S * .03, len * .8, S * .06);
+    ctx.restore();
+  }
+  if (i % 3 !== 2) {                                    // the price sticker, top right (left of a dog-ear), price in marker
+    const r = S * .085, cx = S - r * (i % 4 === 1 ? 2.9 : 1.55), cy = r * 1.5;
+    ctx.fillStyle = "rgba(0,0,0,.22)"; ctx.beginPath(); ctx.arc(cx + r * .06, cy + r * .08, r, 0, TAU); ctx.fill();
+    ctx.fillStyle = DAYGLO[i % DAYGLO.length]; ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.25)"; ctx.beginPath(); ctx.arc(cx - r * .3, cy - r * .35, r * .35, 0, TAU); ctx.fill();
+    drawMarker(ctx, PRICES[i % PRICES.length], cx, cy + r * .34, { px: r * .95, color: "#14131c", maxW: r * 1.7, seed: 3 + i, slope: (rand() - .5) * .25 });
+  }
+  ctx.restore();
+}
+
 export function drawDecorAtlas(cell = 512, columns = 4, rows = 4) {
   const canvas = createCanvas(cell * columns, cell * rows);
   const ctx = canvas.getContext("2d");
@@ -1037,6 +1079,7 @@ export function drawDecorAtlas(cell = 512, columns = 4, rows = 4) {
     pctx.clearRect(0, 0, cell, cell);
     decorCover(pctx, cell, i, 100 + i * 17);
     applyWear(piece, 40 + i, .55);
+    secondHand(pctx, cell, i);
     ctx.drawImage(piece, c * cell, r * cell);
     cells.push({ index: i, u0: c / columns, v0: 1 - (r + 1) / rows, u1: (c + 1) / columns, v1: 1 - r / rows });
   }
@@ -1045,19 +1088,22 @@ export function drawDecorAtlas(cell = 512, columns = 4, rows = 4) {
 
 // ---------------------------------------------------------------------------------------------
 // GIG POSTERS (fictional) — 4 x 2 atlas of 512 x 720 (drawn on a 512 x 720 logical grid, scaled to the cell)
+// Three of them are décor nods to Adam's own projects (`project`: the id of the project record they point to). They say "DÉCOR" in their
+// small print, the poster dialog says it again (FR / EN) and offers the real project's record: decoration, never a deliverable. Davis
+// Miles and STORY. stay off the walls until the owner confirms them (src/data/music.js `confirmed: false`).
 // ---------------------------------------------------------------------------------------------
 export const POSTER_DEFS = [
   { id: "basement", title: "LIVE AT THE BASEMENT", lines: ["THE LOW TIDES", "+ VHS CHURCH", "SAT 12.12 · 21:00"], c: [SUN, INK, CORAL], style: "xerox", layout: "stack" },
   { id: "nightshift", title: "NIGHT SHIFT", lines: ["DELTA ROOM", "FREE ENTRY BEFORE 22:00"], c: [INK, CORAL, SUN], style: "stripes", layout: "vertical" },
   { id: "garage", title: "GARAGE SALE", lines: ["VINYL · TAPES · ZINES", "SUN 12:00–18:00"], c: [PAPER, INK, CYAN], style: "blocks", layout: "stack" },
-  { id: "winehouse", title: "WINEHOUSE", lines: ["LISTENING PARTY", "DÉCOR — FICTIONAL EVENT"], c: [VIOLET, SUN, PAPER], style: "sun", layout: "center" },
-  { id: "static", title: "STATIC", lines: ["PLASTIC HEARTS", "NO SIGNAL TOUR"], c: [INK, CYAN, PAPER], style: "xerox", layout: "center" },
+  { id: "winehouse", title: "WINEHOUSE", project: "winehouse-promo", lines: ["LISTENING PARTY", { fr: "DÉCOR — ÉVÉNEMENT FICTIF", en: "DÉCOR — FICTIONAL EVENT" }], c: [VIOLET, SUN, PAPER], style: "sun", layout: "center" },
+  { id: "jugar", title: "#JUGAR SI QUIERES", project: "jugar-si-quieres", lines: [{ fr: "CAMPAGNE · SPORT & INCLUSION", en: "CAMPAIGN · SPORT & INCLUSION" }, { fr: "DÉCOR — CLIN D’ŒIL AU PROJET", en: "DÉCOR — A NOD TO THE PROJECT" }], c: [INK, CYAN, PAPER], style: "xerox", layout: "center" },
   { id: "sunday", title: "SUNDAY CHOIR", lines: ["QUIET MACHINES", "ONE NIGHT ONLY"], c: [MINT, INK, CORAL], style: "stripes", layout: "stack" },
-  { id: "story", title: "STORY.", lines: ["SIDE PROJECT SESSION", "DÉCOR — FICTIONAL EVENT"], c: [CORAL, INK, SUN], style: "blocks", layout: "vertical" },
+  { id: "rapmap", title: "RAPMAP", project: "rapmap", lines: ["EL NUEVO PODCAST", { fr: "DÉCOR — CLIN D’ŒIL AU PROJET", en: "DÉCOR — A NOD TO THE PROJECT" }], c: [CORAL, INK, SUN], style: "blocks", layout: "vertical" },
   { id: "kometa", title: "KOMETA 9", lines: ["ORBIT TAPES RELEASE", "DOORS 20:00"], c: [SKY, VIOLET, INK], style: "sun", layout: "vertical" }
 ];
 
-function drawPoster(ctx, def, i, W, H) {
+function drawPoster(ctx, def, i, W, H, lang = "fr") {
   const [bg, fg, accent] = def.c;
   const rand = rng(200 + i);
   const dark = lum(bg) < .4;
@@ -1110,7 +1156,8 @@ function drawPoster(ctx, def, i, W, H) {
   // --- info block
   const centered = def.layout === "center";
   const ix = centered ? W / 2 : 26;
-  def.lines.forEach((line, k) => {
+  def.lines.forEach((entry, k) => {
+    const line = typeof entry === "string" ? entry : entry[lang] || entry.fr;   // the décor notices are localized (the atlas is redrawn)
     const emph = k === def.lines.length - 1;
     put(ctx, line, ix, H * .865 + k * 27, { family: emph ? "mono" : "ui", weight: emph ? 700 : 700, px: emph ? 20 : 22, color: emph ? (dark ? accent : fg) : text, align: centered ? "center" : "left", track: emph ? .06 : 0, max: W * (def.layout === "vertical" ? .64 : .62) });
   });
@@ -1121,7 +1168,7 @@ function drawPoster(ctx, def, i, W, H) {
   ctx.fillStyle = accent; ctx.fillRect(0, H - 8, W, 8);
 }
 
-export function drawPosterAtlas(width = 512, height = 720, columns = 4, rows = 2) {
+export function drawPosterAtlas(width = 512, height = 720, columns = 4, rows = 2, lang = "fr") {
   const canvas = createCanvas(width * columns, height * rows);
   const ctx = canvas.getContext("2d");
   const cells = [];
@@ -1132,7 +1179,7 @@ export function drawPosterAtlas(width = 512, height = 720, columns = 4, rows = 2
     ctx.translate(col * width, row * height);
     ctx.beginPath(); ctx.rect(0, 0, width, height); ctx.clip();
     ctx.scale(k, k);
-    drawPoster(ctx, def, i, 512, H);
+    drawPoster(ctx, def, i, 512, H, lang);
     ctx.restore();
     cells.push({ id: def.id, index: i, u0: col / columns, v0: 1 - (row + 1) / rows, u1: (col + 1) / columns, v1: 1 - row / rows, def });
   });
@@ -1141,16 +1188,18 @@ export function drawPosterAtlas(width = 512, height = 720, columns = 4, rows = 2
 }
 
 // ---------------------------------------------------------------------------------------------
-// STICKERS / PRICE TAGS — 4 x 4 atlas of 256 (opaque die-cut shapes on a transparent field: the shop material alpha-tests them)
+// STICKERS / PRICE TAGS — 4 x 5 atlas of 256 (opaque die-cut shapes on a transparent field: the shop material alpha-tests them)
 // ---------------------------------------------------------------------------------------------
 const STICKERS = [
   ["VINYL IS NOT DEAD", INK, SUN, "round"], ["SIDE A", PAPER, INK, "rect"], ["PLAY LOUD", CORAL, PAPER, "round"], ["GOOD VIBES ONLY", MINT, INK, "rect"],
   ["12 €", PAPER, INK, "tag"], ["8,50", SUN, INK, "tag"], ["15 €", PAPER, CORAL, "tag"], ["5 €", MINT, INK, "tag"],
-  ["WINE\nHOUSE", VIOLET, PAPER, "round"], ["STORY.", INK, SUN, "rect"], ["SOLD OUT", CYAN, INK, "round"], ["SOPP24", CORAL, PAPER, "rect"],
-  ["NEW ARRIVAL", PAPER, CORAL, "rect"], ["STAFF PICK", INK, PAPER, "round"], ["PROMO", VIOLET, PAPER, "rect"], ["LISTEN", SUN, INK, "round"]
+  ["WINE\nHOUSE", VIOLET, PAPER, "round"], ["RAPMAP", INK, SUN, "rect"], ["SOLD OUT", CYAN, INK, "round"], ["SOPP24", CORAL, PAPER, "rect"],
+  ["NEW ARRIVAL", PAPER, CORAL, "rect"], ["STAFF PICK", INK, PAPER, "round"], ["PROMO", VIOLET, PAPER, "rect"], ["LISTEN", SUN, INK, "round"],
+  // row 5: nods to Adam's projects (décor stickers, not their real identities) and shop slang
+  ["#JUGAR\nSI QUIERES", MINT, INK, "rect"], ["SWIM\nSYNC", SKY, INK, "round"], ["EXPO\nDATA", SUN, INK, "rect"], ["B-SIDE", CORAL, PAPER, "round"]
 ];
 
-export function drawStickerAtlas(cell = 256, columns = 4, rows = 4) {
+export function drawStickerAtlas(cell = 256, columns = 4, rows = Math.ceil(STICKERS.length / 4)) {
   const canvas = createCanvas(cell * columns, cell * rows);
   const ctx = canvas.getContext("2d");
   const cells = [];

@@ -19,6 +19,8 @@ import { makeNeonMaterial } from "./materials.js";
 import { NEON } from "./room.js";
 import { createCanvas } from "./util.js";
 import { FONT } from "./artwork.js";
+import { installCourtyard } from "./courtyard.js";
+import { BACK_WINDOW, ROOM } from "./layout.js";
 
 const BASE = new URL("../../assets/shop/", import.meta.url);
 
@@ -53,15 +55,26 @@ function loadTexture(loader, url, { srgb = true, anisotropy = 4, channel = 0 } =
 
 // Covers and posters are painted at runtime (artwork.js atlases). The GLB stores them as quads whose UV0.u = cell index + u (and v in
 // glTF orientation): remap each vertex onto the atlas cell.
+// Bakes up to Dec 2026 mirrored about one LP-ledge cover in five (a "flip" for variety): mirrored lettering read as a bug. Those quads are
+// recognised by their UV winding (opposite to the rest of the mesh) and un-mirrored here, so an older GLB displays correctly too.
 function remapAtlasUVs(geometry, atlas) {
   const uv = geometry.attributes.uv;
   if (!uv || !atlas?.cells?.length) return;
+  const mirrored = new Uint8Array(uv.count);
+  const index = geometry.index;
+  if (index) {
+    const area = (a, b, c) => (uv.getX(b) - uv.getX(a)) * (uv.getY(c) - uv.getY(a)) - (uv.getX(c) - uv.getX(a)) * (uv.getY(b) - uv.getY(a));
+    const signs = [];
+    for (let t = 0; t < index.count; t += 3) signs.push(Math.sign(area(index.getX(t), index.getX(t + 1), index.getX(t + 2))));
+    const usual = signs.reduce((a, b) => a + b, 0) >= 0 ? 1 : -1;
+    signs.forEach((sg, k) => { if (sg && sg !== usual) for (let j = 0; j < 3; j++) mirrored[index.getX(k * 3 + j)] = 1; });
+  }
   const arr = new Float32Array(uv.count * 2);
   for (let i = 0; i < uv.count; i++) {
     const x = uv.getX(i), y = uv.getY(i);
-    const index = Math.floor(x);
-    const cell = atlas.cells[((index % atlas.cells.length) + atlas.cells.length) % atlas.cells.length];
-    const fu = x - index, fv = 1 - y;
+    const cellIndex = Math.floor(x + (mirrored[i] ? -1e-6 : 0));
+    const cell = atlas.cells[((cellIndex % atlas.cells.length) + atlas.cells.length) % atlas.cells.length];
+    const raw = x - cellIndex, fu = mirrored[i] ? 1 - raw : raw, fv = 1 - y;
     arr[i * 2] = cell.u0 + fu * (cell.u1 - cell.u0);
     arr[i * 2 + 1] = cell.v0 + fv * (cell.v1 - cell.v0);
   }
@@ -201,8 +214,13 @@ irradiance += volIrr * volAO * volK;
 const EXT_INSIDE = 1.0;   // how much brighter the street reads from inside the shop than from the pavement
 const MAPS_VOLUME = THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "iblIrradiance += getIBLIrradiance( geometryNormal ) * ( 1.0 - volK );");
 
-export async function loadBakedShop(ctx) {
+export async function loadBakedShop(ctx, { onProgress = () => {} } = {}) {
   const { quality, assets } = ctx;
+  // real download progress for the loading screen: the GLB by bytes (most of the payload), then every other file as it completes
+  // (two phases, so the bar never moves back: the GLB + lightmaps up to 60 %, then the material textures)
+  const prog = { glb: 0, done: 0, tex: 0, texTotal: 0, phase: 0 };
+  const report = () => onProgress(prog.phase ? .6 + .4 * (prog.texTotal ? prog.tex / prog.texTotal : 1) : .6 * (.75 * prog.glb + .25 * Math.min(1, prog.done / 3)));
+  const tick = (value) => { prog.done++; report(); return value; };
   const low = quality.id === "low";
   const manifest = await (await fetch(new URL("shop.json", BASE))).json();
   await MeshoptDecoder.ready;
@@ -218,10 +236,10 @@ export async function loadBakedShop(ctx) {
   const volDef = manifest.volume || null;
   const loadImage = (url) => new Promise((resolve, reject) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = url; });
   const [gltf, lightMap, extLightMap, volImage, skyMap] = await Promise.all([
-    gltfLoader.loadAsync(new URL(manifest.glb, BASE).href),
-    loadTexture(texLoader, new URL(lmFile, BASE).href, { srgb: true, anisotropy: 1, channel: 1 }),
-    extFile ? loadTexture(texLoader, new URL(extFile, BASE).href, { srgb: true, anisotropy: 1, channel: 1 }).catch(() => null) : null,
-    volDef ? loadImage(new URL(volDef.file, BASE).href).catch(() => null) : null,
+    gltfLoader.loadAsync(new URL(manifest.glb, BASE).href, (e) => { if (e.total > 0) { prog.glb = e.loaded / e.total; report(); } }).then((v) => { prog.glb = 1; report(); return v; }),
+    loadTexture(texLoader, new URL(lmFile, BASE).href, { srgb: true, anisotropy: 1, channel: 1 }).then(tick),
+    extFile ? loadTexture(texLoader, new URL(extFile, BASE).href, { srgb: true, anisotropy: 1, channel: 1 }).catch(() => null).then(tick) : tick(null),
+    volDef ? loadImage(new URL(volDef.file, BASE).href).catch(() => null).then(tick) : tick(null),
     manifest.sky ? loadTexture(texLoader, texUrl(manifest.sky.map), { srgb: true, anisotropy: 1 }).catch(() => null) : null
   ]);
   lightMap.generateMipmaps = true;
@@ -236,8 +254,10 @@ export async function loadBakedShop(ctx) {
     }
   }
   const textures = new Map();
+  prog.phase = 1; prog.texTotal = wanted.size; report();
   await Promise.all([...wanted].map(async ([name, srgb]) => {
     try { textures.set(name, await loadTexture(texLoader, texUrl(name), { srgb, anisotropy: quality.anisotropy })); } catch (error) { console.warn("shop texture", name, error); }
+    prog.tex++; report();
   }));
 
   const LM_BASE = Math.PI * manifest.lightmap.scale;      // three.js: indirect diffuse = lightMap * intensity * albedo / PI
@@ -311,6 +331,14 @@ export async function loadBakedShop(ctx) {
   });
   root.updateMatrixWorld(true);
   root.traverse((o) => { o.matrixAutoUpdate = false; });
+  // phase 7: the view through the back window is a parallax-correct courtyard (courtyard.js: one shader on the backdrop quad, the shop's
+  // own textures) instead of the flat painted facade
+  const backdrop = meshes.find((o) => o.userData.bakedMaterial === "street");
+  if (backdrop) {
+    try {
+      installCourtyard(backdrop, { window: BACK_WINDOW, zBack: ROOM.zBack, owned: ctx.owned, textures: { facades: textures.get("x-facades"), brick: textures.get("x-brick"), pave: textures.get("x-pave"), sky: skyMap } });
+    } catch (error) { console.warn("Courtyard backdrop unavailable.", error); }
+  }
   ctx.scene.add(root);
   // manifest values back up the GLB (and are the only source if a future export drops the extras)
   if (!anchors.size) for (const [k, v] of Object.entries(manifest.anchors || {})) anchors.set(k, { position: new THREE.Vector3(v[0], v[1], v[2]), scale: v[3] ?? 1 });

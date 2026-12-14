@@ -1,0 +1,102 @@
+// Street passers-by (phase 7): the baked walker characters (scripts/characters/defs/walker-*.js, lo only: ~7k triangles, ~105 KB each)
+// with a procedural walk cycle on the shared 18-bone rig. Each walker is ONE skinned mesh (all parts merged, one vertex-colour material,
+// eyes baked into the mesh): a single draw call while it walks by, nothing at all while it is hidden. room.js (street life) places them.
+import * as THREE from "three";
+import { loadCharacterFiles, buildGeometry, buildSkeleton } from "./character-core.js";
+import { mergeGeometries } from "./character.js";
+
+const BASE = new URL("../../assets/characters/", import.meta.url).href;
+export const WALKER_IDS = ["walker-a", "walker-b", "walker-c"];
+// per walker: overall scale (the rig is a 1.79 m figure) and gait (stride amplitude in radians, arm swing factor)
+const GAIT = { "walker-a": { scale: 1.0, amp: 0.26, arms: 0.75 }, "walker-b": { scale: 0.93, amp: 0.32, arms: 0.85 }, "walker-c": { scale: 0.97, amp: 0.26, arms: 0.6 } };
+// the sun's horizontal travel direction (lighting.js DAY_SUN: toward +x and -z): the walkers' soft shadows stretch that way
+const SUN_XZ = new THREE.Vector2(0.5, -0.73).normalize();
+let shadowTex = null;
+function shadowTexture() {
+  if (shadowTex) return shadowTex;
+  const c = document.createElement("canvas"); c.width = 128; c.height = 32;
+  const g = c.getContext("2d");
+  // dark and crisp under the feet, longer and softer toward the tip (a long low-sun shadow), soft sides
+  for (let x = 0; x < 128; x++) {
+    const u = x / 127, a = Math.max(0, 1 - u) ** 1.4 * (u < 0.08 ? u / 0.08 : 1);
+    const grad = g.createLinearGradient(0, 0, 0, 32);
+    const w = 0.5 + 0.5 * (1 - u);
+    grad.addColorStop(0, "rgba(0,0,0,0)"); grad.addColorStop(0.5 - 0.42 * w, "rgba(0,0,0,0)");
+    grad.addColorStop(0.5, `rgba(0,0,0,${(0.55 * a).toFixed(3)})`);
+    grad.addColorStop(0.5 + 0.42 * w, "rgba(0,0,0,0)"); grad.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = grad; g.fillRect(x, 0, 1, 32);
+  }
+  shadowTex = new THREE.CanvasTexture(c);
+  shadowTex.colorSpace = THREE.SRGBColorSpace;
+  return shadowTex;
+}
+const LEG = 0.88;   // hip to ankle (m) at scale 1
+
+export async function loadWalker(id, { base = BASE } = {}) {
+  const { manifest, buffer } = await loadCharacterFiles(`${base}${id}.lo`);
+  const bones = buildSkeleton(manifest);
+  const byName = Object.fromEntries(bones.map((b) => [b.name, b]));
+  const root = new THREE.Group();
+  root.name = "walker:" + id;
+  root.add(bones[0]);
+  root.updateMatrixWorld(true);
+  const skeleton = new THREE.Skeleton(bones);
+  const geometry = mergeGeometries(manifest.parts.map((part) => buildGeometry(manifest, part, buffer)));
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, name: "walker" });
+  const mesh = new THREE.SkinnedMesh(geometry, material);
+  mesh.name = "walker-mesh:" + id;
+  mesh.bind(skeleton);
+  mesh.frustumCulled = false;            // the skinned bounds do not follow the pose; the group is hidden when off the pavement anyway
+  mesh.castShadow = false; mesh.receiveShadow = false;
+  mesh.raycast = () => {};
+  root.add(mesh);
+  // a soft contact shadow stretched along the low sun (the street's dynamic objects cast no shadow-map shadow): one more tiny draw
+  const shadowGeo = new THREE.PlaneGeometry(2.4, 0.62);
+  shadowGeo.rotateX(-Math.PI / 2);
+  shadowGeo.translate(0.98, 0.006, 0);
+  const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, fog: false, name: "walker-shadow" });
+  const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+  shadow.name = "walker-shadow";
+  shadow.renderOrder = 1;
+  shadow.raycast = () => {};
+  root.add(shadow);
+  /** Orient the shadow in world space for a walker group turned by `ry` about y. */
+  function setHeading(ry) { shadow.rotation.y = Math.atan2(-SUN_XZ.y, SUN_XZ.x) - ry; }
+  const gait = GAIT[id] || { scale: 1, amp: 0.4, arms: 0.7 };
+  const rest = Object.fromEntries(bones.map((b) => [b.name, b.position.clone()]));
+  const B = byName;
+  // one gait cycle (two steps) covers 2 x step length; phase in radians, 2 pi per cycle
+  const cycle = 2 * 2 * LEG * gait.scale * Math.sin(gait.amp);
+  /** Pose for walk phase `ph` (radians). */
+  function pose(ph) {
+    const A = gait.amp;
+    for (const [side, off] of [["L", 0], ["R", Math.PI]]) {
+      const p = ph + off;
+      const hip = A * Math.sin(p);                                                     // > 0: the leg is behind the body
+      const knee = 0.05 + 0.75 * Math.pow(Math.max(0, -Math.cos(p + 0.75)), 1.5);       // flexed in early / mid swing, straight at heel strike
+      const toeOff = 0.4 * Math.pow(Math.max(0, Math.sin(p - 0.25)), 4);               // the heel lifts at the end of the stance
+      B[`upLeg.${side}`].rotation.set(hip, 0, 0);
+      B[`lowLeg.${side}`].rotation.set(knee, 0, 0);
+      B[`foot.${side}`].rotation.set(-(hip + knee) * 0.9 + toeOff, 0, 0);
+      const arm = -gait.arms * hip;                                                    // the arm swings against the leg of its side
+      B[`upperArm.${side}`].rotation.set(arm, 0, (side === "L" ? 1 : -1) * 0.04);
+      B[`foreArm.${side}`].rotation.set(-(0.2 + 0.35 * Math.max(0, -arm)), 0, 0);
+      B[`hand.${side}`].rotation.set(-0.1, 0, 0);
+    }
+    const twist = 0.07 * Math.sin(ph);
+    B.hips.position.set(rest.hips.x, rest.hips.y + 0.028 * (Math.abs(Math.cos(ph)) - 0.6) * gait.scale, rest.hips.z);
+    B.hips.rotation.set(0.03, twist, 0.025 * Math.cos(ph));
+    B.spine.rotation.set(0.02, -twist * 0.6, -0.02 * Math.cos(ph));
+    B.chest.rotation.set(0.02, -twist * 0.7, 0);
+    B.neck.rotation.set(-0.03, twist * 0.2, 0);
+    B.head.rotation.set(-0.02, twist * 0.1, 0);
+  }
+  pose(0);
+  return { id, root, mesh, material, shadow, bones: byName, scale: gait.scale, cycle, pose, setHeading, dispose() { geometry.dispose(); material.dispose(); shadowGeo.dispose(); shadowMat.dispose(); } };
+}
+
+// Loads the walkers; resolves to [] if the files are missing (room.js then keeps its procedural figures).
+export async function loadWalkers(ids = WALKER_IDS, options = {}) {
+  const out = await Promise.all(ids.map((id) => loadWalker(id, options).catch((error) => { console.warn(`Walker "${id}" could not be loaded.`, error); return null; })));
+  return out.filter(Boolean);
+}

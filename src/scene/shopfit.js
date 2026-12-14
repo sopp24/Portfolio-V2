@@ -32,6 +32,41 @@ const SHOP_CARDS = [
   { fr: "NOUVEAUTÉS", en: "NEW IN" }, { fr: "COUPS DE CŒUR", en: "STAFF PICKS" }, { fr: "OCCASIONS", en: "SECOND-HAND" },
   { fr: "ÉDITIONS LIMITÉES", en: "LIMITED EDITIONS" }, { fr: "BACS À 5 €", en: "5 € CRATES" }
 ];
+// Prices written in marker on day-glo stars, and notes on strips of masking tape (the shop's own voice; exported for dressing.js, which
+// tapes the CD / cassette prices and the counter notes). Indices are stable: dressing.js refers to them by number.
+export const PRICE_STARS = ["5 €", "8 €", "10 €", "12 €", "3 €", "15 €"];
+export const TAPE_LABELS = [
+  { fr: "OCCASIONS 6 €", en: "USED 6 €" }, { fr: "2 POUR 15 €", en: "2 FOR 15 €" }, { fr: "RARE !", en: "RARE!" },
+  { fr: "MAXIS 45 T", en: "12\" SINGLES" }, { fr: "PRESSAGES ORIGINAUX", en: "ORIGINAL PRESSINGS" }, { fr: "ÉTAT TB · 9 €", en: "VG+ · 9 €" },
+  { fr: "CD · 6 €", en: "CDs · 6 €" }, { fr: "K7 · 3 €", en: "TAPES · 3 €" }, { fr: "ON RACHÈTE VOS VINYLES", en: "WE BUY RECORDS" },
+  { fr: "PAS DE CHÈQUE SANS PIÈCE D’IDENTITÉ", en: "NO CHEQUES WITHOUT ID" }
+];
+const DAYGLO = ["#ff8a1f", "#f4ff3a", "#ff4fa3", "#59ff5b", "#ffd21f", "#ff6a3d"];
+function drawPriceStar(g, x, y, W, H, price, i) {
+  const rand = rng(300 + i);
+  const cx = x + W / 2, cy = y + H / 2, R = Math.min(W, H) / 2 - 2, n = 14;
+  g.beginPath();
+  for (let k = 0; k < n * 2; k++) {
+    const a = (k / (n * 2)) * PI * 2 + i * .2, r = k % 2 ? R * (.74 + rand() * .05) : R * (.97 - rand() * .04);
+    g[k ? "lineTo" : "moveTo"](cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+  }
+  g.closePath(); g.fillStyle = DAYGLO[i % DAYGLO.length]; g.fill();
+  g.strokeStyle = "rgba(0,0,0,.18)"; g.lineWidth = Math.max(1, R * .03); g.stroke();
+  drawMarker(g, price, cx, cy + R * .2, { px: R * .62, color: "#15131c", maxW: R * 1.35, seed: 9 + i, slope: (rand() - .5) * .3 });
+}
+// a strip of masking tape, torn at both ends, lettered in black or red marker
+function drawTape(g, x, y, W, H, text, i) {
+  const rand = rng(400 + i);
+  const t = H * .12;
+  g.beginPath(); g.moveTo(x + t, y + t);
+  for (let k = 1; k <= 6; k++) g.lineTo(x + W - t - rand() * t, y + t + (H - 2 * t) * k / 6);
+  for (let k = 6; k >= 0; k--) g.lineTo(x + t + rand() * t, y + t + (H - 2 * t) * k / 6);
+  g.closePath();
+  const grad = g.createLinearGradient(0, y, 0, y + H); grad.addColorStop(0, "#f3e7c4"); grad.addColorStop(1, "#e2d2a6");
+  g.fillStyle = grad; g.fill();
+  g.strokeStyle = "rgba(120,96,50,.25)"; g.lineWidth = 1; g.stroke();
+  drawMarker(g, text, x + W / 2, y + H * .7, { px: H * .5, color: i % 3 === 2 ? MARKER_RED : "#16141d", maxW: W * .86, seed: 21 + i, slope: (rand() - .5) * .04 });
+}
 
 // ---------------------------------------------------------------------------------------------
 // Palette strips: one tiny swatch texture, every coloured strip of tape / trim is a box whose UVs point at one swatch -> one draw
@@ -305,6 +340,13 @@ function createShopAtlas(ctx, plan) {
   GOLD.forEach((v, i) => items.push({ key: "gold" + i, w: .42, h: .54, density: .75, draw: (g, x, y, W, H) => drawGoldRecord(g, x, y, W, H, v, i + 1) }));
   [{ label: PAL.coral, ring: PAL.sun }, { label: PAL.cyan, ring: PAL.paper }].forEach((v, i) => items.push({ key: "clock" + i, w: .38, h: .38, density: .75, draw: (g, x, y, W, H) => drawClock(g, x, y, W, H, v, i + 3) }));
   [0, 1].forEach((i) => items.push({ key: "stored" + i, w: .55, h: .16, density: .6, draw: (g, x, y, W, H) => drawStoredStrip(g, x, y, W, H, 90 + i) }));
+  // hand-written prices and notes (brief §3.3): day-glo price stars and strips of masking tape lettered in marker (localized). They are
+  // cells of this same atlas, so every one of them is free in draw calls (placed here on the crates, by dressing.js elsewhere).
+  PRICE_STARS.forEach((price, i) => items.push({ key: "price" + i, w: .1, h: .1, density: 1.4, draw: (g, x, y, W, H) => drawPriceStar(g, x, y, W, H, price, i) }));
+  TAPE_LABELS.forEach((label, i) => {
+    const n = Math.max(label.fr.length, label.en.length);
+    items.push({ key: "tape" + i, w: n > 14 ? .4 : n > 8 ? .27 : .19, h: .062, density: 1.2, draw: (g, x, y, W, H, lang) => drawTape(g, x, y, W, H, label[lang] || label.fr, i) });
+  });
   return createAtlas(ctx, items);
 }
 
@@ -390,7 +432,7 @@ function buildWallRuns(ctx, atlas) {
   const m = ctx.materials, B = ctx.batcher;
   const rand = rng(31);
   const cells = ctx.assets.decor.cells;
-  let cardIndex = 0;
+  let cardIndex = 0, tapeIndex = 0, starIndex = 0;
   for (const run of [WALL_RUNS.left, WALL_RUNS.right]) {
     const s = run.side, nx = -s;                           // nx: wall normal (into the room)
     const wallX = s < 0 ? ROOM.x0 : ROOM.x1;
@@ -413,7 +455,14 @@ function buildWallRuns(ctx, atlas) {
       if (i % 2 === 0) {
         const card = atlas.item("card" + (cardIndex++ % SHOP_CARDS.length));
         B.add(atlasPlane(card.w * .78, card.h * .78, card.cell), atlas.material, [ux + (rand() - .5) * .12, WALL_UNIT.rackTop + CRATE.frontFiller - card.h * .3, z1 + .004], [-.05, 0, (rand() - .5) * .06], { cast: false });
+      } else {
+        // the other crates get a price note on masking tape (the first six tape labels are crate prices)
+        const tape = atlas.item("tape" + (tapeIndex++ % 6));
+        B.add(atlasPlane(tape.w, tape.h, tape.cell), atlas.material, [ux - .08 + (rand() - .5) * .08, WALL_UNIT.rackTop + CRATE.frontFiller - tape.h * .55, z1 + .005], [-.05, 0, (rand() - .5) * .08], { cast: false });
       }
+      // and a day-glo price star on the front corner, toward the aisle
+      const star = atlas.item("price" + (starIndex++ % PRICE_STARS.length));
+      B.add(atlasPlane(star.w * .9, star.h * .9, star.cell), atlas.material, [ux + nx * (width / 2 - .07), WALL_UNIT.rackTop + CRATE.frontFiller - .035, z1 + .0065], [-.05, 0, rand() * PI], { cast: false });
     }
     // LP ledges: warm wood shelf + lip on small brackets, records displayed face-out leaning on the wall
     const len = run.z1 - run.z0, cz = (run.z0 + run.z1) / 2;
@@ -431,7 +480,8 @@ function buildWallRuns(ctx, atlas) {
         const z = run.z0 + (k + .5) * pitch + (rand() - .5) * .01;
         const cell = cells[Math.floor(rand() * cells.length)];
         const bottom = wallX + nx * (LEDGE.depth - .02);
-        ctx.batchDecor(atlasPlane(SLEEVE.size, SLEEVE.size, cell, rand() < .2), [bottom - nx * (SLEEVE.size / 2) * Math.sin(tilt), y + .011 + (SLEEVE.size / 2) * Math.cos(tilt), z], [-tilt, nx > 0 ? PI / 2 : -PI / 2, (rand() - .5) * .015]);
+        rand();   // (was a 20 % chance of a mirrored cover: mirrored lettering read as a bug; the draw is kept so the sequence stays put)
+        ctx.batchDecor(atlasPlane(SLEEVE.size, SLEEVE.size, cell), [bottom - nx * (SLEEVE.size / 2) * Math.sin(tilt), y + .011 + (SLEEVE.size / 2) * Math.cos(tilt), z], [-tilt, nx > 0 ? PI / 2 : -PI / 2, (rand() - .5) * .015]);
       }
     }
   }

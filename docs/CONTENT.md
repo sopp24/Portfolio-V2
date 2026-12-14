@@ -85,14 +85,22 @@ It is **generated** by `src/data/knowledge.js` from `projects.js`, `applications
 
 ## 10. Decorative artwork
 
-The fictional bands, posters, stickers and filler covers are generated in `src/scene/artwork.js` (`DECOR_BANDS`, `DECOR_PALETTES`, `POSTER_DEFS`, `drawStickerAtlas`). They are scenery, **not deliverables**: two posters ("Winehouse", "STORY.") and their info cards are labelled as fictional décor. Edit those arrays to change the look.
+The fictional bands, posters, stickers and filler covers are generated in `src/scene/artwork.js` (`DECOR_BANDS`, `DECOR_PALETTES`, `POSTER_DEFS`, `drawStickerAtlas`). They are scenery, **not deliverables**:
+
+- Three posters are décor nods to Adam's own projects ("Winehouse", "RAPMAP", "#JUGAR SI QUIERES"): a `project` field gives the id of the project record they point to. Their small print says "DÉCOR", the poster dialog says it again (FR / EN) and offers a "See the real project" button that takes the visitor to the real record. The other five posters are fictional bands.
+- A few stickers name projects too (`WINEHOUSE`, `RAPMAP`, `#JUGAR SI QUIERES`, `SWIM SYNC`, `EXPO DATA`, `SOPP24`): typographic shop stickers, not the projects' real identities.
+- **Davis Miles and STORY.** stay off the walls, posters and stickers while `confirmed: false` in `src/data/music.js` / `profile.music.projects`: they only appear as the two records on the About shelf, flagged "to confirm". (They used to be on a poster and a sticker; removed in Dec. 2026.)
+- Used-stock details are part of the decorative covers (`secondHand` in `artwork.js`): price stickers written in marker, ring wear, dog-eared corners, a mended seam. Project sleeves are never priced or damaged.
+- Hand-written prices and notes (`PRICE_STARS`, `TAPE_LABELS` in `src/scene/shopfit.js`, localized) and the shop dressing of `src/scene/dressing.js`: CDs and cassettes in the cube shelf, stickers on the furniture, and the shopkeeper's objects with a short story (cash register, Walkman, day-one photo, orders notebook, the "Winehouse" cassette easter egg). Their texts are in `src/core/i18n.js` (`story.<id>.title` / `.text`, FR and EN); they are décor stories about the fictional shop, never facts about Adam. Add one: an object in `dressing.js` (`storyRoot(ctx, "<id>", ...)`) and its two strings per language.
+
+Edit those arrays to change the look.
 
 ## 11. Provisional vs final
 
 | Item | State |
 | --- | --- |
 | Project sleeves, back covers, inner spreads | Generated, provisional (`visualStatus`). |
-| Decorative covers, posters, stickers | Generated scenery, permanent unless you change it. |
+| Decorative covers, posters, stickers, prices, shop dressing and its stories | Generated scenery, permanent unless you change it. |
 | Davis Miles / STORY. sleeves | Generated placeholders; visuals and details to confirm. |
 | App cases | Generated from name/category; no screenshots. |
 | CV, email, social links, Master 2 title/institution/date | Pending (`PROFILE_PENDING`). |

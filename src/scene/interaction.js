@@ -379,7 +379,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
       } else if (u.hoverLift) {
         root.position.y += .012 * u.hover;
         root.scale.multiplyScalar(1 + .03 * u.hover);
-      } else if (kind === "secret" || kind === "turntable" || kind === "about") {
+      } else if (kind === "secret" || kind === "turntable" || kind === "about" || kind === "story") {
         root.scale.multiplyScalar(1 + .035 * u.hover);
       }
     }

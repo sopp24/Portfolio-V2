@@ -158,10 +158,16 @@ export function renderContact(profile) {
   return root;
 }
 
-export function renderPoster(poster) {
+export function renderPoster(poster, { onProject = null } = {}) {
   const root = h("div", { class: "dialog-body" });
   root.append(h("p", { class: "kicker", text: "SIDE A · " + t("poster.title") }));
   root.append(h("h2", { id: "info-title", text: poster.title }));
   root.append(h("p", { text: t("poster.note") }));
+  // a décor nod to one of Adam's projects: point at the real thing (its record in the crates)
+  if (poster.project && onProject) {
+    const btn = h("button", { type: "button", class: "btn btn-primary", text: t("poster.seeProject") });
+    btn.addEventListener("click", () => onProject(poster.project));
+    root.append(h("p", null, btn));
+  }
   return root;
 }

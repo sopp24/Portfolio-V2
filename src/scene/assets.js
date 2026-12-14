@@ -3,13 +3,14 @@ import * as THREE from "three";
 import { drawDecorAtlas, drawPosterAtlas, drawStickerAtlas, drawAppCase, ensureFonts, tex, projectTheme, PALETTE } from "./artwork.js";
 import { textureFrom } from "./util.js";
 
-export async function buildAssets(quality, applications, onStep = () => {}) {
+export async function buildAssets(quality, applications, onStep = () => {}, lang = "fr") {
   await ensureFonts();
   onStep("fonts");
   const decor = drawDecorAtlas(quality.id === "low" ? 256 : 512);
   const decorTexture = textureFrom(decor.canvas, { srgb: true, repeat: false, anisotropy: quality.anisotropy });
   onStep("covers");
-  const poster = drawPosterAtlas(quality.id === "low" ? 256 : 512, quality.id === "low" ? 360 : 720);
+  const posterSize = quality.id === "low" ? [256, 360] : [512, 720];
+  const poster = drawPosterAtlas(...posterSize, 4, 2, lang);
   const posterTexture = textureFrom(poster.canvas, { srgb: true, repeat: false, anisotropy: quality.anisotropy });
   onStep("posters");
   const sticker = drawStickerAtlas(quality.id === "low" ? 128 : 256);
@@ -17,7 +18,8 @@ export async function buildAssets(quality, applications, onStep = () => {}) {
   onStep("stickers");
   return {
     decor: { ...decor, texture: decorTexture },
-    poster: { ...poster, texture: posterTexture },
+    // the posters' décor notices are localized: world.js registers `redraw` with the other localized textures
+    poster: { ...poster, texture: posterTexture, redraw: (l) => drawPosterAtlas(...posterSize, 4, 2, l).canvas },
     sticker: { ...sticker, texture: stickerTexture },
     applications
   };
