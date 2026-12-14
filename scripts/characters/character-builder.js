@@ -149,7 +149,7 @@ export function buildCharacter(def, lod = "hi") {
     min: [-0.12 * HS + hc[0], -0.27 * HS + hc[1], -0.14 * HS + hc[2]], max: [0.12 * HS + hc[0], 0.15 * HS + hc[1], 0.16 * HS + hc[2]],
     h: q.head.h, tris: q.head.tris, color: withAO(hcolor, headShape, { small: 0.006, large: 0.03, strength: def.headAO ?? 0.38 }), weights: headWeights(head, HS),
     // realism kit (P.mouthInner): open the lip seam (finer than a voxel) in the raw mesh, so the jaw parts the lips instead of stretching them
-    ...(head.P.mouthInner && !process.env.NOCUT ? { cut: lipSeamCut(head, HS) } : {}),
+    ...(head.P.mouthInner ? { cut: lipSeamCut(head, HS) } : {}),
     extra: {
       eyeCenters: head.eyeCenters.map((c) => [c[0] * HS + hc[0], c[1] * HS + hc[1], c[2] * HS + hc[2]]), headScale: HS,
       // realism kit (def.eyes.real): the runtime eyes take the globe radius and the lid lines from the head builder (head-local metres)

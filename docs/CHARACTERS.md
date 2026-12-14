@@ -22,7 +22,7 @@ famous people: no face is copied, nobody is named, no real brand logo is used).
 | --- | --- |
 | `scripts/characters/sdf.js`, `mesher.js`, `rig.js`, `bake-lib.js`, `util.js` | SDF primitives, surface-nets mesher, skeleton and weights, quantised writer |
 | `scripts/characters/parts.js` | shared parts: hands, torso/sleeves, legs, shoes, hair helpers, folds, baked AO, weights |
-| `scripts/characters/realism.js` | realism kit: face tone map, strand brows, hair coils / clumps / caps, `realHandPart` (five-finger hands), `beardPart` |
+| `scripts/characters/realism.js` | realism kit: face tone map, strand brows, hair coils / clumps / caps, `realHandPart` (five-finger hands), `beardDensity` / `beardShadow` / `beardPart`, `mouthInterior` (dental arch, tongue) |
 | `scripts/characters/garments.js` | shared garment helpers: torso / sleeve shapes, buttons and pins on a surface, `zoneWeights` (volume-based skinning), `jeansParts` |
 | `scripts/characters/character-builder.js` | LOD budgets (`LODS`, overridable per character with `def.lods`), brows, assembly of a character from its definition |
 | `scripts/characters/head.js`, `head-v2.js` | older shared face builders (realistic / stylised), kept for reference |
@@ -49,10 +49,28 @@ famous people: no face is copied, nobody is named, no real brand logo is used).
   cheeks, darker lids and crease, light-catching planes, mottling).
 * **Hands** (`def.hands = { real: true, size, width, curl, spread, thumbOut, palm, nail, knuckle }`): `realHandPart()`, five fingers with three
   phalanges, joint knuckles and metacarpal ridge, finger pads, raised nails, a thumb with a thenar web, lighter palms. Rigid on the hand bone.
-* **Beard** (`def.beard = { material, color, thick, moustache, relief, top, tris }`): `beardPart()`, a 1.5 mm shell over the skin inside a soft
-  mask (thin bare margin at the lips), skinned with the head's weights so it follows the jaw while talking.
+* **Beard** (`def.beard = { material, color, thick, moustache, relief, top, neck, tris }`): hair DENSITY, not a painted slab. `beardDensity()`
+  is the density field (dense in the middle, thinning over ~1-1.5 cm at the cheek line, the sideburns and the neckline, a little patchy, a
+  thin bare margin at the lips, nothing inside the mouth). `beardPart()` is a shell as thick as the density allows (~1.5 mm where dense, soft
+  lumps) that sinks under the skin where the density is low, so it surfaces gradually; its vertex colour is the skin under it and the bake
+  writes the density as an extra per-vertex byte (`spec.density`, read at runtime as the `density` attribute). The `beard` material draws
+  short hairs over the skin, as many as the density asks for (sparse at the edge up close, the average tone far away). `beardShadow()` puts
+  the faint shadow of the sparse hairs in the head's own colour, and the head surface is sunk 2.5 mm under the dense beard so the simplified
+  head mesh never pokes through the shell. Skinned with the head's weights: it follows the jaw while talking.
+* **Mouth interior** (`mouthInterior()`, used by all three heads): the upper and lower teeth as two bands on a curved dental arch (crown
+  separations, a darker translucent incisal edge, shading to shadow towards the back), ~2.8 mm apart at rest so the bake never fuses them; a
+  tongue; a cavity plus a thin vestibule behind the lips across the whole mouth. `P.mouthInner = { bite, zMax, halfW, mw, cutW }` makes the
+  jaw split sharp at the bite plane inside the mouth (`jawWeight`), lets the lip corners blend (they stretch like a commissure), and makes the
+  bake open the lip seam (finer than a voxel) in the raw mesh (`spec.cut`, border locked during simplification), so the jaw parts the lips
+  instead of stretching a membrane between them. The face down to the chin is rigid on the head bone (`headWeights`): a head pitch no longer
+  parts the lips.
 * **Hair**: `scatterRoots` + `coilLock` / `waveLock` + `hairPart` (tight curls), `clumpLock` (feathered locks); customer B's big curly hair
-  (`parts-visitor-b.js curlyVolumeHair`) is a volume made of curl clusters (a jittered cell field, spiral grooves) plus ringlets at the outline.
+  (`parts-visitor-b.js curlyVolumeHair`) is a volume made of rounded curl clusters (a smooth Voronoi field with a zero-slope rim, so clusters
+  meet in soft valleys instead of V creases that the low LOD faceted; a gentle spiral groove on hi only) plus plump ringlets at the outline.
+  Customer A's feathered hair takes the skin colour at the very edge of its shell (the stepped low-LOD edge disappears into the forehead).
+* **Tear lines** (runtime, `character.js tearLineGeometry`): a thin wet meniscus strip along the lower lid margin (and a thinner one under the
+  upper lid), drawn with the cornea's additive glossy material and parented to the lids (they blink with them). `def.eyes.tear` scales it
+  (0 = off); `def.eyes.caruncle`, `lidColor` set the tear-duct and lid-shell colours.
 * **Skinning**: garments use `zoneWeights()` (sleeve tube -> arm bones, body -> torso bones, a ~2 cm blend band at the armpit), so raised or
   forward arms never pull a cape of cloth off the torso.
 
@@ -74,7 +92,7 @@ kit (triplanar detail faded by pixel footprint, so nothing shimmers at shop dist
 | `wool` | felted wool (the cap): matte, soft sheen tinted by the dye, fine fibre bump |
 | `webbing` | woven straps: a fine weave bump (no crumpled fbm relief) |
 | `lining`, `gingham` | cotton prints drawn in the shader (a dot print, a gingham check) over plain vertex colours, faded to the print's mean tint by footprint (a vertex-colour print aliases at this density) |
-| `beard` | short facial hair: matte, a faint neutral sheen (a black beard stays black) |
+| `beard` | short beard / stubble: the vertex colour is the skin under the beard, the `density` attribute the hair density; short hairs (`stubbleTexture`, ~22 per 9 mm tile, ids thresholded by the density) drawn over the skin at close range with a fine hair bump, faded by pixel footprint to the Poisson-average tone; very rough, faint neutral sheen, polygon offset over the skin. Low tier: the average tone only |
 
 Tiers: `low` = no texture fetch and no clearcoat on fabrics/hair; `medium` = one triplanar fetch per detail layer; `high` = everything (pores
 included). `people.js` passes the shop's quality id to `loadCharacter()`.
@@ -133,5 +151,7 @@ panel (left dock on desktop, bottom sheet on phones) does not cover the face.
   at shop distance and in the chat zoom but clearly simpler than a hand-sculpted console character; "console NPC quality" is the ambition,
   not the claim. Stripes, check and print edges are vertex colours or shader prints, so they step slightly at close range on `lo`.
 * Cloth is skinned, not simulated; hair does not move.
-* Facial animation: blink, eye/head tracking, jaw while talking. No visemes or expression blend shapes.
+* Facial animation: blink, eye/head tracking, jaw while talking (up to ~8.6 deg). No visemes or expression blend shapes.
+* The opened lip seam is about one voxel wide at rest: very close up a thin muted line shows between the closed lips; on the low LOD a
+  couple of pixel-sized slivers can show at the mouth corners when the jaw is fully open.
 * Only verified with a software renderer (SwiftShader): no measurement on a real GPU.
