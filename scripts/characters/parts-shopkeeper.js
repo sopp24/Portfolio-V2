@@ -48,7 +48,7 @@ export function curlyHair(ctx, opt = {}) {
   const shell = hairShell(sk, line, { thick: 0.0085, thin: 0.0007, feather: 0.022, extra });
   const relief = (x, y, z) => {
     const n1 = noise3(x * 260, y * 260, z * 260), n2 = noise3(x * 120 + 3.1, y * 120, z * 120 + 1.7);
-    return (hi ? 0.0011 : 0.0016) * (1.3 * n1 * n1 + 0.7 * n2 - 0.75) * smoothstep(0.0, 0.012, y - line(x, z));
+    return (hi ? 0.0008 : 0.0012) * (1.3 * n1 * n1 + 0.7 * n2 - 0.75) * smoothstep(0.0, 0.012, y - line(x, z));
   };
   // the part of the root layer under the cap is cut away (hidden; it would only cost triangles)
   const cap = fromFn((x, y, z) => {
@@ -72,12 +72,13 @@ export function curlyHair(ctx, opt = {}) {
     const side = v3.cross(n, away);
     const ang = (rand() - 0.5) * 2 * (o.spread ?? 0.9);
     let dir = v3.add(v3.mul(away, Math.cos(ang)), v3.mul(side, Math.sin(ang)));
-    dir = v3.add(dir, v3.mul(n, (o.lift ?? 0.25) * (0.5 + rand())));
-    const k = 0.85 + 0.35 * rand();
+    // phase 6: tidy, close-cropped coils (no springy strays): low lift, a small even helix that hugs the head, finely sampled (no zig-zag)
+    dir = v3.add(dir, v3.mul(n, (o.lift ?? 0.1) * (0.5 + rand())));
+    const k = 0.9 + 0.2 * rand();
     locks.push(coilLock(surf, v3.sub(p, v3.mul(n, 0.003)), dir, {
-      len: (o.len ?? 0.016) * (0.8 + 0.5 * rand()) * (hi ? 1 : 1.1), grav: o.grav ?? 0.1, hover: (o.hover ?? 0.003) * S * (0.9 + 0.3 * rand()), step: hi ? 0.0024 : 0.0032,
-      A: 0.0026 * S * k * (rand() < 0.25 ? 0.5 : 1) * (o.amp ?? 1), wl: 0.0088 * S * (0.85 + 0.35 * rand()), phase: rand() * 6.28,
-      r: r0 * (o.r ?? 1) * (0.88 + 0.25 * rand()), tipCurl: rand() < 0.45 ? 0.6 : 0, lift: o.liftEnd ?? 0, seed: seed++
+      len: (o.len ?? 0.013) * (0.85 + 0.3 * rand()) * (hi ? 1 : 1.1), grav: o.grav ?? 0.08, hover: (o.hover ?? 0.0024) * S * (0.9 + 0.2 * rand()), step: hi ? 0.0015 : 0.0024,
+      A: 0.0021 * S * k * (o.amp ?? 1), wl: 0.0075 * S * (0.9 + 0.2 * rand()), phase: rand() * 6.28,
+      r: r0 * (o.r ?? 1) * (0.92 + 0.16 * rand()), tipCurl: rand() < 0.3 ? 0.4 : 0, lift: o.liftEnd ?? 0, seed: seed++
     }));
   };
   // 1) the mass below the cap band (temples, over and behind the ears, the back, the nape)
@@ -90,10 +91,10 @@ export function curlyHair(ctx, opt = {}) {
     sample: (r) => [(r() * 2 - 1) * 180, -48 + r() * 70],
     accept: ({ p }) => { const h = p[1] - line(p[0], p[2]); return h > -0.0005 && h < 0.012 && p[1] < capBandY(p[0], p[2]) - 0.002; }
   });
-  edge.forEach((r) => grow(r, { len: 0.012, grav: 0.3, lift: 0.1, spread: 0.8, r: 0.8, amp: 0.8, hover: 0.0022 }));
+  edge.forEach((r) => grow(r, { len: 0.01, grav: 0.25, lift: 0.05, spread: 0.8, r: 0.8, amp: 0.8, hover: 0.0019 }));
   // 3) a few springier coils escaping from under the band at the sides and the back (breaks the cap's edge)
   const escape = scatterRoots(surf, { count: Math.round(40 / S), minDist: 0.014, seed: seed + 7, C, sample: (r) => [(r() * 2 - 1) * 180, 5 + r() * 40], accept: ({ p }) => Math.abs(p[1] - (capBandY(p[0], p[2]) - 0.006)) < 0.006 && Math.abs(azOf(p[0], p[2])) > 0.75 });
-  escape.forEach((r) => grow(r, { len: 0.02, lift: 0.45, grav: 0.3, spread: 1.2, liftEnd: 0.25 }));
+  void escape; // phase 6: no springy strays any more (they read as frizz); the band's edge is broken by the mass itself
   // 4) loose curls falling on the forehead from under the band (and two at the temples)
   const fringe = [[-0.05, 0.5, 0.028], [-0.034, 0.2, 0.034], [-0.017, -0.1, 0.03], [0.0, 0.25, 0.036], [0.018, -0.25, 0.03], [0.035, 0.1, 0.033], [0.05, -0.4, 0.027]];
   const rF = hi ? 0.0019 : 0.0028;
@@ -107,7 +108,7 @@ export function curlyHair(ctx, opt = {}) {
   });
   const skinEdge = (opt.skin || [0.3, 0.205, 0.17]).map((v) => v * 0.62);
   const part = hairPart(ctx, {
-    name: "hair", cap, locks, k: hi ? 0.0016 : 0.0026, capK: hi ? 0.0024 : 0.0034,
+    name: "hair", cap, locks, k: hi ? 0.0019 : 0.0028, capK: hi ? 0.0026 : 0.0036,
     color: { root: [HAIR[0] * 0.5, HAIR[1] * 0.5, HAIR[2] * 0.52], base: HAIR, tip: [HAIR[0] * 1.45, HAIR[1] * 1.35, HAIR[2] * 1.3], var: 0.4 },
     h: q.hair.h, tris: q.hair.tris, error: hi ? 0.012 : 0.02,
     bounds: { min: [-0.125, -0.075, -0.16], max: [0.125, 0.1, 0.14] },

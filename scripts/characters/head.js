@@ -142,9 +142,18 @@ export function buildHead(opts = {}) {
 export function jawWeight(p, P) {
   const my = P && P.mouthY !== undefined ? P.mouthY : -0.0628;
   const below = smoothstep(my + 0.0053, my - 0.0117, p[1]);        // lower lip level and under
-  const lipZone = smoothstep(0.012, 0.0, Math.abs(p[1] - my)) * (p[1] < my ? 1 : 0.0); // lower lip belongs to the jaw
+  const M = P && P.mouthInner;
+  // lower lip belongs to the jaw; with P.mouthInner (realism kit) the mouth corners blend (they stretch like a commissure instead of tearing)
+  const lipZone = smoothstep(0.012, 0.0, Math.abs(p[1] - my)) * (p[1] < my ? 1 : 0.0) * (M && M.mw ? 1 - smoothstep(M.mw * 0.72, M.mw * 1.12, Math.abs(p[0])) : 1);
   const front = smoothstep(-0.045, 0.0, p[2]);
   const neckFade = 1 - smoothstep(my - 0.0472, my - 0.0972, p[1]);
   const side = 1 - smoothstep(0.062, 0.085, Math.abs(p[0]));
-  return clamp(Math.max(below, lipZone) * front * neckFade * (0.55 + 0.45 * side), 0, 1);
+  const outer = clamp(Math.max(below, lipZone) * front * neckFade * (0.55 + 0.45 * side), 0, 1);
+  // realism kit (P.mouthInner = { bite, zMax, halfW }): inside the mouth (behind the lips, around the teeth) the split between the skull and the
+  // jaw is sharp at the bite plane, so the upper teeth stay with the head and the lower teeth / tongue go with the jaw (no stretched tooth band)
+  if (!M) return outer;
+  const inner = smoothstep(M.bite + 0.0004, M.bite - 0.0004, p[1]);
+  const k = smoothstep(M.zMax, M.zMax - 0.004, p[2]) * (1 - smoothstep(M.halfW, M.halfW + 0.008, Math.abs(p[0]))) *
+    smoothstep(my - 0.016, my - 0.012, p[1]) * (1 - smoothstep(my + 0.012, my + 0.016, p[1]));
+  return mix(outer, inner, k);
 }

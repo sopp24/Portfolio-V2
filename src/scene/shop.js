@@ -5,25 +5,35 @@
 //   shop.json  material table, lightmap files + scale, the same anchors / colliders
 //   lightmap-2k.webp / lightmap-1k.webp   srgb(irradiance / scale)
 //   tex/*.jpg  tiling CC0 textures (assets/shop/CREDITS.md), *-512 variants for the low tier
+//   lightmap-ext.webp (-512)              the exterior atlas: the storefront, the building's facade, the pavement and the street, baked
+//              with daylight (sun + physical sky); materials with `lightmap: "ext"` (not dimmed with the shop lights)
+//   light-volume.webp                     the light of the crates on a 3D grid (scripts/blender/volume.py): the filler sleeves and the
+//              project records standing in the crates take their diffuse light from it (patchVolumeMaterial), so they sit in the bake
+//   tex/sky.jpg                           the sky backdrop (Blender's physical sky + drawn clouds, the sky of the bake)
 // Lightmapped materials take their diffuse light from the lightmap only: the shader drops the image-based diffuse and the real-time
 // lights' diffuse term (both are already in the bake), and keeps their SPECULAR (track spots glinting on the sealed floor, the room probe
-// reflected by wood and leather). Dynamic objects (records, apps, characters) are lit by the probe captured from this shop + a few spots.
+// reflected by wood and leather). Dynamic objects (apps, characters) are lit by the probe captured from this shop + a few spots.
 import * as THREE from "three";
 import { GLTFLoader, MeshoptDecoder } from "three-addons";
 import { makeNeonMaterial } from "./materials.js";
 import { NEON } from "./room.js";
+import { createCanvas } from "./util.js";
+import { FONT } from "./artwork.js";
 
 const BASE = new URL("../../assets/shop/", import.meta.url);
 
 // lights_fragment_maps without the IBL diffuse (the bake holds the indirect light); direct lights keep their specular only
 const MAPS_NO_IBL_DIFFUSE = THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "");
-export function patchBakedMaterial(material) {
+// Exterior surfaces (sunLit): the real-time sun casts no shadow in the baked shop, so its glint is kept only where the bake says the sun
+// reaches (the daylight atlas is several times brighter in the sun than in the shade).
+export function patchBakedMaterial(material, { sunLit = false } = {}) {
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <lights_fragment_maps>", MAPS_NO_IBL_DIFFUSE)
-      .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n\treflectedLight.directDiffuse *= 0.0;");
+      .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n\treflectedLight.directDiffuse *= 0.0;" +
+        (sunLit ? "\n\treflectedLight.directSpecular *= smoothstep( 0.32, 0.75, dot( lightMapTexel.rgb, vec3( 0.3, 0.59, 0.11 ) ) );" : ""));
   };
-  material.customProgramCacheKey = () => "bakedLM";
+  material.customProgramCacheKey = () => (sunLit ? "bakedLMsun" : "bakedLM");
   material.userData.baked = true;
   return material;
 }
@@ -58,6 +68,139 @@ function remapAtlasUVs(geometry, atlas) {
   geometry.setAttribute("uv", new THREE.BufferAttribute(arr, 2));
 }
 
+// The fascia over the storefront: gilded lettering on the shopfront's green paint, a double gold line, the small print at both ends.
+// Painted here (not baked into a file) so it uses the site's display face; the GLB's `x_sign` quad carries it, lit by the exterior bake.
+export function drawFascia(width = 2048) {
+  const W = width, H = Math.round(width * .0752);     // the board is 7.7 x 0.58 m
+  const c = createCanvas(W, H), g = c.getContext("2d");
+  g.fillStyle = "#2c4b3c"; g.fillRect(0, 0, W, H);
+  const grain = g.createLinearGradient(0, 0, 0, H);
+  grain.addColorStop(0, "rgba(255,255,255,.05)"); grain.addColorStop(.5, "rgba(0,0,0,0)"); grain.addColorStop(1, "rgba(0,0,0,.12)");
+  g.fillStyle = grain; g.fillRect(0, 0, W, H);
+  const gold = (y0, y1) => { const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, "#f1d48f"); gr.addColorStop(.45, "#c99a45"); gr.addColorStop(.55, "#b2832f"); gr.addColorStop(1, "#e2bd6c"); return gr; };
+  // double line, inset from the brackets that cover the ends of the board
+  const ins = W * .045;
+  g.strokeStyle = gold(0, H); g.lineWidth = H * .028; g.strokeRect(ins, H * .1, W - ins * 2, H * .8);
+  g.lineWidth = H * .01; g.strokeRect(ins + H * .06, H * .16, W - ins * 2 - H * .12, H * .68);
+  g.textAlign = "center"; g.textBaseline = "middle";
+  const title = "SIDE A RECORDS";
+  let px = H * .5;
+  g.font = `900 ${px}px ${FONT.display}`;
+  while (g.measureText(title).width > W * .6 && px > 10) { px -= 2; g.font = `900 ${px}px ${FONT.display}`; }
+  // engraved gilding: a dark offset, then the gold face, then a fine light edge on top
+  g.fillStyle = "rgba(10,20,14,.7)"; g.fillText(title, W / 2 + H * .012, H * .53 + H * .016);
+  g.fillStyle = gold(H * .28, H * .78); g.fillText(title, W / 2, H * .53);
+  g.lineWidth = Math.max(1, H * .006); g.strokeStyle = "rgba(255,240,200,.55)"; g.strokeText(title, W / 2, H * .53);
+  const small = (text, x) => {
+    let sp = H * .15;
+    g.font = `700 ${sp}px ${FONT.ui}`;
+    while (g.measureText(text).width > W * .14 && sp > 8) { sp -= 1; g.font = `700 ${sp}px ${FONT.ui}`; }
+    g.fillStyle = gold(H * .4, H * .62); g.fillText(text, x, H * .52);
+  };
+  small("PROJECTS STORE", W * .135); small("ADAM SOPPELSA", W * .865);
+  for (const x of [W * .225, W * .775]) { g.fillStyle = gold(H * .45, H * .6); g.beginPath(); g.arc(x, H * .52, H * .035, 0, Math.PI * 2); g.fill(); }
+  return c;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Light volume (scripts/blender/volume.py): irradiance on a 3D grid over the crates, for faces looking toward the entrance (+z) and
+// toward the back (-z). Materials patched with patchVolumeMaterial take their diffuse light from it inside the grid (the image-based
+// diffuse and the real-time lights' diffuse fade out there; the specular stays, darkened in the crevices) and fall back to the regular
+// lighting outside it (a record carried to the camera).
+// The crevice term: a sleeve standing in a stack only shows the top of its faces (the neighbours cover the rest); faces flagged as
+// exposed (the front of the first sleeve, the back of the last) are lit in full. Fillers carry the flags per instance (instanceExposed),
+// records per material (userData.volExposed).
+// ---------------------------------------------------------------------------------------------
+function decodeVolume(image, def) {
+  const [nx, ny, nz] = def.size, [cols, rows] = def.tiles;
+  const W = cols * nx;
+  const c = createCanvas(image.width, image.height), g = c.getContext("2d", { willReadFrequently: true });
+  g.drawImage(image, 0, 0);
+  const px = g.getImageData(0, 0, image.width, image.height).data;
+  const lut = new Uint16Array(256);
+  for (let i = 0; i < 256; i++) { const v = i / 255; lut[i] = THREE.DataUtils.toHalfFloat(v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4)); }
+  const one = THREE.DataUtils.toHalfFloat(1);
+  return [0, 1].map((set) => {
+    const data = new Uint16Array(nx * ny * nz * 4);
+    for (let k = 0; k < nz; k++) {
+      const cx = (k % cols) * nx, r = Math.floor(k / cols);
+      for (let y = 0; y < ny; y++) {
+        const row = set * rows * ny + r * ny + (ny - 1 - y);
+        for (let x = 0; x < nx; x++) {
+          const si = (row * W + cx + x) * 4, di = ((k * ny + y) * nx + x) * 4;
+          data[di] = lut[px[si]]; data[di + 1] = lut[px[si + 1]]; data[di + 2] = lut[px[si + 2]]; data[di + 3] = one;
+        }
+      }
+    }
+    const t = new THREE.Data3DTexture(data, nx, ny, nz);
+    t.format = THREE.RGBAFormat; t.type = THREE.HalfFloatType;
+    t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.wrapS = t.wrapT = t.wrapR = THREE.ClampToEdgeWrapping;
+    t.generateMipmaps = false; t.unpackAlignment = 1; t.needsUpdate = true;
+    return t;
+  });
+}
+
+const VOL_VERT_HEAD = /* glsl */`
+varying vec3 vVolPos;
+varying vec3 vVolLocal;
+varying vec3 vVolLocalN;
+#ifdef VOL_INSTANCED
+attribute vec2 instanceExposed;
+varying vec2 vVolExposed;
+#endif`;
+const VOL_VERT_BODY = /* glsl */`
+{
+  vec4 volP = vec4( transformed, 1.0 );
+  #ifdef USE_INSTANCING
+  volP = instanceMatrix * volP;
+  #endif
+  vVolPos = ( modelMatrix * volP ).xyz;
+  vVolLocal = position;
+  vVolLocalN = normal;
+  #ifdef VOL_INSTANCED
+  vVolExposed = instanceExposed;
+  #endif
+}`;
+const VOL_FRAG_HEAD = /* glsl */`
+uniform highp sampler3D volFront;
+uniform highp sampler3D volBack;
+uniform vec3 volMin;
+uniform vec3 volMax;
+uniform float volIntensity;
+uniform float volCrevice;
+uniform vec2 volExposed;
+varying vec3 vVolPos;
+varying vec3 vVolLocal;
+varying vec3 vVolLocalN;
+#ifdef VOL_INSTANCED
+varying vec2 vVolExposed;
+#endif`;
+// computed at the top of lights_fragment_maps: volK (how much the volume replaces the regular light), volIrr, volAO
+const VOL_FRAG_LIGHT = /* glsl */`
+vec3 volUvw = ( vVolPos - volMin ) / ( volMax - volMin );
+vec3 volEdge = smoothstep( vec3( 0.0 ), vec3( 0.04 ), volUvw ) * smoothstep( vec3( 1.0 ), vec3( 0.96 ), volUvw );
+float volK = volEdge.x * volEdge.y * volEdge.z;
+vec3 volWn = inverseTransformDirection( normal, viewMatrix );
+float volF = smoothstep( -0.35, 0.35, volWn.z );
+vec3 volIrr = mix( texture( volBack, volUvw ).rgb, texture( volFront, volUvw ).rgb, volF ) * volIntensity;
+#ifdef VOL_INSTANCED
+vec2 volExp = vVolExposed;
+#else
+vec2 volExp = volExposed;
+#endif
+float volT = clamp( vVolLocal.y / VOL_SLEEVE + 0.5, 0.0, 1.0 );
+float volCrev = mix( volCrevice, 1.0, pow( smoothstep( 0.55, 1.0, volT ), 1.6 ) );
+float volAO = volCrev;
+if ( vVolLocalN.z > 0.5 ) volAO = mix( volCrev, 1.0, volExp.x );
+else if ( vVolLocalN.z < -0.5 ) volAO = mix( volCrev, 1.0, volExp.y );
+else if ( vVolLocalN.y > 0.5 ) volAO = 1.0;
+irradiance += volIrr * volAO * volK;
+`;
+
+const EXT_INSIDE = 1.0;   // how much brighter the street reads from inside the shop than from the pavement
+const MAPS_VOLUME = THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "iblIrradiance += getIBLIrradiance( geometryNormal ) * ( 1.0 - volK );");
+
 export async function loadBakedShop(ctx) {
   const { quality, assets } = ctx;
   const low = quality.id === "low";
@@ -70,11 +213,19 @@ export async function loadBakedShop(ctx) {
   const lowSet = new Set(manifest.textures.low || []);
   const texUrl = (name) => new URL(`${manifest.textures.dir}/${name}${low && lowSet.has(name) ? manifest.textures.lowSuffix : ""}.jpg`, BASE).href;
 
-  const [gltf, lightMap] = await Promise.all([
+  const extDef = manifest.lightmapExt || null;
+  const extFile = extDef ? extDef.files[low ? "512" : "1024"] || extDef.files["1024"] : null;
+  const volDef = manifest.volume || null;
+  const loadImage = (url) => new Promise((resolve, reject) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = url; });
+  const [gltf, lightMap, extLightMap, volImage, skyMap] = await Promise.all([
     gltfLoader.loadAsync(new URL(manifest.glb, BASE).href),
-    loadTexture(texLoader, new URL(lmFile, BASE).href, { srgb: true, anisotropy: 1, channel: 1 })
+    loadTexture(texLoader, new URL(lmFile, BASE).href, { srgb: true, anisotropy: 1, channel: 1 }),
+    extFile ? loadTexture(texLoader, new URL(extFile, BASE).href, { srgb: true, anisotropy: 1, channel: 1 }).catch(() => null) : null,
+    volDef ? loadImage(new URL(volDef.file, BASE).href).catch(() => null) : null,
+    manifest.sky ? loadTexture(texLoader, texUrl(manifest.sky.map), { srgb: true, anisotropy: 1 }).catch(() => null) : null
   ]);
   lightMap.generateMipmaps = true;
+  if (skyMap) { skyMap.flipY = true; skyMap.needsUpdate = true; }
 
   // textures used by the materials (normal / roughness maps are skipped on the low tier)
   const wanted = new Map();
@@ -90,9 +241,18 @@ export async function loadBakedShop(ctx) {
   }));
 
   const LM_BASE = Math.PI * manifest.lightmap.scale;      // three.js: indirect diffuse = lightMap * intensity * albedo / PI
-  const state = { level: 1, gain: manifest.lightmap.gain ?? 1 };
+  const EXT_BASE = Math.PI * (extDef?.scale ?? 1) * (extDef?.gain ?? 1);
+  const state = { level: 1, gain: manifest.lightmap.gain ?? 1, inside: 0 };
   const lit = [], emissive = [], neon = [];
   const materials = new Map();
+  let fascia = null;
+  const fasciaTexture = () => {
+    if (fascia) return fascia;
+    fascia = new THREE.CanvasTexture(drawFascia(low ? 1024 : 2048));
+    fascia.colorSpace = THREE.SRGBColorSpace; fascia.anisotropy = quality.anisotropy; fascia.flipY = false;
+    ctx.owned.push(fascia);
+    return fascia;
+  };
   const makeMaterial = (name) => {
     if (materials.has(name)) return materials.get(name);
     const def = manifest.materials[name] || { color: [.7, .7, .7], roughness: .8 };
@@ -102,23 +262,26 @@ export async function loadBakedShop(ctx) {
       ctx.neonMaterials.push(mat); ctx.owned.push(mat);
       neon.push(mat);
     } else if (def.emissive || def.emissiveMap) {
-      mat = new THREE.MeshBasicMaterial({ name, map: textures.get(def.emissiveMap) || null, fog: false });
+      mat = new THREE.MeshBasicMaterial({ name, map: textures.get(def.emissiveMap) || null, fog: !!def.fog });
       mat.userData.emissive = new THREE.Color(...(def.emissive || [1, 1, 1]));
       mat.userData.intensity = def.intensity ?? 1;
       mat.userData.ramp = name === "tube" || name === "lens";
+      mat.userData.outside = name.startsWith("x_");
       mat.color.copy(mat.userData.emissive).multiplyScalar(mat.userData.intensity);
       emissive.push(mat);
     } else {
       const atlas = def.atlas === "decor" ? assets.decor : def.atlas === "poster" ? assets.poster : null;
+      const ext = def.lightmap === "ext" && extLightMap;
       mat = new THREE.MeshStandardMaterial({
         name, color: new THREE.Color(...(def.color || [1, 1, 1])), roughness: def.roughness ?? .8, metalness: def.metalness ?? 0,
-        map: atlas ? atlas.texture : textures.get(def.map) || null,
+        map: atlas ? atlas.texture : def.atlas === "sign" ? fasciaTexture() : textures.get(def.map) || null,
         normalMap: textures.get(def.normalMap) || null, roughnessMap: textures.get(def.roughnessMap) || null,
-        lightMap, lightMapIntensity: LM_BASE, envMapIntensity: def.envMapIntensity ?? (def.reflective ? .9 : .55)
+        lightMap: ext ? extLightMap : lightMap, lightMapIntensity: ext ? EXT_BASE : LM_BASE, envMapIntensity: def.envMapIntensity ?? (def.reflective ? .9 : .55)
       });
       if (mat.normalMap) mat.normalScale.setScalar(def.normalScale ?? .6);
       mat.userData.lightMapGain = def.lightMapGain ?? 1;      // per-material trim of the bake (manifest)
-      patchBakedMaterial(mat);
+      mat.userData.exterior = !!ext;                          // the daylight atlas: never dimmed with the shop lights
+      patchBakedMaterial(mat, { sunLit: !!ext });
       lit.push(mat);
     }
     ctx.owned.push(mat);
@@ -139,7 +302,8 @@ export async function loadBakedShop(ctx) {
     const name = o.material?.name || "";
     o.material.dispose?.();
     const mat = makeMaterial(name);
-    if (manifest.materials[name]?.atlas) remapAtlasUVs(o.geometry, manifest.materials[name].atlas === "decor" ? assets.decor : assets.poster);
+    const atlasName = manifest.materials[name]?.atlas;
+    if (atlasName === "decor" || atlasName === "poster") remapAtlasUVs(o.geometry, atlasName === "decor" ? assets.decor : assets.poster);
     o.material = mat;
     o.castShadow = false; o.receiveShadow = false;
     o.userData.bakedMaterial = name;
@@ -152,12 +316,31 @@ export async function loadBakedShop(ctx) {
   if (!anchors.size) for (const [k, v] of Object.entries(manifest.anchors || {})) anchors.set(k, { position: new THREE.Vector3(v[0], v[1], v[2]), scale: v[3] ?? 1 });
   if (!colliders.length) colliders.push(...(manifest.colliders || []));
 
+  // the light volume of the crates (see decodeVolume / patchVolumeMaterial)
+  let volume = null;
+  if (volDef && volImage) {
+    try {
+      const [front, back] = decodeVolume(volImage, volDef);
+      ctx.owned.push(front, back);
+      volume = {
+        def: volDef,
+        uniforms: {
+          volFront: { value: front }, volBack: { value: back },
+          volMin: { value: new THREE.Vector3(...volDef.min) }, volMax: { value: new THREE.Vector3(...volDef.max) },
+          volIntensity: { value: LM_BASE }, volCrevice: { value: .14 }
+        }
+      };
+    } catch (error) { console.warn("Light volume unavailable.", error); volume = null; }
+  }
   const apply = () => {
     const k = state.level;
     // closed shop: daylight only (about a quarter of the bake), lights on: the full bake
-    for (const m of lit) m.lightMapIntensity = LM_BASE * (m.userData.lightMapGain ?? 1) * state.gain * (.26 + .74 * k);
+    // the street seen from inside reads brighter than the shop (daylight), like the eye adapted to the interior (world.js eye adaptation)
+    const out = 1 + EXT_INSIDE * state.inside;
+    for (const m of lit) m.lightMapIntensity = m.userData.exterior ? EXT_BASE * (m.userData.lightMapGain ?? 1) * out : LM_BASE * (m.userData.lightMapGain ?? 1) * state.gain * (.26 + .74 * k);
+    if (volume) volume.uniforms.volIntensity.value = LM_BASE * state.gain * (.26 + .74 * k);
     for (const m of emissive) {
-      const on = m.userData.ramp ? .05 + .95 * k : 1;
+      const on = m.userData.ramp ? .05 + .95 * k : m.userData.outside ? out : 1;
       m.color.copy(m.userData.emissive).multiplyScalar(m.userData.intensity * on);
     }
   };
@@ -167,6 +350,9 @@ export async function loadBakedShop(ctx) {
     floor: meshes.find((o) => o.userData.bakedMaterial === "floor") || null,
     anchor: (name) => anchors.get(name)?.position.clone() || null,
     setLevel(k) { state.level = k; apply(); },
+    // world.js eye adaptation: 0 on the pavement, 1 inside the shop
+    setInside(k) { if (Math.abs(k - state.inside) < 1e-3) return; state.inside = k; apply(); },
+    exteriorBoost: () => 1 + EXT_INSIDE * state.inside,
     setGain(g) { state.gain = g; apply(); },
     // the baked look for procedural fixtures (no lightmap UVs there): same textures on a regular material, lit by the probe + spots
     plainMaterial(name) {
@@ -180,8 +366,37 @@ export async function loadBakedShop(ctx) {
       return mat;
     },
     getColliders: () => colliders.map(({ x0, z0, x1, z1, name }) => ({ x0, z0, x1, z1, name })),
+    skyMap,
+    volume,
+    // the outside's meshes (exterior atlas + the unlit facades across the street): world.js hides them while the storefront is out of view
+    exteriorMeshes: meshes.filter((o) => o.userData.bakedMaterial?.startsWith("x_")),
+    // records and filler sleeves standing in the crates: diffuse light from the baked light volume (see VOL_FRAG_LIGHT)
+    patchVolumeMaterial(material, { instanced = false, exposed = [0, 0] } = {}) {
+      if (!volume || !material || material.userData.volumePatched) return material;
+      material.userData.volumePatched = true;
+      material.userData.volExposed = new THREE.Vector2(...exposed);
+      const prev = material.onBeforeCompile, prevKey = material.customProgramCacheKey?.bind(material);
+      material.onBeforeCompile = (shader, renderer) => {
+        prev?.call(material, shader, renderer);
+        Object.assign(shader.uniforms, volume.uniforms, { volExposed: { value: material.userData.volExposed } });
+        shader.defines = { ...(shader.defines || {}), VOL_SLEEVE: "0.314" };
+        if (instanced) shader.defines.VOL_INSTANCED = "";
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", "#include <common>\n" + VOL_VERT_HEAD)
+          .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\n" + VOL_VERT_BODY);
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", "#include <common>\n" + VOL_FRAG_HEAD)
+          .replace("#include <lights_fragment_maps>", VOL_FRAG_LIGHT + "\n" + MAPS_VOLUME)
+          .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n\treflectedLight.directDiffuse *= 1.0 - volK;\n\treflectedLight.directSpecular *= mix( 1.0, volAO, volK );\n\treflectedLight.indirectSpecular *= mix( 1.0, volAO, volK );");
+      };
+      material.customProgramCacheKey = () => (prevKey ? prevKey() : "") + "|vol" + (instanced ? "I" : "");
+      material.needsUpdate = true;
+      return material;
+    },
     // dynamic objects pick up the shop's light from the environment: give every glossy material that had the daylight stand-in the probe
-    setEnvironment(texture) { for (const m of lit) m.envMap = texture; }
+    setEnvironment(texture) { for (const m of lit) if (!m.userData.exterior) m.envMap = texture; },
+    // the outside reflects the daylight environment, not the shop's interior probe
+    setExteriorEnvironment(texture) { for (const m of lit) if (m.userData.exterior) m.envMap = texture; }
   };
 }
 

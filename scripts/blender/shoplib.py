@@ -36,6 +36,7 @@ class Part:
         self.faces = []        # list of tuples of vertex indices
         self.uvs = []          # list of lists of (u, v), one per face corner
         self.lm = []           # lightmap texel-density factor per face
+        self.density = 1.0     # extra density factor for the faces added next (Builder.density: far / hidden surfaces get fewer texels)
 
     def add_face(self, pts, uvs):
         # texel density: thin edges (board thickness) and tiny faces take little lightmap space, big surfaces get the texels
@@ -47,7 +48,7 @@ class Part:
             k = .35
         elif area < .006:
             k = .55
-        self.lm.append(k)
+        self.lm.append(k * self.density)
         base = len(self.verts)
         self.verts.extend([tuple(map(float, p)) for p in pts])
         self.faces.append(tuple(range(base, base + len(pts))))
@@ -75,11 +76,33 @@ class Builder:
     def __init__(self):
         self.parts = {}          # material -> Part
         self.groups = {}         # material -> lightmap density group name (ceiling, hidden, ...)
+        self.density = 1.0       # lightmap texel-density factor applied to every face added while it is set
 
     def part(self, mat):
         if mat not in self.parts:
             self.parts[mat] = Part()
+        self.parts[mat].density = self.density
         return self.parts[mat]
+
+    def wall(self, mat, plane, a0, a1, b0, b1, holes=(), tile=1.0, facing=1, grain="x"):
+        """A flat wall rectangle with rectangular holes, split into the grid of the hole edges (cells inside a hole are skipped).
+        plane = ("z", value) (a, b = x, y; facing +1 = normal +z) or ("x", value) (a, b = z, y; facing +1 = normal +x)."""
+        axis, at = plane
+        xs = sorted({a0, a1, *[v for h in holes for v in (h[0], h[1]) if a0 < v < a1]})
+        ys = sorted({b0, b1, *[v for h in holes for v in (h[2], h[3]) if b0 < v < b1]})
+        for i in range(len(xs) - 1):
+            for j in range(len(ys) - 1):
+                ca, cb = (xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2
+                if any(h[0] <= ca <= h[1] and h[2] <= cb <= h[3] for h in holes):
+                    continue
+                xa, xb, ya, yb = xs[i], xs[i + 1], ys[j], ys[j + 1]
+                if axis == "z":
+                    pts = [(xa, ya, at), (xb, ya, at), (xb, yb, at), (xa, yb, at)] if facing > 0 else [(xb, ya, at), (xa, ya, at), (xa, yb, at), (xb, yb, at)]
+                    n = (0, 0, facing)
+                else:
+                    pts = [(at, ya, xb), (at, ya, xa), (at, yb, xa), (at, yb, xb)] if facing > 0 else [(at, ya, xa), (at, ya, xb), (at, yb, xb), (at, yb, xa)]
+                    n = (facing, 0, 0)
+                self.part(mat).add_face(pts, box_uv(pts, np.array(n, dtype=np.float64), tile, grain))
 
     # ---- primitives (sizes and positions in three.js metres)
     def box(self, mat, size, center, rot=(0, 0, 0), tile=1.0, grain="x", faces="all", uv_offset=(0.0, 0.0)):
@@ -203,7 +226,14 @@ def make_mesh_object(name, part, mat_name, collection, merge=False, lm_factor=1.
     if merge:                      # weld coincident corners (bevels and smooth shading need connected faces; UVs stay per corner)
         bm = bmesh.new()
         bm.from_mesh(me)
-        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+        dens = np.array(part.lm, np.float32) * lm_factor
+        bm.faces.ensure_lookup_table()
+        if merge == "density" and len(dens) == len(bm.faces):     # only between faces of the same lightmap density (scale_uv_islands)
+            groups = [list({v for i in np.nonzero(dens == k)[0] for v in bm.faces[int(i)].verts}) for k in np.unique(dens)]
+            for vs in groups:
+                bmesh.ops.remove_doubles(bm, verts=vs, dist=1e-5)
+        else:
+            bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
         bm.to_mesh(me)
         bm.free()
     obj = bpy.data.objects.new(name, me)

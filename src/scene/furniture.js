@@ -298,11 +298,13 @@ export function buildWindowDisplay(ctx, assets) {
   const B = ctx.batcher, m = ctx.materials;
   const cx = (FRONT.windowA.x0 + FRONT.windowA.x1) / 2;
   const y = FRONT.sill + .05;
-  const ink = pickMat(m, "paintedInk", "paintedGreen");
-  B.box(2.7, .22, .5, pickMat(m, "lacquerViolet", "paintedViolet"), [cx, y + .11, ROOM.zFront - .3], [0, 0, 0], { bevel: .01 });
+  // baked shop: stained-wood plinth and riser, black metal record stands (the shop's joinery); procedural shop: the v2 lacquer blocks
+  const baked = ctx.baked;
+  const ink = baked ? m.blackMetal : pickMat(m, "paintedInk", "paintedGreen");
+  B.box(2.7, .22, .5, baked ? baked.plainMaterial("wood_dark") : pickMat(m, "lacquerViolet", "paintedViolet"), [cx, y + .11, ROOM.zFront - .3], [0, 0, 0], { bevel: .01, grain: "x" });
   // coral, not sun: a pale-yellow lacquer clips to white where the sun lands on it (the stage sits right in the beam)
-  B.box(2.0, .22, .4, pickMat(m, "lacquerCoral", "paintedCoral"), [cx, y + .33, ROOM.zFront - .35], [0, 0, 0], { bevel: .01 });
-  B.box(2.74, .03, .54, ink, [cx, y + .005, ROOM.zFront - .3], [0, 0, 0], { bevel: .004 });
+  B.box(2.0, .22, .4, baked ? baked.plainMaterial("wood") : pickMat(m, "lacquerCoral", "paintedCoral"), [cx, y + .33, ROOM.zFront - .35], [0, 0, 0], { bevel: .01, grain: "x" });
+  B.box(2.74, .03, .54, baked ? baked.plainMaterial("wood_dark") : ink, [cx, y + .005, ROOM.zFront - .3], [0, 0, 0], { bevel: .004 });
   for (let i = 0; i < 7; i++) {
     const ref = assets.decor.cells[(i * 3) % assets.decor.cells.length];
     const px = cx - 1.2 + i * .4;
@@ -314,6 +316,7 @@ export function buildWindowDisplay(ctx, assets) {
     B.box(.3, .012, .035, ink, [px, y + .222, ROOM.zFront - .17], [0, 0, 0], { bevel: .003, cast: false });
   }
   // window decals (stickers) on the glass, readable from both sides
-  const sc = (idx, px, py, s) => { ctx.sticker(idx, [px, py, ROOM.zFront + .098], [0, Math.PI, 0], s); ctx.sticker(idx, [px, py, ROOM.zFront + .102], [0, 0, 0], s); };
+  const gz = ROOM.zFront + (baked ? .18 : .1);   // the glass (room.js)
+  const sc = (idx, px, py, s) => { ctx.sticker(idx, [px, py, gz - .002], [0, Math.PI, 0], s); ctx.sticker(idx, [px, py, gz + .002], [0, 0, 0], s); };
   sc(2, cx - 1.2, 1.2, .26); sc(6, cx + 1.25, 1.62, .2); sc(9, cx - .15, 2.05, .2);   // (clear of the LP / 33 1/3 neons above)
 }

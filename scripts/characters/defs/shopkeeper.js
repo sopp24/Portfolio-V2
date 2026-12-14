@@ -37,7 +37,7 @@ export default {
   head: { skin: SKIN, lids: BOSS_LIDS, brows: BROWS },
   brows: BROWS,
   // real eyes (realism kit, character.js): iris texture, bulged cornea, lids with thickness, lashes, caruncle, eye occlusion
-  eyes: { real: true, iris: [0.2, 0.115, 0.065], irisR: 29.5, pupil: 0.4, lashes: { upper: 34, lower: 14, length: 0.0062, color: [0.03, 0.024, 0.022] }, seed: 4 },
+  eyes: { real: true, iris: [0.2, 0.115, 0.065], irisR: 29.5, pupil: 0.4, lashes: { upper: 28, lower: 10, length: 0.0052, color: [0.03, 0.024, 0.022] }, caruncle: [0.24, 0.125, 0.11], seed: 4 },
   style: { skin: SKIN, skinMatte: 1, lidRim: [0.11, 0.07, 0.06], lipGloss: 0.5, hairGloss: 0.7 },
   hair, garments
 };

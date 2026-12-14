@@ -95,8 +95,10 @@ and nails, lighter palms; believable lips, nose and ears; skin tone variation ba
 - **Jeans**: high-waisted mid-blue jeans; dark brown leather shoes, dark socks.
 - **Body / skin / hair**: slender build; matte deep-brown skin; short black tight curls showing under the cap (temples, over the ears, the
   back) with a few loose curls on the forehead under the brim.
-- **Face (original)**: an oval face with soft cheekbones, a straight nose with a broad rounded tip, full lips, and a **short trimmed beard and
-  moustache** (part of the original design).
+- **Face (original)**: an oval face with soft cheekbones, a straight nose with a broad rounded tip and defined wings, full lips that taper into
+  tucked corners, and a **short trimmed beard and moustache** (part of the original design) built as hair density: individual short hairs over
+  the skin up close, a soft sparse edge at the cheek line and sideburns, a dark matte short beard at shop distance (never a painted slab).
+  Tidy close-cropped coils under the cap (no springy strays).
 - Keeps all behaviour: counter pose, greeting wave, head/eye tracking, jaw while talking, blink, pick proxies, chat focus.
 
 ### 6.2 Customer A (decor, browsing the crates) — a slim young man
@@ -105,16 +107,19 @@ and nails, lighter palms; believable lips, nose and ears; skin tone variation ba
   small star) on his left chest.
 - Pale blue / white **check shirt** (collar out over the jacket) over a dark red tee; **high-waisted straight jeans** with a dark belt;
   **white leather low-top sneakers with a plain red side panel** (no logo); short brown feathered hair.
-- Face (original): a slightly long oval, a defined jaw and firm chin, a straight medium nose, a wide mouth, fair slightly ruddy skin.
+- Face (original): an oval with a shorter midface and lower face (phase 6), fuller cheeks (no gaunt hollow), a defined jaw and firm chin, a
+  straight medium nose, a wide mouth, fair slightly ruddy skin; feathered locks with deeper grooves, the hairline fading into the forehead.
 
 ### 6.3 Customer B (decor, at the wall shelves / CD cubes) — a woman
 - A **mustard-yellow cropped blazer** (notched lapels, one button, flap pockets, sleeves pushed up to the forearm) over a **white tank**;
   **light-blue high-waisted jeans** with a slim tan belt; **brown ankle boots**; small gold hoops.
-- **Big voluminous curly hair**, light-brown / honey with darker roots and lighter ends (curl clusters + springy ringlets at the outline).
+- **Big voluminous curly hair**, light-brown / honey with darker roots and lighter ends (fewer, rounder curl clusters meeting in soft valleys,
+  a soft silhouette, plump springy ringlets at the outline; matte rather than glossy).
 - Face (original): a round face with full cheeks, a soft wide jaw and short chin, a short nose with a broad rounded tip, full lips, warm
   medium-brown skin with a light makeup.
 
-All three: matte skin, readable fabrics, original faces, generic accessories only; checked under the shop light and a neutral warm light
+All three: matte skin, readable fabrics, original faces, generic accessories only; wet tear lines along the lids, a mouth interior (teeth on a
+dental arch, tongue, dark cavity) that shows when the jaw opens; checked under the shop light and a neutral warm light
 (`tests/visual/character.html?light=warm`) because the shop's lighting is being re-baked warm.
 
 ## 7. Definition of done (visual)
@@ -206,7 +211,22 @@ Room unchanged (x -3.7..3.7, z 4.9 front .. -5.5 back, 3.3 m high); camera uncha
   timber stands, cardboard storage boxes of records below), wall runs of crates on both sides with LP ledges above, the wooden counter
   back right with a vintage cash register and the decks, the staff-picks wall with a pegboard bay behind the boss, a CD / cassette cube
   shelf on the right wall, a worn leather sofa on a medallion rug back left, plants.
-- **Kept from v2**: the in-world typography, the hand-lettered tabs and cards, the original artwork, the SOPP AGENTS sign (its rack is
-  now dark timber), the storefront and street (still stylised: see the open issues in `docs/PERFORMANCE.md`).
+- **Outside** (`scripts/blender/exterior.py`, baked with sun + sky into the exterior atlas): a bottle-green painted-timber shopfront
+  (pilasters on stone bases, panelled stall risers, frames with mullions and small-paned transom lights, a moulded fascia and cornice on
+  console brackets), "SIDE A RECORDS" in gilded lettering on the fascia (painted at runtime in the site's display face), green-and-cream
+  canvas awnings over both windows, the building in red brick (upper floors with recessed windows, stone sills, iron guard rails), the
+  neighbours' doors, concrete-slab pavement, granite kerb, asphalt, facades across the street (brick, cream and ochre render, grey stone,
+  shutters and balcony rails, ground-floor shops without any lettering), a plane tree in a cast-iron grate, a lamp post, Blender's physical
+  sky with drawn clouds. Dynamic: the green doors with brass push bars and kick plates, a cream OPEN / CLOSED card, a chalkboard A-frame,
+  two zinc planters, passers-by in everyday colours, a generic hatchback parked across the street and another driving past (no make, no
+  badge). The intro frames the whole storefront and its fascia; the street reads brighter from inside the shop (eye adaptation).
+- **Props in the realistic style**: walnut speaker cabinets with black baffles and worn aluminium trim rings, a vintage arcade cabinet
+  (black-painted timber, faded 70s stripes on walnut sides, a backlit cream marquee), the SOPP AGENTS header as a hand-painted walnut sign
+  (cream and gold lettering), a stained-wood window display, neutral blacks for metal and plastic.
+- **Records in the bake's light**: the filler sleeves and the project records standing in the crates take their diffuse light from a baked
+  light volume (`scripts/blender/volume.py`): deeper in a crate they darken, the crate walls shade them, the spots' pools land on them, and
+  a sleeve pressed in a stack only shows a lit top edge.
+- **Kept from v2**: the in-world typography, the hand-lettered tabs and cards, the original artwork, the SIDE A and target neons, the
+  window neons (LP, 33⅓ RPM, OPEN: real tube signs hang in record-shop windows).
 - Textures: CC0 (Poly Haven), listed with authors in `assets/shop/CREDITS.md`; the tile motif, rug, street view, CD spines, record stacks,
-  pegboard and cardboard are drawn by the build.
+  pegboard, cardboard, awning, foliage, the facades across the street and the clouds are drawn by the build.

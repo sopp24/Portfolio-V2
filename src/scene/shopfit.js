@@ -338,6 +338,9 @@ function buildIsland(ctx, plan, atlas) {
         fillColumn(ctx, { x: colX, floorY, frontZ: frontSlotZ, count: project ? 34 : 38, skip: project ? 2 : 0, jitter: .004, backFirst: project ? 0 : 1 });
         if (!project) continue;
         const rec = createRecord({ project, index: recordIndex++, quality: ctx.quality, materials: m, edgeMaterial: ctx.edgeMaterial, paperNormal: ctx.paperNormal });
+        // baked shop: the record takes the crate's baked light while it stands in it (cover face exposed, back pressed on the stack)
+        ctx.baked?.patchVolumeMaterial(rec.frontMat, { exposed: [1, 0] });
+        ctx.baked?.patchVolumeMaterial(rec.backMat, { exposed: [0, 0] });
         const g = rec.group;
         g.position.set(colX, floorY + .018 + (SLEEVE.size / 2) * Math.cos(LEAN), frontSlotZ);
         g.rotation.x = -LEAN;

@@ -58,16 +58,23 @@ full frame), the procedural shop of phase 4 (`?procedural=1`, still the fallback
 - Real-time lights in baked mode: the street sun (fades to 0 inside, kept in the loop so no shader recompiles), the track spots that
   light dynamic objects (`TRACKS.spots[].live`: 2 on low, 4 on medium), + the shopkeeper's rim and the floor lamp on high. On baked
   surfaces they only add specular (the shader patch in `shop.js` drops their diffuse, already in the bake).
-- Payload of the shop: medium / high ≈ 2.2 MB (GLB 0.21 MB, 2K lightmap 0.46 MB, 1K textures ≈ 1.5 MB); low ≈ 0.9 MB (1K lightmap,
+- Payload of the shop: medium / high ≈ 3.5 MB (GLB 0.37 MB with the outside, 2K interior lightmap 0.48 MB, 1K exterior lightmap
+  0.13 MB, light volume 0.08 MB, textures ≈ 2.4 MB incl. sky and exterior); low ≈ 1.6 MB (1K interior and 512 px exterior lightmaps,
   512 px albedo, no normal / roughness maps). Add-ons bundle +74 KB (GLTFLoader + meshopt decoder).
+- Phase 6 (realistic outside + records in the bake's light), medium, same probe: home 308 → **302** draws, 215 k → **210 k** triangles,
+  5 lights (unchanged); left 192 → 183, right 245 → 236. The outside replaced ~50 procedural street draws by ~17 GLB primitives, and
+  world.js hides them (with the street props and the sky) whenever the camera is inside and the storefront is out of the frustum: their
+  bounding spheres hold the whole street, camera included, so frustum culling alone would draw them behind the visitor. The light volume
+  costs one 3D-texture fetch per fragment of the sleeves and records, no extra draw.
 - Load: one cube capture of the lit shop at load (`captureShopProbe`, ~7 small renders) replaces the daylight probe for dynamic objects
   and the floor's box-projected gloss; nothing per frame.
 - The remaining cost at the home view is the dynamic layer: records, filler sleeves, tabs, apps, signs and the characters (~250 draws of
   the 308 on medium, and most of the triangles: the characters).
 
-Open issues (honest): the storefront, the street and a few props (speakers, window display, arcade, the SOPP AGENTS sign) are still in the
-stylised v2 language; filler sleeves and records are lit by the probe and spots, not by the lightmap (no per-object GI, so a sleeve deep in
-a crate is as bright as one at the front); the lightmap is a single 2K atlas (≈ 1-2 cm per texel on big surfaces, coarser on small parts),
+Open issues (honest): the passers-by are simple procedural figures (better proportions and everyday colours, but no faces or cloth);
+the light volume is 6 cm coarse and has one direction per side (front / back), so it captures crate depth, wall shade and spot pools but
+not the shadow of one record on its neighbour (a crevice term in the shader stands in for that); the view through the back window is a
+drawn, blurred facade; the lightmap is a single 2K atlas (≈ 1-2 cm per texel on big surfaces, coarser on small parts),
 so contact shadows of thin parts are soft; the "lights off" intro state only dims the bake (a second bake would be needed for a true
 daylight-only state); no fps measured on real hardware.
 
