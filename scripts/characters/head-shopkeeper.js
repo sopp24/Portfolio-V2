@@ -183,8 +183,8 @@ export function buildHeadShopkeeper(opts = {}) {
   skull = subtract(skull, cavity, 0.007);
   skull = subtract(skull, vestibule, 0.003);
   // teeth on a curved dental arch and the tongue (realism kit); the jaw split inside the mouth is sharp at the bite plane (P.mouthInner)
-  // (the upper incisors reach ~2.4 mm under the lip line: they show under the upper lip when the jaw opens; the rows are 2.8 mm apart)
-  const mouthIn = mouthInterior({ MY, front: 0.0832, halfW: 0.0182 * LP, depth: 0.016, tooth: [0.7, 0.66, 0.58], upper: [MY - 0.0024, MY + 0.0068], lower: [MY - 0.0118, MY - 0.0052] });
+  // (the upper incisors reach ~1.7 mm under the lip line: they show under the upper lip when the jaw opens; the rows are 2.8 mm apart)
+  const mouthIn = mouthInterior({ MY, front: 0.0832, halfW: 0.0182 * LP, depth: 0.016, tooth: [0.7, 0.66, 0.58], upper: [MY - 0.0017, MY + 0.0072], lower: [MY - 0.0112, MY - 0.0045] });
   skull = union(0.0008, skull, mouthIn.teethU, mouthIn.teethL, mouthIn.tongue);
   P.mouthInner = { bite: mouthIn.bite, zMax: 0.0875, halfW: 0.021, mw: MW, cutW: MW * 0.74 };
 

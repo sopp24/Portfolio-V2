@@ -17,6 +17,14 @@ export function headWeights(head, HS = 1) {
     const local = [(p[0] - hc[0]) / HS, (p[1] - hc[1]) / HS, (p[2] - hc[2]) / HS];
     const jw = jawWeight(local, head.P);
     const base = proximityWeights(p, ["head", "neck", "chest"], { power: 5, soft: 0.01 });
+    // phase 6: the face down to the chin is rigid on the head (the neck / chest share only starts under the jaw), so a head pitch moves the
+    // upper lip with the jaw and no longer parts the lips (the jaw itself follows the head fully)
+    const faceRigid = smoothstep(-0.075, -0.115, local[1]) + (1 - smoothstep(-0.03, 0.0, local[2]));
+    const keepBody = clamp(faceRigid, 0, 1);
+    const hb = base.index.indexOf(BONE_INDEX.head);
+    let moved = 0;
+    for (let i = 0; i < 4; i++) if (base.index[i] !== BONE_INDEX.head && base.weight[i] > 0) { moved += base.weight[i] * (1 - keepBody); base.weight[i] *= keepBody; }
+    if (moved > 0) { if (hb >= 0) base.weight[hb] += moved; else { const k = base.weight.indexOf(Math.min(...base.weight)); base.index[k] = BONE_INDEX.head; base.weight[k] = moved; } }
     const entries = base.index.map((bi, i) => ({ bi, w: base.weight[i] * (1 - jw) })).filter((e) => e.w > 0);
     if (jw > 0.001) entries.push({ bi: BONE_INDEX.jaw, w: jw });
     entries.sort((a, b) => b.w - a.w);

@@ -35,7 +35,7 @@ export default {
   head: { skin: SKIN, lids: VA_LIDS, brows: BROWS },
   brows: BROWS,
   // real eyes (realism kit): a 24 mm globe (head P.eyeR = 12 mm) with a bulged cornea; irisR 29 deg on that globe = an ~11.6 mm iris
-  eyes: { real: true, lidColor: [0.77, 0.58, 0.48], iris: [0.3, 0.36, 0.26], irisR: 29, pupil: 0.38, lashes: { upper: 22, lower: 9, length: 0.005, color: [0.12, 0.08, 0.05] }, seed: 9 },
+  eyes: { real: true, lidColor: [0.73, 0.54, 0.45], iris: [0.3, 0.36, 0.26], irisR: 29, pupil: 0.38, lashes: { upper: 22, lower: 9, length: 0.005, color: [0.12, 0.08, 0.05] }, seed: 9 },
   style: { skin: SKIN, skinMatte: 0.3, lidRim: [0.5, 0.34, 0.31], lipGloss: 0.25, hairGloss: 0.55 },
   hair, garments
 };

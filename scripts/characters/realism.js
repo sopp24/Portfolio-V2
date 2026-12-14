@@ -692,17 +692,17 @@ export function beardDensity(head, def) {
     if (slit && slit.d(x, y, z) < 0.003) return 0;
     // the cheek line, a little irregular (hairs do not stop on a ruled line)
     const yt = line(top, ax) + (noise3(x * 160 + b.seed, y * 40, z * 160) - 0.5) * 0.004;
-    let m = smoothstep(yt + 0.004, yt - 0.009, y);
+    let m = smoothstep(yt + 0.006, yt - 0.014, y);
     // the lower edge: under the chin / jaw, fading on the neck (a trimmed neckline)
     const yn = mix(b.neck ?? -0.112, -0.085, smoothstep(0.02, 0.06, ax)) + (z < 0 ? 0.03 * smoothstep(0.0, -0.03, z) : 0);
     m *= smoothstep(yn - 0.01, yn + 0.008, y);
     m *= smoothstep(-0.042, -0.012, z);                                   // not behind the jaw angle
-    if (ax > 0.058) m *= smoothstep(-0.032, -0.004, z) * (1 - smoothstep(0.002, 0.012, y - yt)); // sideburns stop at the ear
+    if (ax > 0.058) m *= smoothstep(-0.036, -0.004, z) * (1 - smoothstep(0.0, 0.014, y - yt)); // sideburns thin out towards the ear
     // keep the lips clear (a thin bare margin) and thin the moustache towards the corners
     if (lips) { const dl = lips.d(x, y, z); m *= smoothstep(0.0005, 0.0024, dl); }
     if (y > MY && y < -0.03 && ax < 0.03) m *= 1 - 0.3 * smoothstep(0.014, 0.03, ax);
     // patchy upper cheeks and a soft density variation everywhere (hair grows in patches)
-    m *= 1 - 0.3 * smoothstep(-0.075, -0.035, y) * smoothstep(0.028, 0.05, ax);
+    m *= 1 - 0.14 * smoothstep(-0.075, -0.035, y) * smoothstep(0.028, 0.05, ax);
     m *= 0.86 + 0.14 * noise3(x * 90, y * 90 + b.seed, z * 90);
     return clamp(m, 0, 1);
   };
@@ -818,10 +818,10 @@ export function mouthInterior(o) {
       const s = Math.abs(near(A, p[0], p[2]).s);
       let g = 0;
       for (const b of gaps) g = Math.max(g, Math.exp(-(((s - b) / 0.0005) ** 2)));
-      const edge = dU < dL ? smoothstep(up[0] + 0.0012, up[0], p[1]) : smoothstep(lo[1] - 0.0012, lo[1], p[1]);   // translucent incisal edge
+      const edge = dU < dL ? smoothstep(up[0] + 0.0017, up[0], p[1]) : smoothstep(lo[1] - 0.0017, lo[1], p[1]);   // translucent incisal edge
       // (brighter than the target: the head's baked AO darkens the inside of the mouth a lot); the incisal edge greyer and darker (translucent,
       // and what shows through the lip seam at rest), the arch darkening fast towards the back and the sides
-      let tc = [toothC[0] * 1.3 * (1 - 0.5 * edge), toothC[1] * 1.3 * (1 - 0.48 * edge), toothC[2] * 1.3 * (1 - 0.42 * edge)];
+      let tc = [toothC[0] * 1.15 * (1 - 0.58 * edge), toothC[1] * 1.15 * (1 - 0.56 * edge), toothC[2] * 1.15 * (1 - 0.5 * edge)];
       tc = shade(tc, (1 - 0.3 * g) * mix(0.22, 1, Math.pow(deep, 1.2)));
       return tintC(c, tc.map((v) => Math.min(1, v)), 1 - smoothstep(-0.0004, 0.001, Math.min(dU, dL)));
     }

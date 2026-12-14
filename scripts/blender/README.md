@@ -58,7 +58,9 @@ through the compositor's Denoise node, forced to the CPU device (a GPU composito
 | Lightmap | one atlas, 2048² (1024² derived for the low tier), smart-project UVs, texel density scaled per face (big surfaces get the texels, board edges 0.35×, small faces 0.55×, the ceiling 0.6×), 8 px margin |
 | Samples | 96 (shipped bake) / 32 (draft), then OIDN with the baked normals as guide |
 | Encoding | `srgb(irradiance / scale)` in WebP (q92); `scale` (99.6th percentile) goes to `shop.json`; the runtime sets `lightMapIntensity = π·scale` |
-| Time | draft 1K / 32 samples ≈ 1-2.5 min; full 2K / 96 samples: bake 625 s, whole build 645 s (bake log: `shop.json` → `bake`) |
+| Exterior | its own atlas, 1024² (512² derived for the low tier), concave packing, 64 samples, sun + sky; `srgb(irradiance / scale)`, own scale |
+| Light volume | 124 x 17 x 87 points (6 cm), two sets (+z / -z faces), 64 samples, holes filled, WebP q88 (`light-volume.webp`, 78 KB) |
+| Time | draft 1K / 32 samples ≈ 2.5 min; full 2K / 96 samples: interior bake 747 s, exterior 60 s, volume 58 s, whole build 908 s (≈ 15 min; bake log: `shop.json` → `bake`) |
 
 Lights in the bake: the track spots of `layout.js TRACKS` (warm 2900 K spot lights), the emissive tubes, the target neon, a stand-in for
 the SIDE A sign's glow, the street plane behind the back window (emissive), Blender's physical sky (multiple scattering, no sun disc; its

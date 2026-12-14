@@ -253,7 +253,7 @@ export function sculptRealHead(opts = {}, paint = null) {
     D.push({ a: onFace(s * 0.0205 * NW, tY - 0.002), b: onFace(s * 0.0225, MY - 0.002), w: 0.0042, amp: 0.0009 * nl });        // nasolabial fold
     D.push({ a: onFace(s * 0.0163 * NW, tY + 0.003), b: onFace(s * 0.0166 * NW, tY - 0.008), w: 0.0016, amp: 0.0007 });      // alar-facial groove
     D.push({ a: onFace(C[0] + s * 0.0145, C[1] + 0.0095), b: onFace(C[0] - s * 0.007, C[1] + 0.0098), w: 0.0024, amp: 0.0007 }); // lid crease (under the fold)
-    D.push({ a: onFace(C[0] - s * 0.009, C[1] - 0.0115), b: onFace(C[0] + s * 0.01, C[1] - 0.0138), w: 0.0036, amp: 0.0007 });  // tear trough / lid-cheek junction
+    D.push({ a: onFace(C[0] - s * 0.009, C[1] - 0.0115), b: onFace(C[0] + s * 0.01, C[1] - 0.0138), w: 0.0036, amp: 0.0007 * (P.trough ?? 1) });  // tear trough / lid-cheek junction
     D.push({ a: [s * 0.0655 * W, 0.03, 0.04], b: [s * 0.0675 * W, 0.04, 0.016], w: 0.014, amp: 0.0016 });                        // temple
     D.push({ a: onFace(s * 0.043 * W, -0.032), b: onFace(s * 0.046 * W, -0.045), w: 0.011, amp: 0.0007 * (P.hollow ?? 1) });     // under the cheekbone
     D.push({ a: onFace(s * 0.0055, MY + 0.0175), b: onFace(s * 0.0058, MY + 0.0098), w: 0.0017, amp: -0.0004 });                // philtral columns (raise)
@@ -341,7 +341,7 @@ export function buildHeadVisitorA(opts = {}) {
     // deep-ish set eyes (phase 5: shorter, less projecting nose; wider mouth; stronger chin; a narrower lower face)
     // phase 6: a shorter midface and lower face (nose tip, mouth and chin raised, the jaw angle a little higher), a touch wider
     W: 0.985, jaw: 0.98, jawX: 0.0478, chinW: 1.02, chinZ: 0.0915, chinY: -0.0975, gonY: -0.0685, masseter: 0.85, brow: 1.05, nose: 0.88, noseW: 0.92, hump: 0.3,
-    tipZ: 0.1095, tipY: -0.0222, mouthW: 0.0258, mouthY: -0.0528, lipU: 1.08, lipD: 1.1, fold: 0.8, cheekPad: 0.92, nasolabial: 0.45, hollow: 0.45, buccal: 0.8,
+    tipZ: 0.1095, tipY: -0.0222, mouthW: 0.0258, mouthY: -0.0528, lipU: 1.08, lipD: 1.1, fold: 0.8, cheekPad: 0.92, nasolabial: 0.45, hollow: 0.45, buccal: 0.8, trough: 0.5,
     ...opts
   }, (head) => {
     const { P, features: F } = head;
