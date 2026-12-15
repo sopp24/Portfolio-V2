@@ -23,6 +23,7 @@ import { createPostFX, markCrisp, markNoInk } from "./postfx.js";
 import { createInteraction } from "./interaction.js";
 import { createFloorReflection } from "./reflection.js";
 import { loadBakedShop, captureShopProbe } from "./shop.js";
+import { buildGreenery } from "./greenery.js";
 import { addContactShadow } from "./kit.js";
 import { createLookControls } from "../controls/look.js";
 import { createWalkControls } from "../controls/walk.js";
@@ -215,6 +216,17 @@ export async function createWorld({ canvas, projects, categories, applications, 
     // two planters either side of the door, on the pavement (zinc pots)
     for (const [x, seed] of [[-.28, 3], [1.72, 7]]) buildPlant(ctx, x, 0, ROOM.zFront + .74, 1.7, seed, { pot: 0x5f6462 });
   }
+  // phase 9b: greenery and small life as painted paper cutouts (greenery.js, paper.js); the street's only with the baked exterior
+  let greenery = null;
+  try {
+    greenery = await buildGreenery({ quality, exterior: !!baked });
+    scene.add(greenery.inside.group);
+    if (greenery.outside) {
+      scene.add(greenery.outside.group);
+      // the plane tree's crown is repainted as paper billboards: its 3D leaf masses step aside (their shadow stays in the bake)
+      for (const o of baked?.exteriorMeshes || []) if (o.userData.bakedMaterial === "x_leaves") { o.visible = false; o.userData.paperHidden = true; }
+    }
+  } catch (error) { console.warn("Paper decor unavailable.", error); }
   progress("props");
   await nextFrame();
 
@@ -229,6 +241,8 @@ export async function createWorld({ canvas, projects, categories, applications, 
   progress("batch");
 
   const lighting = buildLighting(ctx);
+  // the paper cutouts inside follow the shop lights like the lightmap (shop.js: .26 + .74 x level); the street ones keep the daylight
+  if (greenery) ctx.updaters.push((dt, t) => { greenery.update(t); greenery.inside.setLevel(.3 + .7 * (lighting.getLevel?.() ?? 1)); });
   progress("lighting");
   // Baked shop: the image-based light of everything dynamic is the lit shop itself (one cube capture, lights and neon on), not the daylight
   // stand-in; the street outside keeps the daylight one.
@@ -398,7 +412,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // baked shop: what is only visible through the storefront (see the render loop)
   const STOREFRONT_BOX = new THREE.Box3(new THREE.Vector3(ROOM.x0 - .3, 0, ROOM.zFront - .05), new THREE.Vector3(ROOM.x1 + .3, 3.1, ROOM.zFront + .35));
   const outsideFrustum = new THREE.Frustum(), outsideMat = new THREE.Matrix4();
-  const outsideObjects = baked ? [...baked.exteriorMeshes, room.exterior, room.sky].filter(Boolean) : [];
+  const outsideObjects = baked ? [...baked.exteriorMeshes, room.exterior, room.sky, greenery?.outside?.group].filter((o) => o && !o.userData.paperHidden) : [];
   let outsideShown = true;
 
   const cues = [];
@@ -811,6 +825,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
       document.removeEventListener("visibilitychange", onVisibility);
       canvas.removeEventListener("webglcontextlost", onContextLost);
       interaction.destroy(); look.destroy(); walk.destroy(); postfx.dispose();
+      greenery?.dispose();
       disposeObject(scene);
       materials.dispose();
       renderer.dispose();

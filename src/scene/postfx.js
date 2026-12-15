@@ -22,7 +22,7 @@ import { EffectComposer, RenderPass, UnrealBloomPass, GTAOPass, BokehPass, Shade
 // the sub-pixel jitter); otherwise (camera moving, high with MSAA) the grade draws it.
 const INK_GLSL = /* glsl */`
     uniform sampler2D tDepth;
-    uniform float uNear, uFar, uEdge, uEdgeWidth, uEdgeFar, uEdgeThick;
+    uniform float uNear, uFar, uEdge, uEdgeWidth, uEdgeFar, uEdgeThick, uInkCrease, uInkSoft;
     uniform vec3 uEdgeTint;
     uniform mat4 uInvProj, uCamWorld;
     uniform vec2 uInkRes;
@@ -72,7 +72,7 @@ const INK_GLSL = /* glsl */`
       float iC = 1. / zC;
       float lap = (abs(1. / zL + 1. / zR - 2. * iC) + abs(1. / zD + 1. / zU - 2. * iC)) / iC;
       float crease = smoothstep(.008, .024, lap) * (1. - sil) * (1. - crisp);
-      float ink = max(sil, crease * .5);
+      float ink = max(sil, crease * uInkCrease);
       if (ink <= .001) return 0.;
       vec3 wp = worldAt(uv);
       ink *= (.7 + .3 * smoothstep(.2, .7, vnoise(wp * 2.3))) * (.86 + .14 * vnoise(wp * 7.1 + 13.7));
@@ -89,12 +89,15 @@ const INK_GLSL = /* glsl */`
       float l = dot(hdr, vec3(.2126, .7152, .0722));
       vec3 hue = clamp(hdr / (l + .06), 0., 2.5);
       vec3 inkCol = uEdgeTint * mix(vec3(1.), hue, .45);
+      // uInkSoft -> 1: no drawn line, a soft darker painted edge (the local colour, darker and cooler: painted backgrounds have no
+      // outlines, the lines belong to the characters)
+      inkCol = mix(inkCol, hdr * vec3(.6, .6, .72), uInkSoft);
       return mix(hdr, inkCol, clamp(ink, 0., 1.));
     }
 `;
 const INK_UNIFORMS = () => ({
   tDepth: { value: null }, uNear: { value: .08 }, uFar: { value: 120 }, uEdge: { value: 0 }, uEdgeWidth: { value: 1 }, uEdgeFar: { value: 9 },
-  uEdgeThick: { value: 2 }, uEdgeTint: { value: new THREE.Color(.042, .019, .021) }, uInvProj: { value: new THREE.Matrix4() },
+  uEdgeThick: { value: 2 }, uInkCrease: { value: .5 }, uInkSoft: { value: 0 }, uEdgeTint: { value: new THREE.Color(.042, .019, .021) }, uInvProj: { value: new THREE.Matrix4() },
   uCamWorld: { value: new THREE.Matrix4() }, uInkRes: { value: new THREE.Vector2(1, 1) }
 });
 const INK_KEYS = Object.keys(INK_UNIFORMS());
@@ -470,7 +473,7 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
     u.uPaint.value = paintBase; u.uPaintRadius.value = (paint.radius || 1) * Math.max(1, pixelRatio / 1.5);
     u.uEdge.value = paint.edge || 0; u.uEdgeWidth.value = Math.max(1, pixelRatio * (paint.edgeWidth || .75));
     u.uEdgeFar.value = paint.edgeFar || 9;
-    u.uEdgeThick.value = paint.edgeThick || 2;
+    u.uEdgeThick.value = paint.edgeThick || 2; u.uInkCrease.value = paint.edgeCrease ?? .5; u.uInkSoft.value = paint.edgeSoft ?? 0;
   }
   grade.uniforms.uPaper.value = quality.paper || 0;
   grade.uniforms.uPaperScale.value = 1 / Math.max(1, pixelRatio);

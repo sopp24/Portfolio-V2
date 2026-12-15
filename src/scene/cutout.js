@@ -1,0 +1,323 @@
+// The drawn cast as paper cutouts (phase 9b: "2D hand-drawn paper cutouts living in the 3D shop", Paper Mario style). Each character is a
+// sheet of drawings (assets/sprites/characters/<id>.json + webp atlas, baked by scripts/sprites from the rigged 3D characters): views
+// (front, three-quarter, side, back; the other side is the same drawing mirrored) x poses, plus small patches for blinking and talking.
+// At runtime a character is ONE quad:
+//   * cylindrical billboard (in the vertex shader, so every camera - the floor mirror, the AO pre-pass - sees it upright and facing it),
+//     with a slight paper curl and a sway from the feet;
+//   * the drawing chosen from the camera's angle around the character (cutout-logic.js selectView, with hysteresis); a change of drawing
+//     or side plays the paper FLIP (the card's width goes to 0 and back, swapping at the middle);
+//   * blink / mouth patches replace the eye and mouth regions of the drawing (no extra draw);
+//   * a hi-res bust (the shopkeeper's chat close-up) replaces the upper part of the drawing when the camera is close;
+//   * the scene's light only as a gentle tint (warmer on the sun side): the drawn colours stay as drawn;
+//   * pulled a little towards the camera in depth (`pull`, same projection): a turned card never dips into the shelf behind it;
+//   * alpha-tested (no blending): it writes depth, and the postfx mask "no ink, no smoothing" (alpha 0.25) like the decor's paper cards.
+import * as THREE from "three";
+import { viewAngle, selectView, flipState, loopFrame, phaseFrame } from "./cutout-logic.js";
+
+export const SPRITE_BASE = new URL("../../assets/sprites/characters/", import.meta.url).href;
+
+// ------------------------------------------------------------------------------------------------ the main camera
+// The view (which drawing) follows the visitor's camera, not every camera that renders the scene (the floor mirror, the probe capture).
+let mainCamera = null;
+export function setCutoutCamera(camera) { mainCamera = camera || null; }
+
+// ------------------------------------------------------------------------------------------------ loading
+const sheets = new Map();
+const loader = new THREE.TextureLoader();
+function prepTexture(t, anisotropy = 4) {
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.flipY = true;
+  t.anisotropy = anisotropy;
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  return t;
+}
+/** Loads a character sheet: { meta, texture, hi() } (hi(): the hi-res bust atlas, loaded on first use). low = the half-size set. */
+export function loadSheet(id, { base = SPRITE_BASE, low = false } = {}) {
+  const key = base + id + (low ? ".low" : "");
+  if (sheets.has(key)) return sheets.get(key);
+  const p = (async () => {
+    const res = await fetch(`${base}${id}${low ? ".low" : ""}.json`);
+    if (!res.ok) throw new Error(`cutout: sheet "${id}" missing`);
+    const meta = await res.json();
+    const texture = prepTexture(await loader.loadAsync(new URL(meta.atlas, base).href));
+    texture.name = "cutout:" + id;
+    let hiPromise = null, hiTexture = null;
+    const hi = () => {
+      if (!meta.hiAtlas) return null;
+      if (!hiPromise) hiPromise = loader.loadAsync(new URL(meta.hiAtlas, base).href).then((t) => { hiTexture = prepTexture(t); hiTexture.name = "cutout-hi:" + id; return hiTexture; }).catch(() => null);
+      return hiTexture;
+    };
+    return { id, meta, texture, hi, index: indexSheet(meta) };
+  })();
+  sheets.set(key, p);
+  p.catch(() => sheets.delete(key));
+  return p;
+}
+
+// poses -> views -> frame; loops -> pose names (in the order they were drawn)
+function indexSheet(meta) {
+  const poses = new Map(), loops = new Map(), hiPoses = new Set();
+  for (const f of meta.frames) {
+    if (!poses.has(f.pose)) poses.set(f.pose, new Map());
+    poses.get(f.pose).set(f.view, f);
+    if (f.hi) hiPoses.add(f.pose);
+    const loop = f.loop || f.pose.replace(/\d+$/, "");
+    if (!loops.has(loop)) loops.set(loop, []);
+    if (!loops.get(loop).includes(f.pose)) loops.get(loop).push(f.pose);
+  }
+  // close up, a loop plays only its drawings that have a hi-res bust (when it has any): no sharp/soft flicker
+  const hiLoops = new Map();
+  for (const [loop, list] of loops) { const h = list.filter((p) => hiPoses.has(p)); if (h.length) hiLoops.set(loop, h); }
+  return { poses, loops, hiLoops };
+}
+
+// ------------------------------------------------------------------------------------------------ shader
+const VERT = /* glsl */`
+#include <common>
+#include <fog_pars_vertex>
+uniform vec4 uRect;      // the drawing's rectangle in metres: x0, y0, width, height (x across the view, y up from the feet)
+uniform float uFlipX;    // mirror (-1) x the flip's width (0..1)
+uniform float uPull;     // depth pull towards the camera (metres)
+uniform vec3 uBend;      // paper curl (metres at 1 m from the axis), sway amplitude (rad), sway phase
+varying vec2 vUv;
+varying float vSide;     // -1 .. 1 across the card in world terms (the sun-side tint)
+void main() {
+  vec2 q = position.xy;  // unit plane 0..1
+  vUv = q;
+  vec3 o = modelMatrix[3].xyz;
+  float s = length( modelMatrix[1].xyz );
+  vec2 d = normalize( cameraPosition.xz - o.xz + vec2( 1e-4, 0.0 ) );
+  vec3 right = vec3( d.y, 0.0, -d.x );
+  float x = ( uRect.x + q.x * uRect.z ) * uFlipX;
+  float y = uRect.y + q.y * uRect.w;
+  // the card sways from the feet and curls a little (a paper cutout, not a screen)
+  float sway = uBend.y * sin( uBend.z ) * y;
+  float curl = uBend.x * x * x;
+  vec3 world = o + right * ( x + sway * y ) * s + vec3( 0.0, y * s, 0.0 ) - vec3( d.x, 0.0, d.y ) * curl * s;
+  vSide = dot( right.xz, normalize( vec2( -0.5, 0.73 ) ) ) * sign( x + 1e-5 ) * clamp( abs( x ) / 0.35, 0.0, 1.0 );
+  vec4 mvPosition = viewMatrix * vec4( world, 1.0 );
+  float z = -mvPosition.z;
+  mvPosition.xyz *= max( z - uPull, 0.05 ) / max( z, 1e-3 );
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`;
+
+const FRAG = /* glsl */`
+#include <common>
+#include <fog_pars_fragment>
+uniform sampler2D uMap;
+uniform sampler2D uHiMap;
+uniform vec4 uCell;          // the drawing in the atlas (uv: u0, v0, du, dv)
+uniform vec4 uHiRect;        // the part of the drawing covered by the hi bust (frame uv: x, y, w, h); w = 0: none
+uniform vec4 uHiCell;
+uniform vec4 uP1Rect; uniform vec4 uP1Cell;   // eyes patch (frame uv rect, atlas cell; in the hi atlas when uP1Rect.w < 0 ... see uPatchHi)
+uniform vec4 uP2Rect; uniform vec4 uP2Cell;   // mouth patch
+uniform vec2 uPatchHi;       // 1 = the patch cell is in the hi atlas (eyes, mouth)
+uniform vec3 uTint;          // the light: a gentle multiply
+uniform vec3 uWarm;          // extra warmth on the sun side
+uniform float uMask;         // the postfx mask written to alpha (0.25: no ink, no smoothing)
+uniform float uNormalPass;   // 1 in an override pre-pass (GTAO normals): a flat normal facing the camera
+varying vec2 vUv;
+varying float vSide;
+bool inRect( vec2 f, vec4 r ) { return r.z > 0.0 && f.x >= r.x && f.y >= r.y && f.x <= r.x + r.z && f.y <= r.y + r.w; }
+vec2 cellUv( vec2 f, vec4 r, vec4 c ) { return c.xy + ( f - r.xy ) / r.zw * c.zw; }
+void main() {
+  vec2 f = vUv;
+  vec4 c;
+  if ( inRect( f, uHiRect ) ) c = texture2D( uHiMap, cellUv( f, uHiRect, uHiCell ) );
+  else c = texture2D( uMap, uCell.xy + f * uCell.zw );
+  if ( inRect( f, uP1Rect ) ) { vec2 u = cellUv( f, uP1Rect, uP1Cell ); c = uPatchHi.x > 0.5 ? texture2D( uHiMap, u ) : texture2D( uMap, u ); }
+  if ( inRect( f, uP2Rect ) ) { vec2 u = cellUv( f, uP2Rect, uP2Cell ); c = uPatchHi.y > 0.5 ? texture2D( uHiMap, u ) : texture2D( uMap, u ); }
+  if ( c.a < 0.5 ) discard;
+  if ( uNormalPass > 0.5 ) { gl_FragColor = vec4( 0.5, 0.5, 1.0, 1.0 ); return; }
+  vec3 col = c.rgb * uTint * ( 1.0 + uWarm * max( vSide, 0.0 ) );
+  gl_FragColor = vec4( col, uMask );
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`;
+
+// ------------------------------------------------------------------------------------------------ the cutout
+const NONE = new THREE.Vector4(0, 0, 0, 0);
+/**
+ * A drawn character. opts: { name, pull (m), curl, sway, tint [r,g,b], warm [r,g,b], mask, flipTime (s), hysteresis (deg), hiBelow (the
+ * camera's view height in metres under which the hi bust is used), defaultPose }.
+ * root: place it at the character's feet and turn it (rotation.y) like the 3D character (0 = facing +z).
+ */
+export function createCutout(sheet, opts = {}) {
+  const { meta, index } = sheet;
+  const o = { pull: 0.15, curl: 0.05, sway: 0.006, tint: [1, 1, 1], warm: [0.05, 0.03, 0.0], mask: 0.25, flipTime: 0.2, hysteresis: 9, hiBelow: 2.4, ...opts };
+  const root = new THREE.Group();
+  root.name = o.name || "cutout:" + meta.id;
+  const geometry = new THREE.PlaneGeometry(1, 1, 6, 1).translate(0.5, 0.5, 0);
+  const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
+    uMap: { value: null }, uHiMap: { value: null }, uCell: { value: new THREE.Vector4() }, uHiRect: { value: new THREE.Vector4() }, uHiCell: { value: new THREE.Vector4() },
+    uP1Rect: { value: new THREE.Vector4() }, uP1Cell: { value: new THREE.Vector4() }, uP2Rect: { value: new THREE.Vector4() }, uP2Cell: { value: new THREE.Vector4() },
+    uPatchHi: { value: new THREE.Vector2() }, uRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uFlipX: { value: 1 }, uPull: { value: o.pull },
+    uBend: { value: new THREE.Vector3(o.curl, o.sway, 0) }, uTint: { value: new THREE.Color(...o.tint) }, uWarm: { value: new THREE.Color(...o.warm) },
+    uMask: { value: o.mask }, uNormalPass: { value: 0 }
+  }]);
+  uniforms.uMap.value = sheet.texture;
+  uniforms.uHiMap.value = sheet.texture;
+  const material = new THREE.ShaderMaterial({ name: "cutout", vertexShader: VERT, fragmentShader: FRAG, uniforms, fog: true, side: THREE.DoubleSide });
+  material.allowOverride = false;          // override pre-passes (GTAO normals) draw it with this material: alpha-tested, see uNormalPass
+  material.userData.paper = true;          // it writes its own postfx mask (world.js markInkMasks leaves it alone)
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = (o.name || meta.id) + "-card";
+  mesh.frustumCulled = false;              // billboarded in the vertex shader: the geometry's bounds mean nothing
+  mesh.castShadow = false; mesh.receiveShadow = false;
+  mesh.raycast = () => {};                 // picking uses proxies
+  mesh.userData.noInk = true;
+  root.userData.noInk = true;
+  mesh.onBeforeRender = (renderer, scene) => { uniforms.uNormalPass.value = scene?.overrideMaterial ? 1 : 0; };
+  root.add(mesh);
+
+  const views = meta.views;
+  const st = {
+    pose: o.defaultPose || meta.frames[0].pose, loop: null, altLoop: null, loopTime: 0, fps: 0, pingPong: false, phase: null,
+    shown: null, target: null, flipT: -1, face: { blink: 0, mouth: null }, time: Math.random() * 10, useHi: false
+  };
+  const tmpP = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpE = new THREE.Euler();
+
+  // the frame for a pose in a view (or the nearest view that has the pose; else the default pose)
+  function frameFor(pose, view) {
+    const byView = index.poses.get(pose) || index.poses.get(o.defaultPose) || index.poses.values().next().value;
+    if (byView.has(view)) return byView.get(view);
+    const def = index.poses.get(o.defaultPose || meta.frames[0].pose);
+    if (def?.has(view)) return def.get(view);
+    return byView.values().next().value;
+  }
+  function currentPose(loop = st.loop) {
+    if (loop) {
+      const list = (st.useHi && index.hiLoops.get(loop)) || index.loops.get(loop) || [st.pose];
+      const k = st.phase !== null ? phaseFrame(list.length, st.phase) : loopFrame(list.length, st.loopTime, st.fps, st.pingPong);
+      return list[k];
+    }
+    return st.pose;
+  }
+  // the views that have this pose drawn
+  function viewsFor(pose) {
+    const byView = index.poses.get(pose);
+    return byView ? [...byView.keys()] : views;
+  }
+
+  const W = meta.size[0], H = meta.size[1];
+  const cellUv = (cell, w = W, h = H) => [cell[0] / w, 1 - (cell[1] + cell[3]) / h, cell[2] / w, cell[3] / h];
+  function apply(frame, mirror, scale) {
+    const r = frame.rect, fw = r[2] - r[0], fh = r[3] - r[1];
+    uniforms.uRect.value.set(r[0], r[1], fw, fh);
+    uniforms.uFlipX.value = (mirror ? -1 : 1) * Math.max(0.0, scale);
+    uniforms.uCell.value.set(...cellUv(frame.cell));
+    // the hi bust
+    const hiTex = st.useHi && frame.hi ? sheet.hi() : null;
+    const hi = hiTex ? frame.hi : null;
+    if (hi) {
+      uniforms.uHiMap.value = hiTex;
+      const hr = hi.rect;
+      uniforms.uHiRect.value.set((hr[0] - r[0]) / fw, (hr[1] - r[1]) / fh, (hr[2] - hr[0]) / fw, (hr[3] - hr[1]) / fh);
+      uniforms.uHiCell.value.set(...cellUv(hi.cell, meta.hiSize[0], meta.hiSize[1]));
+    } else uniforms.uHiRect.value.copy(NONE);
+    // patches: the eyes when blinking, the mouth shape when talking
+    const setPatch = (rect, cell, flag, name) => {
+      const src = hi ? hi : frame;
+      const p = name ? src.patches?.[name] : null;
+      if (!p) { rect.copy(NONE); return; }
+      // patch px (top-down, in its frame's pixels) -> frame uv
+      const ppm = hi ? meta.hiPpm : meta.ppm;
+      const fx0 = hi ? hi.rect[0] : r[0], fy1 = hi ? hi.rect[3] : r[3];
+      const x0 = fx0 + p.px[0] / ppm, y1 = fy1 - p.px[1] / ppm, x1 = x0 + p.px[2] / ppm, y0 = y1 - p.px[3] / ppm;
+      rect.set((x0 - r[0]) / fw, (y0 - r[1]) / fh, (x1 - x0) / fw, (y1 - y0) / fh);
+      cell.set(...(hi ? cellUv(p.cell, meta.hiSize[0], meta.hiSize[1]) : cellUv(p.cell)));
+      uniforms.uPatchHi.value.setComponent(flag, hi ? 1 : 0);
+    };
+    setPatch(uniforms.uP1Rect.value, uniforms.uP1Cell.value, 0, st.face.blink > 0.5 ? "blink" : null);
+    setPatch(uniforms.uP2Rect.value, uniforms.uP2Cell.value, 1, st.face.mouth);
+  }
+
+  const api = {
+    root, mesh, material, sheet,
+    /** Show one pose (a drawing name, e.g. "idle0", "glance"). */
+    setPose(pose) { st.loop = null; st.altLoop = null; st.pose = pose; st.phase = null; return api; },
+    /** Play a loop of drawings (the poses of one loop, e.g. "idle", "wave", "talk", "browse") at fps; pingPong plays back and forth. */
+    play(loop, fps = 2, { pingPong = false, restart = false } = {}) {
+      if (st.loop !== loop || restart) { st.loopTime = 0; }
+      st.loop = loop; st.altLoop = null; st.fps = fps; st.pingPong = pingPong; st.phase = null;
+      return api;
+    },
+    /** Drive a loop by a cyclic phase (radians): the walk cycles. altLoop: the same motion drawn in other views (front / back walk). */
+    setPhase(loop, phase, altLoop = null) { st.loop = loop; st.altLoop = altLoop; st.phase = phase; return api; },
+    /** blink: 0..1 (> 0.5 shows the closed eyes), mouth: null | "a" | "i" | "u" | "e" | "o" */
+    setFace({ blink, mouth } = {}) { if (blink !== undefined) st.face.blink = blink; if (mouth !== undefined) st.face.mouth = mouth; return api; },
+    setTint(rgb) { uniforms.uTint.value.setRGB(rgb[0], rgb[1], rgb[2]); return api; },
+    setWarm(rgb) { uniforms.uWarm.value.setRGB(rgb[0], rgb[1], rgb[2]); return api; },
+    /** The drawn poses this sheet has. */
+    has(pose) { return index.poses.has(pose); },
+    loops() { return [...index.loops.keys()]; },
+    /**
+     * Per frame: dt (s), camera (the visitor's; defaults to setCutoutCamera's). Picks the drawing for the camera's angle (flipping when it
+     * changes), advances the loop.
+     */
+    update(dt, camera = mainCamera) {
+      st.time += dt;
+      st.loopTime += dt;
+      uniforms.uBend.value.z = st.time * 1.3;
+      let theta = 0, viewHeight = Infinity;
+      if (camera) {
+        root.updateWorldMatrix(true, false);
+        root.matrixWorld.decompose(tmpP, tmpQ, tmpS);
+        tmpE.setFromQuaternion(tmpQ, "YXZ");
+        const cp = camera.getWorldPosition ? camera.getWorldPosition(new THREE.Vector3()) : camera;
+        theta = viewAngle(tmpE.y, tmpP, cp);
+        st.theta = theta;
+        const dist = Math.hypot(cp.x - tmpP.x, cp.y - (tmpP.y + 1.5 * tmpS.y), cp.z - tmpP.z);
+        if (camera.isPerspectiveCamera) viewHeight = 2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+      }
+      st.useHi = viewHeight < o.hiBelow;
+      let pose = currentPose();
+      let poseViews = viewsFor(pose);
+      if (st.altLoop) poseViews = [...new Set([...poseViews, ...viewsFor(currentPose(st.altLoop))])];
+      const want = selectView(theta, poseViews, st.target, o.hysteresis);
+      if (!st.shown) { st.shown = want; st.target = want; }
+      if (want.view !== st.target.view || want.mirror !== st.target.mirror) { st.target = want; st.flipT = 0; }
+      let scale = 1;
+      if (st.flipT >= 0) {
+        st.flipT += dt;
+        const fs = flipState(st.flipT, o.flipTime);
+        scale = fs.scale;
+        if (fs.swapped) st.shown = st.target;
+        if (fs.done) st.flipT = -1;
+      }
+      if (st.altLoop && !index.poses.get(pose)?.has(st.shown.view)) pose = currentPose(st.altLoop);
+      st.poseShown = pose;
+      apply(frameFor(pose, st.shown.view), st.shown.mirror, scale);
+      return api;
+    },
+    /** state for tests / debugging */
+    state() { return { pose: st.poseShown || currentPose(), theta: st.theta, view: st.shown?.view, mirror: st.shown?.mirror, flipping: st.flipT >= 0, hi: st.useHi }; },
+    dispose() { geometry.dispose(); material.dispose(); }
+  };
+  return api;
+}
+
+// ------------------------------------------------------------------------------------------------ soft contact shadow
+let blobTex = null;
+function blobTexture() {
+  if (blobTex) return blobTex;
+  const c = document.createElement("canvas"); c.width = c.height = 64;
+  const g = c.getContext("2d"), grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, "rgba(40,30,50,0.55)"); grad.addColorStop(0.55, "rgba(40,30,50,0.28)"); grad.addColorStop(1, "rgba(40,30,50,0)");
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  blobTex = new THREE.CanvasTexture(c); blobTex.colorSpace = THREE.SRGBColorSpace;
+  return blobTex;
+}
+/** A soft ellipse under the feet (width x depth metres): one tiny transparent draw. */
+export function createContactShadow(width = 0.7, depth = 0.4, opacity = 0.8) {
+  const geo = new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2).translate(0, 0.004, 0);
+  const mat = new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, opacity, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, name: "cutout-shadow" });
+  mat.userData.paper = true;
+  const m = new THREE.Mesh(geo, mat);
+  m.name = "cutout-shadow"; m.renderOrder = 1; m.raycast = () => {}; m.userData.noInk = true;
+  return m;
+}

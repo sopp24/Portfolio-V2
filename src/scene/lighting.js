@@ -18,7 +18,7 @@ export const DAY_SUN = {
   // phase 9 (golden late afternoon, ART_DIRECTION.md section 11): a low sun (~16 deg) straight through the storefront, so the window
   // patches stretch down the shop; = export_layout.mjs SUN_DIR (the sun of the bake)
   direction: new THREE.Vector3(.288, -.276, -.917).normalize(),
-  color: 0xffb46a,   // golden-hour orange: the patches read as warm light against the violet shade
+  color: 0xffc98e,   // warm summer gold (phase 9b: less orange): the patches read as warm light against the violet shade
   intensity: 12
 };
 const SUN_DISTANCE = 30;
@@ -501,6 +501,7 @@ export function buildLighting(ctx) {
     for (const mat of ctx.neonMaterials || []) mat.emissiveIntensity = (mat.userData.neonBase ?? 1) * neonOn;
     for (const l of ctx.neonLights || []) l.intensity = l.userData.base * neonOn;
   };
+  out.getLevel = () => state.level;   // shop lights 0..1 (greenery.js dims the paper cutouts inside with it)
   out.setShopLights = (on, instant = false) => { state.target = on ? 1 : 0; if (instant) { state.level = state.target; apply(); } };
   out.setNeon = (on, instant = false) => { state.neonTarget = on ? 1 : 0; if (instant) { state.neon = state.neonTarget; apply(); } };
   // A record held right under the visitor's nose sits next to every light that stands behind the camera: dim them so it never blows out.

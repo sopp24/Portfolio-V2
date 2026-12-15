@@ -37,8 +37,8 @@ const paintSet = ({ cool, half, warm, lift, bands, gamma, t, v, soft }) => ({
   uPaintT: { value: new THREE.Vector2(...t) }, uPaintV: { value: new THREE.Vector3(...v) }, uPaintSoft: { value: soft }
 });
 export const PAINT_LIGHT = {
-  interior: paintSet({ cool: [.82, .86, 1.22], half: [1.03, 1.0, .96], warm: [1.2, .99, .72], lift: .035, bands: .75, gamma: 1, t: [.07, .16], v: [.15, .27, .66], soft: .025 }),
-  exterior: paintSet({ cool: [.84, .88, 1.2], half: [1.03, 1.0, .96], warm: [1.12, 1.0, .8], lift: .02, bands: .55, gamma: 1, t: [.09, .3], v: [.1, .2, .6], soft: .03 })
+  interior: paintSet({ cool: [.82, .86, 1.22], half: [1.03, 1.0, .96], warm: [1.14, 1.0, .8], lift: .03, bands: .78, gamma: 1, t: [.07, .16], v: [.13, .25, .68], soft: .025 }),
+  exterior: paintSet({ cool: [.84, .88, 1.2], half: [1.03, 1.0, .96], warm: [1.08, 1.0, .88], lift: .02, bands: .55, gamma: 1, t: [.09, .3], v: [.1, .2, .6], soft: .03 })
 };
 const PAINT_LIGHT_GLSL = /* glsl */`
 uniform vec3 uPaintCool;

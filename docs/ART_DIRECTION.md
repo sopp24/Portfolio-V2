@@ -291,50 +291,56 @@ invented about the owner; `src/data/*` unchanged.
 ## 11. Phase 9: playable animated film, golden afternoon (environment)
 
 > Status: implemented (December 2026). The owner asked to "redo the record shop in 2D, but one I can move through in 3D, like an animated
-> game", pointing at a painted animated-film poster, and chose **"playable animated film"**: the shop stays real 3D and walkable, but every
-> angle should read like a hand-painted frame of a high-end 2D animated feature (painted backgrounds + cel-shaded animation, the look of
-> painted-anime role-playing games), lit by a **golden late afternoon**. Only the general painting style is taken (soft painted light, lush
-> colour, painted clouds): no character, creature, building, prop, frame or logo of any studio or film; every element is the shop's own.
-> The characters' side of the look (their own cel shading and outline) is the characters workstream (§6, `docs/CHARACTERS.md`).
+> game", and chose **"playable animated film"**: the shop stays real 3D and walkable, but every angle should read like a frame of a
+> high-end 2D animated feature, in a **warm summer late afternoon**. A second note during the phase ("more painted-anime, 2D but in 3D,
+> like a paper-cutout adventure game; work the visuals more") moved it further: **painted gouache backgrounds with no ink lines** (the lines
+> belong to the characters, who become drawn paper cutouts: §6 and `docs/CHARACTERS.md`), a **bright blue sky with big white cumulus**, and
+> **lush greenery and small life as 2D painted paper cutouts placed in 3D**. Only the general painting style is taken from the references
+> (gouache backgrounds, soft warm light and cool shade, painted clouds and foliage): no character, creature, building, prop, frame or logo
+> of any studio, film or game; every element is the shop's own and drawn in code.
 
 What makes it, from the most to the least important:
 
-1. **Golden-hour light, baked** (`scripts/blender/build_shop.py`, `exterior.py`). A low sun (~16° above the horizon, `SUN_DIR`
-   `[.288, -.276, -.917]` = `lighting.js DAY_SUN.direction`), golden (linear `(1, .58, .27)`, ~#ffb46a) and strong (28 W/m²: a low sun
-   gives little to a floor), comes straight in through the storefront and lights the inside AND the outside (no light linking any more):
-   long window-and-mullion patches stretch down both aisles, the island's base and the right wall run catch the sun, the awnings cut the top
-   of the beams. The sky's light is tinted violet-blue (`SKY_TINT (.62, .66, 1)`, ~#6c6fa8 against the sun), so everything the sun misses
-   sits in cool shade, with the warm bounce of the sunlit floor. Track spots (140 → 55 W) and tubes (emission 6 → 2.2) are kept but dimmer:
-   the sun leads. Outside: the storefront is front-lit gold, the tree and the awning arms throw long shadows, the facades across the street
-   (unlit, pre-shaded) are tinted cool (backlit) and left out of the bake (they shaded the storefront).
-2. **Cel light** (`src/scene/shop.js PAINT_LIGHT`). The baked irradiance is pulled into three soft bands (shadow / half / lit) with soft
-   smoothstep edges (no posterisation steps) and a little of each band's own gradient kept, shadows tinted violet-blue, half tones neutral,
-   the sun band warm; the deepest shade gets a cool lift. The same ramp lights the records in the crates (light volume) and, through the probe,
-   the dynamic props. PBR realism is removed: no real-time specular glints on painted surfaces, environment reflections cut to a hint
-   (sealed floor, glass, vinyl), clearcoat on props mostly off (`world.js celMaterial`).
-3. **Hand-drawn ink** (`src/scene/postfx.js INK_GLSL`, medium / high). A coloured line, warm plum-brown (#3a2628) tinted by the local hue,
-   on the NEAR side of every depth break (the line belongs to the object in front, like a contour drawn round it), thicker on silhouettes
-   (`edgeThick` x the crease width, thinner with distance) and thin and light on creases (none on text and artwork), fading out at 10-12 m.
-   Its pressure wobbles with a low-frequency noise of the world position reconstructed from the depth, so the irregularity is drawn on the
-   objects and never crawls when the camera turns or walks. On medium at rest it is drawn inside the TAA resolve, so the lines are
-   temporally anti-aliased instead of shimmering with the sub-pixel jitter. The phase-8 Kuwahara smoothing is halved (it fought the clean
-   cel planes). Contract with the characters: meshes with `userData.noInk` (the characters draw their own #3a2628 outline) write alpha .25
-   (`markNoInk`) and get neither smoothing nor ink, not even on the background pixels round them; `markCrisp` (covers, signs, cards, posters)
-   keeps its text sharp (no smoothing, no crease lines).
-4. **Painted surfaces** (`scripts/blender/paint.py`). Flatter fields (stronger flatten, broader Kuwahara, wood grain dragged into long
-   strokes: `smear`), soft visible brush strokes (`stroke2`), painted bevels (a warm highlight on the upper-left of every drawn edge, a cool
-   crevice on the other side: tile rings and joints, planks, bricks, pavement), a slightly higher saturation, warm lights / cool darks
-   (`warmcool`).
-5. **Painted sky** (`paint.painted_sky`, written to `tex/sky.jpg` by the bake, 2048 x 1024). A warm-cream-to-soft-blue gradient, warmer
-   and brighter toward the sun, a wide soft glow (no disc), thin warm strata near the horizon and big cumulus built from billows (a height
-   field of spheres sprouting smaller billows, "cauliflower" tops, flat bases), cel-shaded in three soft tones: warm cream tops, peach half
-   tones, lavender undersides, a warm rim where the sun is behind them; then painted (Kuwahara + dabs). Seen through the storefront and above
-   the courtyard behind the back window.
-6. **Sunbeams and dust** (`lighting.js`, medium / high: `quality.bakedShafts`). The additive light ribbons from the storefront openings
-   are back in the baked shop, golden and soft (one draw), with slow dust motes drifting in them (none on low).
-7. **Grade** (`quality.js PAINTED_LOOK`): more contrast and colour than phase 8 (contrast 1.26, saturation 1.16, vibrance .24), warm
-   highlights, violet shade.
+1. **Warm late-afternoon light, baked** (`scripts/blender/build_shop.py`, `exterior.py`). A low sun (~16° above the horizon,
+   `SUN_DIR` `[.288, -.276, -.917]` = `lighting.js DAY_SUN.direction`), warm gold (linear `(1, .7, .42)`, ~#ffdbad: golden but not an
+   orange haze) and strong (28 W/m²: a low sun gives little to a floor), comes straight in through the storefront and lights the inside
+   AND the outside (no light linking any more): long window-and-mullion patches stretch down both aisles, the island's base and the right
+   wall run catch the sun, the awnings cut the top of the beams, and the flower boxes on the sills and the hanging plants break the patches
+   into **dappled light** (bake-only leaf casters at the cutouts' places). The sky's light is tinted violet-blue (`SKY_TINT (.62, .66, 1)`),
+   so everything the sun misses sits in cool blue-violet shade. Track spots (140 → 55 W) and tubes (emission 6 → 2.2) are kept but dimmer:
+   the sun leads. Exposure trimmed so nothing clips (lightmap gain .9, ceiling .72): contrast and colour, not a bright flat room.
+   Outside: the storefront is front-lit, the awnings and the tree throw long shadows, the facades across the street (unlit, pre-shaded)
+   are tinted cool and left out of the bake (they shaded the storefront).
+2. **Painted surfaces, no drawn lines on the decor.** Textures (`scripts/blender/paint.py`): flatter fields (stronger flatten, broader
+   Kuwahara, wood grain dragged into long strokes: `smear`), soft visible brush strokes (`stroke2`), painted bevels (a warm highlight on the
+   upper-left of every drawn edge, a cool crevice on the other side: tile rings and joints, planks, bricks, pavement), slightly more
+   saturation, warm lights / cool darks (`warmcool`). Post (`src/scene/postfx.js INK_GLSL`, medium / high): painted backgrounds have no
+   outlines, so the decor gets at most a faint, soft **darker painted edge** at big silhouettes (`paint.edgeSoft` .85: the local colour,
+   darker and cooler, on the near side of a depth break; no crease lines: `edgeCrease` 0; half strength), with a pressure that wobbles with
+   the world position (never crawls). The ink machinery stays for a plum-brown line (#3a2628) where a tier or a later pass wants one. The
+   phase-8 Kuwahara smoothing is lighter. Contract with the characters: meshes under `userData.noInk` write the mask .25 (`markNoInk`) and
+   get neither smoothing nor edge; `markCrisp` (covers, signs, cards, posters) keeps text sharp.
+3. **Cel light** (`src/scene/shop.js PAINT_LIGHT`). The baked irradiance is pulled into three soft bands (shadow / half / lit) with soft
+   edges and a little of each band's own gradient kept; shadows tinted blue-violet, half tones neutral, the sun band warm. The same ramp
+   lights the records in the crates (light volume) and, through the probe, the dynamic props. PBR realism removed: no real-time specular
+   on painted surfaces, reflections cut to a hint (sealed floor, glass, vinyl), clearcoat on props mostly off (`world.js celMaterial`).
+4. **Paper cutouts** (`src/scene/paper.js`, `greenery.js`; atlas `assets/sprites/decor/`, painted by `scripts/blender/decor_sprites.py`).
+   Flat gouache cards with a cream paper edge (5 px, a slightly darker rim), each with a faint cast shadow (a soft, blurred copy of its
+   silhouette on the wall behind it, or a soft ellipse on the ground), gently swaying: inside, hanging plants under the ceiling by the
+   windows and over the aisles, ivy trailing along the top of the side walls, a leafy plant, a blade plant and a geranium in the free
+   corners, plants on the CD shelf, the staff-picks unit and the counter; outside, ivy climbing the brick either side of the shopfront,
+   flower boxes on the shop windows' sills and on every upper-floor sill, lavender, hydrangeas, geraniums and daisies along the facade,
+   a bench and flowers under the plane tree (whose crown is repainted as paper billboards; its 3D leaves step aside), street trees along
+   the pavements, a small bird on an awning bar, the lamp post and the bench, and butterflies round the flowers. 20 frames, all drawn in
+   code (gouache shapes, a value wash, dry-brush streaks, paper tooth); all original.
+5. **Painted sky** (`paint.painted_sky`, written to `tex/sky.jpg` by the bake, 2048 x 1024). A clear summer blue (deep at the zenith, paler
+   lower), only a narrow warm cream band at the horizon toward the sun, a soft glow, thin strata, big cumulus built from billows (a height
+   field of spheres sprouting smaller billows: "cauliflower" tops, flat bases), cel-shaded white: cream-white lit tops, pale grey half
+   tones, lavender-grey undersides, a warm rim where the sun is behind them; then painted. Seen over the street and through the windows.
+6. **Sunbeams and dust** (`lighting.js`, medium / high: `quality.bakedShafts`). Soft golden light ribbons from the storefront openings in
+   the baked shop (one draw), slow dust motes in them (none on low).
+7. **Grade** (`quality.js PAINTED_LOOK`): contrast 1.24, saturation 1.14, vibrance .24, gently warm highlights (1.05, 1, .92), cool shade.
 
-Low tier: painted textures, the cel bands (they are part of the material shader), the sky and the grade; no ink, no smoothing, no beams or
-dust. Rules kept: no real album cover, artist, brand, logo or person; all artwork original; covers, signs and text crisp; `src/data/*`
-unchanged.
+Low tier: painted textures, the cel bands (part of the material shader), the sky, the paper cutouts (half-size atlas) and the grade; no edge
+pass, no smoothing, no beams or dust. Rules kept: no real album cover, artist, brand, logo or person; all artwork original; covers, signs
+and text crisp (the cutouts sit clear of the covers and the fascia lettering); `src/data/*` unchanged.

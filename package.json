@@ -8,6 +8,7 @@
     "vendor": "node scripts/vendor.mjs",
     "bake:characters": "node scripts/characters/bake.mjs",
     "bake:shop": "node scripts/blender/bake.mjs",
+    "sprites:decor": "python3 scripts/blender/decor_sprites.py",
     "dev": "node scripts/serve.mjs",
     "check": "node scripts/check.mjs && node scripts/sync-static.mjs --check",
     "sync": "node scripts/sync-static.mjs",
@@ -15,7 +16,8 @@
     "a11y": "node scripts/a11y.mjs",
     "perf": "node scripts/perf.mjs",
     "worker:dev": "npx wrangler dev",
-    "worker:deploy": "npx wrangler deploy"
+    "worker:deploy": "npx wrangler deploy",
+    "bake:sprites": "node scripts/sprites/bake.mjs"
   },
   "devDependencies": {
     "@fontsource/jetbrains-mono": "5.3.0",

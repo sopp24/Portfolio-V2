@@ -1,0 +1,189 @@
+{
+ "size": [
+  2048,
+  1728
+ ],
+ "edge": 5,
+ "frames": {
+  "tree": {
+   "rect": [
+    0,
+    0,
+    498,
+    778
+   ],
+   "pivot": "bottom"
+  },
+  "ivy_tall": {
+   "rect": [
+    502,
+    0,
+    258,
+    778
+   ],
+   "pivot": "bottom"
+  },
+  "garland": {
+   "rect": [
+    944,
+    1174,
+    778,
+    248
+   ],
+   "pivot": "top"
+  },
+  "windowbox": {
+   "rect": [
+    262,
+    1174,
+    678,
+    258
+   ],
+   "pivot": "bottom"
+  },
+  "canopy_a": {
+   "rect": [
+    1086,
+    0,
+    558,
+    458
+   ],
+   "pivot": "center"
+  },
+  "hanging": {
+   "rect": [
+    764,
+    0,
+    318,
+    498
+   ],
+   "pivot": "top"
+  },
+  "canopy_b": {
+   "rect": [
+    0,
+    782,
+    458,
+    388
+   ],
+   "pivot": "center"
+  },
+  "snake": {
+   "rect": [
+    1648,
+    0,
+    238,
+    438
+   ],
+   "pivot": "bottom"
+  },
+  "leafy": {
+   "rect": [
+    462,
+    782,
+    318,
+    378
+   ],
+   "pivot": "bottom"
+  },
+  "hydrangea": {
+   "rect": [
+    784,
+    782,
+    378,
+    318
+   ],
+   "pivot": "bottom"
+  },
+  "bench": {
+   "rect": [
+    1166,
+    782,
+    518,
+    308
+   ],
+   "pivot": "bottom"
+  },
+  "lavender": {
+   "rect": [
+    1688,
+    782,
+    318,
+    288
+   ],
+   "pivot": "bottom"
+  },
+  "geranium": {
+   "rect": [
+    0,
+    1174,
+    258,
+    278
+   ],
+   "pivot": "bottom"
+  },
+  "daisies": {
+   "rect": [
+    0,
+    1456,
+    338,
+    248
+   ],
+   "pivot": "bottom"
+  },
+  "succulent": {
+   "rect": [
+    342,
+    1456,
+    178,
+    188
+   ],
+   "pivot": "bottom"
+  },
+  "tuft": {
+   "rect": [
+    524,
+    1456,
+    228,
+    138
+   ],
+   "pivot": "bottom"
+  },
+  "bird": {
+   "rect": [
+    756,
+    1456,
+    138,
+    114
+   ],
+   "pivot": "bottom"
+  },
+  "butterfly": {
+   "rect": [
+    898,
+    1456,
+    118,
+    98
+   ],
+   "pivot": "center"
+  },
+  "butterfly2": {
+   "rect": [
+    1020,
+    1456,
+    118,
+    98
+   ],
+   "pivot": "center"
+  },
+  "blob": {
+   "rect": [
+    1142,
+    1456,
+    128,
+    64
+   ],
+   "pivot": "center"
+  }
+ }
+}

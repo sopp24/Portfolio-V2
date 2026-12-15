@@ -250,9 +250,9 @@ def tex(name):
 # Runtime material table (written to shop.json; world.js / shop.js turn each name into a MeshStandardMaterial). `tile` is already in
 # the GLB's UV0 (metres / tile), so every repeat is 1.
 MATERIALS = {
-    "plaster":    {"map": "plaster", "normalMap": "plaster-n", "roughness": .92, "normalScale": .55, "color": [1, 1, 1], "lightMapGain": 1.2},
+    "plaster":    {"map": "plaster", "normalMap": "plaster-n", "roughness": .92, "normalScale": .55, "color": [1, 1, 1], "lightMapGain": 1.05},
     "floor":      {"map": "floor", "normalMap": "floor-n", "roughnessMap": "floor-r", "roughness": 1, "normalScale": .6, "color": [1, 1, 1], "reflective": True},
-    "ceiling":    {"map": "ceiling", "roughness": .95, "color": [1, 1, 1], "lightMapGain": 1.0},
+    "ceiling":    {"map": "ceiling", "roughness": .95, "color": [1, 1, 1], "lightMapGain": .72},
     "wood":       {"map": "wood", "normalMap": "wood-n", "roughness": .62, "normalScale": .5, "color": [1, 1, 1]},
     "wood_dark":  {"map": "wood-dark", "normalMap": "wood-n", "roughness": .5, "normalScale": .45, "color": [1, 1, 1]},
     "leather":    {"map": "leather", "normalMap": "leather-n", "roughness": .48, "normalScale": .7, "color": [1, 1, 1]},
@@ -282,7 +282,7 @@ LIT = [k for k, v in MATERIALS.items() if "emissive" not in v and "emissiveMap" 
 SUN_DIR = np.array(L.get("SUN_DIR", [.50, -.46, -.73]), dtype=np.float64)
 SUN_DIR /= np.linalg.norm(SUN_DIR)
 SUN_ENERGY = 28.0                   # W/m2: a low sun gives little to the floor (sin 16 deg), so it is strong: its patches are several times the spots
-SUN_COLOR = (1.0, .58, .27)         # linear: golden late-afternoon sun (~#ffb46a)
+SUN_COLOR = (1.0, .7, .42)          # linear: warm summer late-afternoon gold (~#ffdbad; phase 9b: less orange than #ffb46a)
 SKY_TINT = (.62, .66, 1.0)          # the sky's light inside the shop: violet-blue shade (~#6c6fa8 against the warm sun)
 
 
@@ -677,6 +677,22 @@ def build_scene():
     collider("counter", cxm - cw_ / 2 - .05, zb, x1, czm + cd_ / 2 + .05)
     P.box("proxy", (.34, 1.05, .3), (cxm - cw_ / 2 - .4, .58, czm - .35))                 # the hi-fi tower (procedural)
 
+    # ------------------------------------------------------------------------- phase 9b: leaf casters for the paper-cutout greenery
+    # (src/scene/greenery.js: the flower boxes on the storefront sills and the hanging plants inside; same positions). The cutouts are
+    # runtime cards; these bake-only leaves put their shadows in the lightmap, so the low sun's window patches come out dappled.
+    rngl = np.random.default_rng(91)
+    zo_ = L["ROOM"]["zFront"] + .3
+
+    def leaves(cx, cy, cz, sx, sy, sz, n):
+        for _ in range(n):
+            P.box("proxy", (.05 + rngl.random() * .05, .035 + rngl.random() * .03, .004),
+                  (cx + (rngl.random() - .5) * sx, cy + (rngl.random() - .5) * sy, cz + (rngl.random() - .5) * sz),
+                  rot=(rngl.random() * 3.1, rngl.random() * 3.1, rngl.random() * 3.1))
+    for (lbx, lbw) in ((-2.62, 1.3), (-1.18, 1.3), (2.58, 1.3)):        # flower boxes on the sills: foliage and flowers .85 .. 1.25 m
+        leaves(lbx, 1.02, zo_ + .16, lbw, .36, .14, 70)
+    for (hx_, hz_) in ((-2.75, L["ROOM"]["zFront"] - .45), (-1.05, L["ROOM"]["zFront"] - .5), (2.6, L["ROOM"]["zFront"] - .45)):   # hanging plants
+        leaves(hx_, 2.5, hz_, .5, .75, .16, 40)
+
     # ------------------------------------------------------------------------- lounge: leather sofa on a rug (back left)
     LG = L["LOUNGE"]
     so, rg = LG["sofa"], LG["rug"]
@@ -1034,7 +1050,7 @@ def export(anchors, colliders, lm_scale, bake_info, tex_sizes, ext_scale=None, v
         "version": 1,
         "generatedBy": "scripts/blender/build_shop.py",
         "glb": "shop.glb",
-        "lightmap": {"files": {"2048": "lightmap-2k.webp", "1024": "lightmap-1k.webp"}, "scale": round(lm_scale, 5), "gain": 1.0, "encoding": "srgb",
+        "lightmap": {"files": {"2048": "lightmap-2k.webp", "1024": "lightmap-1k.webp"}, "scale": round(lm_scale, 5), "gain": .9, "encoding": "srgb",
                      "note": "texel = srgb(irradiance / scale); the runtime multiplies by scale (and pi: three.js divides indirect diffuse by pi); gain = exposure trim of the bake vs the site's grade"},
         "lightmapExt": {"files": {"1024": "lightmap-ext.webp", "512": "lightmap-ext-512.webp"}, "scale": round(ext_scale or 1, 5), "gain": .5,
                         "note": "the exterior atlas (materials with lightmap: ext): daylight, sun + sky; not dimmed with the shop lights"},

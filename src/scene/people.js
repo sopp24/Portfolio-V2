@@ -1,10 +1,15 @@
-// The people of the shop: a rigged, sculpted shopkeeper (interactive AI host) and two customers.
-// Characters are baked offline (scripts/characters) and loaded here; if the files cannot be loaded the
-// procedural fallback in people-legacy.js is used so the shop is never empty.
+// The people of the shop: the shopkeeper (interactive AI host) and two customers.
+// Phase 9b: by default they are DRAWN paper cutouts (cutout.js: sheets of drawings baked by scripts/sprites from the rigged 3D characters,
+// Paper Mario style: billboards that flip between front / three-quarter / side / back drawings). The rigged 3D characters (scripts/characters,
+// character.js) are kept behind `?chars=3d`; if neither can be loaded the procedural fallback in people-legacy.js keeps the shop alive.
 import * as THREE from "three";
 import { SHOPKEEPER_POS, ROOM, WALL_UNIT, WALL_RUNS, CD_RACK } from "./layout.js";
 import { loadCharacter } from "./character.js";
+import { loadSheet, createCutout, setCutoutCamera } from "./cutout.js";
 import * as legacy from "./people-legacy.js";
+
+/** true when the page asks for the rigged 3D characters (`?chars=3d`) instead of the drawn cutouts. */
+export const CHARS_3D = (() => { try { return new URLSearchParams(globalThis.location?.search || "").get("chars") === "3d"; } catch { return false; } })();
 
 const BASE = new URL("../../assets/characters/", import.meta.url).href;
 // Level of detail: only the shopkeeper (the hero, framed close up in the chat) gets the hi mesh, and only on the high tier. The decorative
@@ -60,6 +65,38 @@ function addPickProxies(character, { headRadius = 0.17, headY = 0.1 } = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// the drawn cast (phase 9b)
+// ---------------------------------------------------------------------------------------------
+// the shop's light on the paper: a gentle warm multiply (the drawings keep their colours), warmer on the side the low sun comes from
+const SHOP_TINT = [1.0, 0.975, 0.94], SHOP_WARM = [0.07, 0.04, 0.0];
+async function loadCutout(id, ctx, opts = {}) {
+  if (ctx.camera) setCutoutCamera(ctx.camera);
+  try {
+    const sheet = await loadSheet(id, { low: ctx.quality?.id === "low" });
+    return createCutout(sheet, { tint: SHOP_TINT, warm: SHOP_WARM, ...opts });
+  } catch (error) {
+    console.warn(`Drawn character "${id}" could not be loaded; trying the 3D one.`, error);
+    return null;
+  }
+}
+// blinking and talking for a cutout (the drawn patches): a blink every 2.5-6 s (sometimes a double blink), a new mouth shape every
+// ~0.1 s while talking, with short pauses between phrases
+const MOUTHS = ["a", "e", "o", "i", "a", null, "u", "e", "a", "o", null, "i", "e", "a", "u", "o"];
+function driveFace(f, dt, elapsed, talking) {
+  f.nextBlink = (f.nextBlink ?? 1 + Math.random() * 3) - dt;
+  if (f.nextBlink <= 0) { f.blinkT = 0.13; f.nextBlink = Math.random() < 0.15 ? 0.3 : 2.5 + Math.random() * 3.5; }
+  f.blinkT = Math.max(0, (f.blinkT || 0) - dt);
+  let mouth = null;
+  if (talking) {
+    f.mouthT = (f.mouthT || 0) - dt;
+    if (f.mouthT <= 0) { f.mouthK = ((f.mouthK || 0) + 1 + (Math.random() < 0.25 ? 1 : 0)) % MOUTHS.length; f.mouthT = 0.08 + Math.random() * 0.09; }
+    const pause = 0.55 + 0.45 * Math.sin(elapsed * 1.7 + 0.6) * Math.sin(elapsed * 0.9);
+    mouth = pause > 0.12 ? MOUTHS[f.mouthK] : null;
+  }
+  return { blink: f.blinkT > 0 ? 1 : 0, mouth };
+}
+
+// ---------------------------------------------------------------------------------------------
 // shopkeeper
 // ---------------------------------------------------------------------------------------------
 // The character hangs from an invisible anchor lifted by FOCUS_LIFT (the pick root; its marker height is relative to it).
@@ -70,6 +107,10 @@ const FOCUS_LIFT = 0.17;
 const EYE_Y = 1.67;
 
 export async function buildShopkeeper(ctx) {
+  if (!CHARS_3D) {
+    const cut = await loadCutout("shopkeeper", ctx, { name: "shopkeeper", pull: 0.06, defaultPose: "idle0" });
+    if (cut) return buildDrawnShopkeeper(ctx, cut);
+  }
   const c = await load("shopkeeper", ctx.quality, { hero: true });
   if (!c) { const rig = legacy.buildShopkeeper(ctx); rig.legacy = true; return rig; }
   const anchor = new THREE.Group();
@@ -88,6 +129,34 @@ export async function buildShopkeeper(ctx) {
   ctx.scene.add(anchor);
   ctx.pickRoots.push(anchor);
   return { char: c, root: anchor, greeting: 0, talking: 0 };
+}
+
+// The drawn shopkeeper: the card stands where the 3D one stood (same anchor, same facing, same pick / focus contract). The chat zoom frames
+// head and shoulders (the hi-res drawn bust takes over when the camera is that close).
+const DRAWN_FOCUS_FOV = 8, DRAWN_FOCUS_Y = 1.6;
+function buildDrawnShopkeeper(ctx, cut) {
+  const anchor = new THREE.Group();
+  anchor.name = "shopkeeper-anchor";
+  const at = anchorOf(ctx, "shopkeeper") || SHOPKEEPER_POS;
+  anchor.position.set(at.x, at.y + FOCUS_LIFT, at.z);
+  cut.root.position.set(0, -FOCUS_LIFT, 0);
+  cut.root.rotation.y = -0.2;
+  anchor.add(cut.root);
+  anchor.userData.pick = { kind: "shopkeeper", id: "shopkeeper" };
+  anchor.userData.markerHeight = 1.9 - FOCUS_LIFT;
+  anchor.userData.focusFov = DRAWN_FOCUS_FOV;
+  anchor.userData.focusY = DRAWN_FOCUS_Y - FOCUS_LIFT;
+  // pick proxies (invisible): the head and the body
+  const mat = new THREE.MeshBasicMaterial({ visible: false });
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), mat);
+  head.position.set(0, EYE_Y - 0.02 - FOCUS_LIFT, 0);
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.5, 4, 10), mat);
+  torso.position.set(0, 1.25 - FOCUS_LIFT, 0);
+  anchor.add(head, torso);
+  ctx.scene.add(anchor);
+  ctx.pickRoots.push(anchor);
+  cut.play("idle", 1.4, { pingPong: true });
+  return { cutout: cut, root: anchor, greeting: 0, talking: 0, face: {} };
 }
 
 // The shopkeeper's body pose (bones only; the face is animated by Character.animateFace): counter pose, breathing, greeting wave (greeting
@@ -111,6 +180,7 @@ export function applyShopkeeperPose(c, elapsed, { greeting = 0, talking = 0, bea
 export function updateShopkeeper(rig, dt, elapsed, opts) {
   if (!rig) return;
   if (rig.legacy) return legacy.updateShopkeeper(rig, dt, elapsed, opts);
+  if (rig.cutout) return updateDrawnShopkeeper(rig, dt, elapsed, opts);
   const { cameraPosition, greeting = false, talking = false, beat = 0 } = opts;
   const c = rig.char, b = c.bones;
   rig.greeting += ((greeting ? 1 : 0) - rig.greeting) * (1 - Math.exp(-5 * dt));
@@ -120,10 +190,27 @@ export function updateShopkeeper(rig, dt, elapsed, opts) {
   b.head.rotation.x += Math.sin(elapsed * 4.2) * 0.02 * beat; // nodding to the music
 }
 
+function updateDrawnShopkeeper(rig, dt, elapsed, { greeting = false, talking = false, beat = 0 } = {}) {
+  const c = rig.cutout;
+  rig.greeting += ((greeting ? 1 : 0) - rig.greeting) * (1 - Math.exp(-8 * dt));
+  rig.talking += ((talking ? 1 : 0) - rig.talking) * (1 - Math.exp(-8 * dt));
+  if (rig.greeting > 0.5) c.play("wave", 5.5);
+  else if (rig.talking > 0.5) c.play("talk", 1.6);
+  else c.play("idle", 1.3, { pingPong: true });
+  c.setFace(driveFace(rig.face, dt, elapsed, rig.talking > 0.5));
+  // a little bounce to the music (the card's own height)
+  c.root.scale.setScalar(1 + Math.max(0, Math.sin(elapsed * 4.2)) * 0.006 * beat);
+  c.update(dt);
+}
+
 // ---------------------------------------------------------------------------------------------
 // customers
 // ---------------------------------------------------------------------------------------------
 export async function buildCustomers(ctx) {
+  if (!CHARS_3D) {
+    const [ca, cb] = await Promise.all([loadCutout("visitor-a", ctx, { name: "customer-a", pull: 0.3, defaultPose: "browse0" }), loadCutout("visitor-b", ctx, { name: "customer-b", pull: 0.3, defaultPose: "reach0" })]);
+    if (ca && cb) return buildDrawnCustomers(ctx, ca, cb);
+  }
   const [a, b] = await Promise.all([load("visitor-a", ctx.quality), load("visitor-b", ctx.quality)]);
   if (!a || !b) { const list = legacy.buildCustomers(ctx); list.legacy = true; return list; }
   // A browses the left wall run (crates at hip height, like the v2 floor bins his pose was made for), side-on to the visitor;
@@ -163,9 +250,45 @@ export async function buildCustomers(ctx) {
   return list;
 }
 
+// where the customers stand (the baked shop's anchors, else the layout) and how they face: A side-on at the left wall's crates, B at the
+// CD rack on the right wall
+function customerPlaces(ctx) {
+  const leftFace = ROOM.x0 + WALL_UNIT.depth + .012;
+  const atA = anchorOf(ctx, "customer-a"), atB = anchorOf(ctx, "customer-b");
+  return {
+    a: atA || new THREE.Vector3(leftFace + .33, 0, Math.min(WALL_RUNS.left.z1 - .5, -1.25)), aYaw: -Math.PI / 2 + 0.1,
+    b: atB || new THREE.Vector3(ROOM.x1 - CD_RACK.depth - .4, 0, (CD_RACK.z0 + CD_RACK.z1) / 2 + .02), bYaw: Math.PI / 2 - 0.1
+  };
+}
+function buildDrawnCustomers(ctx, ca, cb) {
+  const at = customerPlaces(ctx);
+  ca.root.position.copy(at.a); ca.root.rotation.y = at.aYaw; ca.root.scale.setScalar(0.99);
+  cb.root.position.copy(at.b); cb.root.rotation.y = at.bYaw; cb.root.scale.setScalar(0.95);
+  ctx.scene.add(ca.root, cb.root);
+  // `char.root` keeps the 3D contract (world.js: the walking visitor steps round them, the floor mirror leaves them out)
+  return [{ char: { root: ca.root }, cutout: ca, kind: "browser", face: {} }, { char: { root: cb.root }, cutout: cb, kind: "cd", face: {} }];
+}
+// The drawn customers' little stories (the same rhythm as the 3D poses): A flips through the crate and now and then straightens up and glances
+// at the room (every ~17 s); B reaches along the CD shelf, takes a CD, looks at it, lifts her eyes to the room, puts it back (every ~22 s).
+function updateDrawnCustomer(cu, dt, elapsed) {
+  const c = cu.cutout;
+  if (cu.kind === "browser") {
+    const ph = (elapsed + 5) % 17;
+    if (span(ph, 11, 15.4, 1.2) > 0.5) c.setPose("glance"); else c.play("browse", 1.1);
+  } else {
+    const ph = (elapsed + 3) % 22;
+    if (span(ph, 14.4, 17.6, 0.8) > 0.5) c.setPose("lookup");
+    else if (span(ph, 9, 19.2, 1.3) > 0.5) c.setPose("hold");
+    else c.play("reach", 0.45);
+  }
+  c.setFace(driveFace(cu.face, dt, elapsed, false));
+  c.update(dt);
+}
+
 export function updateCustomers(customers, dt, elapsed) {
   if (!customers) return;
   if (customers.legacy) return legacy.updateCustomers(customers, dt, elapsed);
+  if (customers[0]?.cutout) { for (const cu of customers) updateDrawnCustomer(cu, dt, elapsed); return; }
   const [A, B] = customers;
   if (A) applyCustomerPose(A.char, "browser", dt, elapsed);
   if (B) applyCustomerPose(B.char, "cd", dt, elapsed);

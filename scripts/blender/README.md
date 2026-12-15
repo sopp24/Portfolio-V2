@@ -72,8 +72,8 @@ through the compositor's Denoise node, forced to the CPU device (a GPU composito
 | Light volume | 124 x 17 x 87 points (6 cm), two sets (+z / -z faces), 64 samples, holes filled, WebP q88 (`light-volume.webp`, 78 KB) |
 | Time | draft 1K / 32 samples ≈ 2.5 min; full 2K / 96 samples: interior bake 747 s, exterior 60 s, volume 58 s, whole build 908 s (≈ 15 min; bake log: `shop.json` → `bake`) |
 
-Lights in the bake (phase 9, golden late afternoon): a low golden sun along `lighting.js DAY_SUN` (`SUN_DIR` in `export_layout.mjs`,
-~16° above the horizon, `SUN_COLOR` linear (1, .58, .27) ≈ #ffb46a, `SUN_ENERGY` 28, angle 1.6°), Blender's physical sky (multiple
+Lights in the bake (phase 9, warm summer late afternoon): a low sun along `lighting.js DAY_SUN` (`SUN_DIR` in `export_layout.mjs`,
+~16° above the horizon, `SUN_COLOR` linear (1, .7, .42) ≈ #ffdbad, `SUN_ENERGY` 28, angle 1.6°), Blender's physical sky (multiple
 scattering, no sun disc; its strength is set so the sky's mean radiance is ~0.75) multiplied by `SKY_TINT` (.62, .66, 1: a violet-blue
 fill), the track spots of `layout.js TRACKS` (warm 2900 K, 55 W: dimmed, the sun leads), the emissive tubes (2.2), the target neon, a
 stand-in for the SIDE A sign's glow and the street plane behind the back window (emissive). The sun is no longer light-linked: it lights
@@ -81,12 +81,20 @@ the outside AND comes in through the storefront (window-and-mullion patches down
 The facades across the street are unlit (pre-shaded, tinted cool: `emissive` (.86, .84, 1)) and are hidden from the render during the
 bake (`hide_render` on the FAR collection, restored before the export): even with `visible_shadow` off they shaded the storefront.
 Bake-only stand-ins (record stacks in every crate column, the hi-fi tower) put the shadows of the runtime objects into the bake without
-being exported. Gains in `shop.json`: lightmap `gain` 1.0 (was 1.7), exterior `gain` .5 (the sun doubled the exterior scale), ceiling
-`lightMapGain` 1.0; the runtime cel ramp (`shop.js PAINT_LIGHT`) does the rest.
+being exported; phase 9b adds bake-only leaf casters at the paper cutouts' places (the flower boxes on the storefront sills and the
+hanging plants inside, `src/scene/greenery.js`): their shadows break the sun's window patches into dappled light. Gains in `shop.json`:
+lightmap `gain` .9 (was 1.7), exterior `gain` .5 (the sun doubled the exterior scale), ceiling `lightMapGain` .72, plaster 1.05 (nothing
+clips); the runtime cel ramp (`shop.js PAINT_LIGHT`) does the rest.
 
-The display sky (`tex/sky.jpg`, 2048 x 1024) is painted, not rendered: `paint.painted_sky(W, H, sun_dir)` draws a warm-cream-to-blue
-gradient with the sun's glow, thin strata and 13 cumulus (a height field of sphere billows, three cel tones + a backlit rim, haze near the
-horizon), then paints it like the textures. The physical sky render (`.cache/sky.exr`) is kept only to set the world strength.
+The display sky (`tex/sky.jpg`, 2048 x 1024) is painted, not rendered: `paint.painted_sky(W, H, sun_dir)` draws a clear summer blue
+with a narrow warm cream band at the horizon toward the sun, the sun's glow, thin strata and 13 white cumulus (a height field of sphere
+billows, three cel tones from cream-white to lavender-grey + a backlit rim, haze near the horizon), then paints it like the textures. The physical sky render (`.cache/sky.exr`) is kept only to set the world strength.
+
+Paper-cutout decor (phase 9b): `scripts/blender/decor_sprites.py` (`npm run sprites:decor`, system `python3` with numpy + Pillow, no
+Blender, ~15 s) paints the greenery and small life of `src/scene/greenery.js` (plants, ivy, flower boxes and clumps, a bench, tree crowns
+and street trees, a bird, butterflies, a soft shadow blob) as gouache shapes with a cream paper edge, packs them into
+`assets/sprites/decor/decor.webp` (2048 x 1728, ~280 KB), `decor-1k.webp` (low tier) and `decor.json` (frame rects and pivots). Drawn in
+code, deterministic, no external image.
 
 Draft caveat: `-- --lightmap 1024 --samples 32` writes only `lightmap-1k.webp`; medium / high load `lightmap-2k.webp`, so to look at a
 draft in the browser copy the 1k file over the 2k one (and re-run the full bake before committing).

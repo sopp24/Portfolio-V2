@@ -333,10 +333,10 @@ def _hex(h):
 
 
 def painted_sky(W=2048, H=1024, sun_dir=(.30, -.36, -.88), seed=9):
-    """A painted golden-afternoon sky as an equirect panorama (sRGB, HxWx3; u grows to the right of a viewer facing -z, the centre column
+    """A painted summer-afternoon sky as an equirect panorama (sRGB, HxWx3; u grows to the right of a viewer facing -z, the centre column
     looks along -z, the top row is the zenith; the lower half is a warm grey hidden behind the buildings). Original, drawn here:
     a cream-to-blue gradient warmer round the sun, a soft glow, flat strata near the horizon and big cumulus built from billows
-    (a height field of spheres), cel-shaded in three soft tones (warm lit tops, peach half-tones, lavender undersides) with a warm rim
+    (a height field of spheres), cel-shaded in three soft tones (cream-white lit tops, pale grey half-tones, lavender-grey undersides) with a warm rim
     where the sun is behind them, then painted (Kuwahara + brush dabs)."""
     rng = np.random.default_rng(seed)
     sd = -np.asarray(sun_dir, np.float64)
@@ -351,19 +351,20 @@ def painted_sky(W=2048, H=1024, sun_dir=(.30, -.36, -.88), seed=9):
     near_sun = np.cos(daz) * .5 + .5                        # 1 toward the sun, 0 opposite
     e = np.clip(el / (math.pi / 2), 0, 1)
     # ---- gradient (painters mix in display space)
-    hor_sun, hor_far = _hex("#ffe2b0"), _hex("#f1d6cf")      # warm cream / peach toward the sun, pink-lavender cream away from it
-    mid_sun, mid_far = _hex("#f6dcb8"), _hex("#c9d6e8")
-    top = _hex("#6f9bd3")
+    # phase 9b: a bright summer late afternoon: a clear blue sky, only a narrow warm cream band at the horizon toward the sun
+    hor_sun, hor_far = _hex("#fbeccb"), _hex("#e2ebf0")      # warm cream toward the sun, pale blue-white away from it
+    mid_sun, mid_far = _hex("#cfe0ea"), _hex("#8fbde9")
+    top = _hex("#3c7bd0")
     hor = hor_far + (hor_sun - hor_far) * near_sun[..., None] ** 1.5
     mid = mid_far + (mid_sun - mid_far) * near_sun[..., None] ** 3
-    t1 = _smooth(0, .22, e)[..., None]
-    t2 = _smooth(.12, .75, e)[..., None]
+    t1 = _smooth(0, .14, e)[..., None]
+    t2 = _smooth(.08, .7, e)[..., None]
     sky = hor + (mid - hor) * t1
     sky = sky + (top - sky) * t2
     # sun glow (no disc: the window frames would clip it), wide and soft
     cosang = np.cos(el) * math.cos(sun_el) * np.cos(daz) + np.sin(el) * math.sin(sun_el)
     ang = np.arccos(np.clip(cosang, -1, 1))
-    glow = np.exp(-(ang / .22) ** 2) * .55 + np.exp(-(ang / .6) ** 2) * .25
+    glow = np.exp(-(ang / .2) ** 2) * .5 + np.exp(-(ang / .55) ** 2) * .18
     sky = sky + (_hex("#fff3d6") - sky) * np.clip(glow, 0, 1)[..., None]
     # ---- flat strata: thin warm streaks near the horizon
     for _ in range(9):
@@ -375,7 +376,7 @@ def painted_sky(W=2048, H=1024, sun_dir=(.30, -.36, -.88), seed=9):
         dx = (xx - c + W / 2) % W - W / 2
         m = np.exp(-(dx / w) ** 2 * 2.5) * np.exp(-((yy - row) / hgt) ** 2)
         m = np.clip(m * 1.6, 0, 1) * (.35 + .4 * rng.random())
-        tone = _hex("#ffd9b8") + (_hex("#e7c6d0") - _hex("#ffd9b8")) * (1 - near_sun)[..., None]
+        tone = _hex("#fff1dc") + (_hex("#eef1f6") - _hex("#fff1dc")) * (1 - near_sun)[..., None]
         sky = sky + (tone - sky) * m[..., None]
     # ---- cumulus: union of billows -> height field -> normals -> three-tone cel shading
     cover = np.zeros((H, W), np.float32)
@@ -449,12 +450,13 @@ def painted_sky(W=2048, H=1024, sun_dir=(.30, -.36, -.88), seed=9):
         backlit = _smooth(-.2, -.8, L[2])
         rim = (1 - n[..., 2]) ** 1.5 * np.clip((n[..., :2] * L[:2]).sum(-1) * 2, 0, 1) * backlit
         # three soft cel tones
-        c_sh, c_mid, c_lit, c_hi = _hex("#a49cc6"), _hex("#e9bfb6"), _hex("#fff0d8"), _hex("#fff8ec")
-        t_mid = _smooth(-.32, -.18, lit)[..., None]
-        t_lit = _smooth(.18, .32, lit)[..., None]
+        c_sh, c_mid, c_lit, c_hi = _hex("#b8bbd9"), _hex("#eceaf2"), _hex("#fffaf0"), _hex("#ffffff")   # white cumulus, lavender-grey undersides
+        t_mid = _smooth(-.4, -.26, lit)[..., None]
+        t_lit = _smooth(.04, .18, lit)[..., None]
+        c_sh = c_sh + (c_mid - c_sh) * .45 * backlit                        # toward the sun: glowing, lighter shade (silver lining)
         col = c_sh + (c_mid - c_sh) * t_mid
         col = col + (c_lit - col) * t_lit
-        col = col + (c_hi - col) * np.clip(rim * 1.6, 0, 1)[..., None]
+        col = col + (c_hi - col) * np.clip(rim * 2.4, 0, 1)[..., None]
         haze = .28 * (1 - _smooth(3, 18, c_el))                           # far, low clouds melt into the horizon
         col = col + (np.array(sky[y0:y1][:, np.arange(x0, x1) % W].mean((0, 1))) - col) * haze
         cols = np.arange(x0, x1) % W
