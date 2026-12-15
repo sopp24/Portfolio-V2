@@ -218,33 +218,14 @@ def render_sky(sun_dir, out_path, CACHE):
     bpy.data.images.remove(img)
     upper = a[:256]
     strength = .75 / max(1e-4, float(upper.mean()))
-    # display version: normalise so the horizon haze sits near 0.9, add soft cumulus (fbm, sun-lit tops, cool undersides), keep the ground
-    # half a warm grey (hidden behind the buildings anyway)
-    sky = a / max(1e-4, float(np.percentile(upper[200:250], 60))) * 1.1
-    sky = 1 - np.exp(-sky)                                             # soft shoulder: the glow round the sun does not clip to a white disc
-    yy, xx = np.mgrid[0:512, 0:1024].astype(np.float32)
-    n = S.fbm(1024, 6, 71, 5)[:512] * .65 + S.fbm(1024, 14, 72, 3)[:512] * .35
-    elev = (256 - yy) / 256                                           # 1 = zenith, 0 = horizon
-    band = _smooth(.03, .16, elev) * _smooth(.75, .35, elev)
-    # phase 8, a painted sky: a deeper blue toward the zenith, and big cumulus with clean edges, sunlit white tops and soft lavender-grey
-    # undersides (the top of a cloud is where the noise rises going up)
-    lum = S.luminance(sky)[..., None]
-    sky = lum + (sky - lum) * 1.3
-    cover = _smooth(.5, .555, n) * band
-    up = np.roll(n, 9, axis=0)
-    lit = np.clip((n - up) * 7 + .5, 0, 1) * .75 + _smooth(.56, .75, n) * .25
-    hi, lo = np.array([1.0, .975, .93]), np.array([.66, .7, .84])
-    cloud = lo[None, None] + (hi - lo)[None, None] * lit[..., None]
-    sky = sky * (1 - cover[..., None]) + cloud * cover[..., None]
-    sky[256:] = np.array([.42, .4, .37])
-    out = S.linear_to_srgb(np.clip(sky, 0, 1))
-    out[:256] = PAINT.paintify(out[:256], kuwa=2, axis="x", stroke=0, tint=.03, value_var=.02, poster=0, pool=.04, dab=.02,
-                               dab_hue=.015, dab_along=16, dab_across=30, dab_soft=2, seed=40)
-    S.save_image(out, out_path, 84)
+    # display version (phase 9): a painted golden-afternoon sky drawn by paint.painted_sky (gradient, glow, strata, cel-shaded cumulus);
+    # the physical sky above only sets the bake's daylight level
+    out = PAINT.painted_sky(2048, 1024, sun_dir)
+    S.save_image(out, out_path, 86)
     return strength
 
 
-def sky_world(sun_dir, strength):
+def sky_world(sun_dir, strength, tint=None):
     import bpy
     world = bpy.data.worlds.get("sky") or bpy.data.worlds.new("sky")
     world.use_nodes = True
@@ -262,7 +243,18 @@ def sky_world(sun_dir, strength):
     sky.sun_rotation = math.atan2(b[0], b[1]) % (2 * math.pi)     # (checked: the glow lines up with a marker placed along the sun)
     sky.air_density = 1.0
     sky.aerosol_density = 1.6
-    nt.links.new(sky.outputs["Color"], bg.inputs["Color"])
+    if tint is not None:            # phase 9: the bake's skylight is tinted violet-blue (cool shade against the golden sun)
+        mul = nt.nodes.new("ShaderNodeMix")
+        mul.data_type = "RGBA"
+        mul.blend_type = "MULTIPLY"
+        mul.inputs["Factor"].default_value = 1.0
+        a_in = next(i for i in mul.inputs if i.name == "A" and i.type == "RGBA")
+        b_in = next(i for i in mul.inputs if i.name == "B" and i.type == "RGBA")
+        nt.links.new(sky.outputs["Color"], a_in)
+        b_in.default_value = (*tint, 1.0)
+        nt.links.new(next(o for o in mul.outputs if o.type == "RGBA"), bg.inputs["Color"])
+    else:
+        nt.links.new(sky.outputs["Color"], bg.inputs["Color"])
     bg.inputs["Strength"].default_value = strength
     nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
     return world

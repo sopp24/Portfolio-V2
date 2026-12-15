@@ -97,6 +97,32 @@ parallel, so the triangle count also moves with their new meshes):
 - Not measured: the frame time of the paint stage on a real integrated GPU (`HEADED=1 npm run perf`). If it is too heavy on a given
   laptop, `quality.medium.paint.paint = 0` drops the 16 smoothing taps and keeps the lines, or the governor steps down to low.
 
+## Playable animated film, paper cutouts (phase 9)
+
+Counted with the probe (medium, 1280×720, SwiftShader, one full frame; the characters were reworked into paper cutouts in parallel, so
+the triangle count mostly moves with them):
+
+| View | Draw calls | Triangles | Render CPU (median) | Post passes |
+| --- | --- | --- | --- | --- |
+| home | 258 → 257 | 280 k → 72 k | 2.3 ms | unchanged: scene, TAA (resolve + copy), bloom (half res), grade |
+| left / right / front | 154 / 197 / — → 152 / 197 / 91 | 266 k → 58 k / 58 k / 51 k | 1.2–2 ms | unchanged |
+| low, home | — → 240 | 72 k | 2.4 ms | scene, grade |
+
+- **No new pass.** The edge (ink) needs no extra pass: it runs inside the TAA resolve when TAA is active (so the line is anti-aliased and
+  does not shimmer with the jitter), else in the grade; 9 depth taps (thin + wide cross) and two value-noise lookups, only on pixels with
+  a depth break. On the decor it is a faint soft darker edge (no crease taps used: `edgeCrease` 0). The cel ramp is ALU in the baked
+  materials' shaders.
+- **Paper cutouts: 2 draws per layer.** All cards of a layer are one InstancedMesh (unlit, alpha-tested, sway in the vertex shader) and
+  their shadows another: inside layer 2 draws, street layer 2 draws (skipped with the street when the storefront is out of view), about
+  70 quads. One atlas: `decor.webp` 222 KB (medium / high), `decor-1k.webp` 128 KB (low); 351 KB on disk with the json.
+- **Load order.** The atlas is requested only after the shop's first rendered frame (`world.js loadGreenery`): it never delays first
+  paint; the floor plants' colliders are static (`greenery.js GREENERY_COLLIDERS`) and join the shop's colliders at load.
+- **Sunbeams** in the baked shop: one additive mesh (medium / high); dust motes 220 (medium) / 420 (high) / 0 (low).
+- **Payload of the shop:** medium / high **2.28 MB** (phase 8: 2.29), low 1.40 MB (1.36); the painted sky is 83 KB, the lightmaps are a
+  little larger with the sun's long patches (2K: 380 KB).
+- Animation time is the world's clamped clock (`dt` ≤ 0.1 s): nothing jumps after a hidden tab.
+- Not measured: frame time on a real integrated GPU (`HEADED=1 npm run perf`); the probe numbers are CPU submit cost under SwiftShader.
+
 ## Image quality at no per-frame cost (phase 4)
 
 - **Temporal anti-aliasing at rest** (medium, `quality.taa`, `postfx.js`). The camera stands still most of the time (it only turns and

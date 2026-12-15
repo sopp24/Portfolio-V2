@@ -126,6 +126,8 @@ function faceManifest(head, def, HS) {
   const F = def.face || {}, H = head.face;
   return {
     headC: HEAD_C, HS,
+    // the surface depth of the eye band and of the mouth (head-local z): the runtime projects the drawn features through them
+    eyeZ: H.eyeZ ?? null, mouthZ: H.mouthZ ?? null, project: F.project ?? 0.42,
     eye: { ...(F.eye || {}), c: [H.eyeGap, H.eyeY] },
     brow: { ...(F.brow || {}), y: H.eyeY + (F.brow?.dy ?? 0.0215) },
     mouth: { ...(F.mouth || {}), y: H.mouthY + (F.mouth?.dy ?? 0) },

@@ -1,0 +1,108 @@
+// Greenery and small life as painted paper cutouts (phase 9b, ART_DIRECTION.md section 11): potted and hanging plants in the shop; ivy,
+// window boxes, flower clumps, a bench, painted street trees, a bird or two and butterflies outside. Flat cards placed in 3D (paper.js),
+// painted in scripts/blender/decor_sprites.py (assets/sprites/decor/). Two layers, inside and outside (the outside one joins the street
+// meshes that are skipped when the storefront is out of view); two draw calls each (cards + their shadows).
+import { createPaperCards, loadPaperAtlas } from "./paper.js";
+import { ROOM } from "./layout.js";
+
+const BASE = new URL("../../assets/sprites/decor/", import.meta.url);
+const Y = (deg) => deg * Math.PI / 180;
+
+// light levels (multiply the painted colours; the cards are unlit: their light is painted in)
+const SHADE_IN = [.86, .87, .97];       // inside the shop, away from the sun patches
+const SUNLIT_IN = [1.02, .97, .88];     // by the storefront, in the afternoon sun
+const SUN_OUT = [1.08, 1.02, .9];       // the storefront and the pavement in full sun
+const SHADE_OUT = [.84, .86, .98];      // under the awnings, the far pavement
+
+// Footprints of the paper plants standing on the shop floor (x0, z0, x1, z1 metres): world.js adds them to the baked shop's colliders at
+// load (the walk controls and the walking customers keep out of them). Keep in step with the floor cards of insideCards().
+export const GREENERY_COLLIDERS = [
+  { name: "plant-paper-left", x0: -3.7, z0: 2.72, x1: -3.12, z1: 3.18 },
+  { name: "plant-paper-window", x0: 3.12, z0: 4.18, x1: 3.7, z1: 4.75 },
+  { name: "plant-paper-about", x0: -3.7, z0: -3.34, x1: -3.22, z1: -2.86 }
+];
+
+function insideCards() {
+  const zf = ROOM.zFront;
+  return [
+    // hanging plants over the window displays and in the lounge corner (pivot: the hook under the ceiling)
+    { frame: "hanging", position: [-2.75, 3.08, zf - .45], height: 1.05, yaw: Y(180), sway: .035, shadow: "none", tint: SUNLIT_IN },
+    { frame: "hanging", position: [-1.05, 3.08, zf - .5], height: .9, yaw: Y(180), sway: .035, shadow: "none", tint: SUNLIT_IN, flip: true },
+    { frame: "hanging", position: [2.6, 3.08, zf - .45], height: 1.0, yaw: Y(180), sway: .035, shadow: "none", tint: SUNLIT_IN },
+    { frame: "hanging", position: [-3.15, 3.08, -3.9], height: 1.0, yaw: Y(90), sway: .03, shadow: "none", tint: SHADE_IN },
+    { frame: "hanging", position: [-2.2, 3.08, 1.9], height: .75, yaw: Y(15), sway: .03, shadow: "none", tint: SHADE_IN },
+    // ivy trailing along the top of the side walls, over the frames (drop shadow on the plaster)
+    ...[-2.2, -.6, 1.0, 2.6].map((z, i) => ({ frame: "garland", position: [ROOM.x0 + .025, 3.1, z], height: .3, yaw: Y(90), sway: .006, flip: i % 2 === 1, shadowOffset: [.05, -.05, -.018], tint: SHADE_IN })),
+    ...[-1.6, 0, 1.6, 3.2].map((z, i) => ({ frame: "garland", position: [ROOM.x1 - .025, 3.1, z], height: .3, yaw: Y(-90), sway: .006, flip: i % 2 === 0, shadowOffset: [.05, -.05, -.018], tint: SHADE_IN })),
+    // floor plants in the free corners (against the walls: no collider needed)
+    { frame: "leafy", position: [-3.4, 0, 2.95], height: .95, yaw: Y(90), sway: .02, shadow: "ground", tint: SHADE_IN },
+    { frame: "snake", position: [3.38, 0, 4.42], height: 1.15, yaw: Y(-140), sway: .015, shadow: "ground", tint: SUNLIT_IN },
+    { frame: "geranium", position: [-3.48, 0, -3.1], height: .62, yaw: Y(90), sway: .02, shadow: "ground", tint: SHADE_IN },
+    // on top of the CD shelf and the staff-picks unit, on the counter
+    { frame: "leafy", position: [3.5, 2.12, -2.6], height: .52, yaw: Y(-90), sway: .015, shadow: "drop", shadowOffset: [.04, -.03, -.06], tint: SHADE_IN },
+    { frame: "snake", position: [2.05, 2.2, -5.3], height: .55, yaw: 0, sway: .01, shadow: "drop", shadowOffset: [.05, -.03, -.08], tint: SHADE_IN },
+    { frame: "succulent", position: [1.48, 1.02, -3.42], height: .2, yaw: Y(10), sway: 0, shadow: "ground", tint: SHADE_IN }
+  ];
+}
+
+function outsideCards() {
+  const zo = ROOM.zFront + .3;               // outer face of the front wall
+  const kerb = ROOM.zFront + 3.55;
+  const cards = [
+    // ivy climbing the brick either side of the shopfront, and the pilasters' feet
+    { frame: "ivy_tall", position: [-4.28, 0, zo + .035], height: 3.7, yaw: 0, sway: .012, shadowOffset: [.06, -.05, -.025], tint: SUN_OUT },
+    { frame: "ivy_tall", position: [4.3, 0, zo + .035], height: 3.3, yaw: 0, sway: .012, flip: true, shadowOffset: [.06, -.05, -.025], tint: SUN_OUT },
+    { frame: "ivy_tall", position: [-4.75, 4.2, zo + .03], height: 2.4, yaw: 0, sway: .01, shadowOffset: [.06, -.05, -.02], tint: SUN_OUT, flip: true },
+    // flower boxes on the shop windows' sills (their leaves are in the bake as shadow casters: build_shop.py, dappled sun inside) and
+    // on the upper floor sills
+    { frame: "windowbox", position: [-2.62, .76, zo + .16], height: .5, yaw: 0, sway: .008, shadowOffset: [.05, -.05, -.1], tint: SUN_OUT },
+    { frame: "windowbox", position: [-1.18, .76, zo + .16], height: .5, yaw: 0, sway: .008, flip: true, shadowOffset: [.05, -.05, -.1], tint: SUN_OUT },
+    { frame: "windowbox", position: [2.58, .76, zo + .16], height: .5, yaw: 0, sway: .008, shadowOffset: [.05, -.05, -.1], tint: SUN_OUT },
+    ...[-3.3, -1.1, 1.1, 3.3].map((x, i) => ({ frame: "windowbox", position: [x, 4.5, zo + .12], height: .42, width: 1.2, yaw: 0, sway: .006, flip: i % 2 === 1, shadowOffset: [.05, -.05, -.1], tint: SUN_OUT })),
+    ...[-3.3, -1.1, 1.1, 3.3].map((x, i) => ({ frame: "windowbox", position: [x, 7.4, zo + .12], height: .42, width: 1.2, yaw: 0, sway: .006, flip: i % 2 === 0, shadowOffset: [.05, -.05, -.1], tint: SUN_OUT })),
+    // flower clumps along the facade
+    { frame: "lavender", position: [-4.55, 0, zo + .22], height: .62, yaw: 0, sway: .04, speed: 1.3, shadow: "ground", tint: SUN_OUT },
+    { frame: "hydrangea", position: [4.45, 0, zo + .3], height: .82, yaw: Y(-8), sway: .02, shadow: "ground", tint: SUN_OUT },
+    { frame: "geranium", position: [-3.62, 0, zo + .32], height: .55, yaw: 0, sway: .02, shadow: "ground", tint: SUN_OUT },
+    { frame: "daisies", position: [3.72, 0, zo + .3], height: .42, yaw: 0, sway: .04, speed: 1.4, shadow: "ground", tint: SUN_OUT },
+    // the bench and flowers under the plane tree, near the kerb
+    { frame: "bench", position: [-3.75, 0, kerb - .7], height: .78, yaw: 0, sway: 0, shadow: "ground", shadowSize: [1.35, .45], tint: SUN_OUT },
+    { frame: "daisies", position: [-5.0, 0, kerb - .2], height: .38, yaw: Y(20), sway: .04, speed: 1.3, shadow: "ground", tint: SUN_OUT },
+    { frame: "tuft", position: [-5.85, 0, kerb - .5], height: .3, yaw: Y(-30), sway: .05, speed: 1.5, shadow: "none", tint: SUN_OUT },
+    { frame: "tuft", position: [-4.95, 0, kerb - 1.25], height: .26, yaw: Y(40), sway: .05, speed: 1.5, shadow: "none", tint: SUN_OUT, flip: true },
+    { frame: "tuft", position: [4.9, 0, zo + .12], height: .24, yaw: 0, sway: .05, speed: 1.5, shadow: "none", tint: SUN_OUT },
+    // the plane tree's crown, repainted as billboards round the 3D trunk (-5.4, 7.7)
+    { frame: "canopy_b", position: [-6.3, 4.7, kerb - 1.15], height: 2.5, mode: "billboard", sway: .015, speed: .5, shadow: "none", tint: [.95, .96, .98], flip: true },
+    { frame: "canopy_a", position: [-5.4, 5.45, kerb - .85], height: 3.9, mode: "billboard", sway: .012, speed: .5, shadow: "none", tint: SUN_OUT },
+    { frame: "canopy_b", position: [-4.45, 4.55, kerb - .5], height: 2.4, mode: "billboard", sway: .015, speed: .55, shadow: "none", tint: SUN_OUT },
+    { frame: "canopy_b", position: [-4.2, 5.9, kerb - .95], height: 2.3, mode: "billboard", sway: .014, speed: .52, shadow: "none", tint: SUN_OUT, flip: true },
+    { frame: "canopy_a", position: [-6.4, 6.1, kerb - 1.0], height: 2.8, mode: "billboard", sway: .012, speed: .47, shadow: "none", tint: [.97, .97, .98] },
+    { frame: "canopy_b", position: [-5.6, 4.1, kerb - .3], height: 2.0, mode: "billboard", sway: .016, speed: .58, shadow: "none", tint: [.92, .93, .99] },
+    // street trees: one further along this pavement, three across the street
+    { frame: "tree", position: [9.6, 0, kerb - .55], height: 6.4, mode: "billboard", sway: .01, speed: .45, shadow: "ground", shadowSize: [3.6, 1.6], tint: SUN_OUT },
+    { frame: "tree", position: [-11.5, 0, kerb + 11.3], height: 7.0, mode: "billboard", sway: .01, speed: .4, shadow: "ground", shadowSize: [3.8, 1.6], tint: SHADE_OUT },
+    { frame: "tree", position: [-1.8, 0, kerb + 11.4], height: 6.6, mode: "billboard", sway: .01, speed: .42, shadow: "ground", shadowSize: [3.6, 1.6], tint: SHADE_OUT, flip: true },
+    { frame: "tree", position: [7.4, 0, kerb + 11.2], height: 6.9, mode: "billboard", sway: .01, speed: .44, shadow: "ground", shadowSize: [3.7, 1.6], tint: SHADE_OUT },
+    // a bird on an awning bar, one on the lamp post, one on the bench
+    { frame: "bird", position: [-2.2, 2.485, zo + 1.04], height: .13, yaw: 0, sway: 0, shadow: "none", tint: SUN_OUT },
+    { frame: "bird", position: [5.2, 4.765, kerb - .35], height: .15, yaw: 0, sway: 0, shadow: "none", tint: SUN_OUT, flip: true },
+    { frame: "bird", position: [-3.25, .78, kerb - .72], height: .12, yaw: 0, sway: 0, shadow: "none", tint: SUN_OUT },
+    // butterflies round the flowers
+    { frame: "butterfly", position: [-4.3, .95, zo + .6], height: .11, mode: "flutter", sway: 0, speed: 1, tint: SUN_OUT },
+    { frame: "butterfly2", position: [3.4, 1.15, zo + .7], height: .1, mode: "flutter", sway: 0, speed: .9, tint: SUN_OUT },
+    { frame: "butterfly", position: [-5.1, 1.05, kerb - .5], height: .1, mode: "flutter", sway: 0, speed: 1.1, tint: SUN_OUT }
+  ];
+  return cards;
+}
+
+/** Loads the decor atlas and builds both layers. `exterior`: false for the procedural shop (no baked street to dress). */
+export async function buildGreenery({ quality, exterior = true }) {
+  const atlas = await loadPaperAtlas(BASE, { low: quality.id === "low", anisotropy: Math.min(4, quality.anisotropy || 1) });
+  const inside = createPaperCards(atlas, insideCards(), { name: "greenery-inside" });
+  const outside = exterior ? createPaperCards(atlas, outsideCards(), { name: "greenery-outside" }) : null;
+  return {
+    inside, outside,
+    update(t) { inside.update(t); outside?.update(t); },
+    dispose() { inside.dispose(); outside?.dispose(); atlas.texture.dispose(); }
+  };
+}

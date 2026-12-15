@@ -19,10 +19,11 @@ import { buildShopkeeper, updateShopkeeper, buildCustomers, updateCustomers } fr
 import { buildLighting, HAZE } from "./lighting.js";
 import { buildDetails } from "./details.js";
 import { buildDressing } from "./dressing.js";
-import { createPostFX, markCrisp } from "./postfx.js";
+import { createPostFX, markCrisp, markNoInk } from "./postfx.js";
 import { createInteraction } from "./interaction.js";
 import { createFloorReflection } from "./reflection.js";
 import { loadBakedShop, captureShopProbe } from "./shop.js";
+import { buildGreenery, GREENERY_COLLIDERS } from "./greenery.js";
 import { addContactShadow } from "./kit.js";
 import { createLookControls } from "../controls/look.js";
 import { createWalkControls } from "../controls/walk.js";
@@ -142,6 +143,9 @@ export async function createWorld({ canvas, projects, categories, applications, 
     try { baked = await loadBakedShop(ctx, { onProgress: shopProgress }); } catch (error) { console.warn("Baked shop unavailable: building the procedural shop.", error); }
   }
   ctx.baked = baked;
+  // the paper-cutout floor plants (greenery.js) stand in the walkable area's corners: their footprints join the shop's colliders now (the
+  // cutouts themselves load after the first frame), so the walk controls and the walking customers avoid them from the start
+  if (baked) baked.colliders.push(...GREENERY_COLLIDERS.map((c) => ({ ...c })));
   if (baked) {
     // the realistic shop: neutral blacks (the v2 palette's blacks are navy inks: they read blue next to the baked timber and metal)
     for (const [key, hex] of [["blackMetal", 0x1b1b1c], ["plasticBlack", 0x151515], ["rubber", 0x18181a], ["fabricBlack", 0x161617]]) materials[key]?.color?.setHex(hex);
@@ -215,6 +219,8 @@ export async function createWorld({ canvas, projects, categories, applications, 
     // two planters either side of the door, on the pavement (zinc pots)
     for (const [x, seed] of [[-.28, 3], [1.72, 7]]) buildPlant(ctx, x, 0, ROOM.zFront + .74, 1.7, seed, { pot: 0x5f6462 });
   }
+  // phase 9b: greenery and small life as painted paper cutouts (greenery.js, paper.js) arrive after the first frame (loadGreenery below)
+  let greenery = null;
   progress("props");
   await nextFrame();
 
@@ -236,7 +242,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   const PROBE_AT = baked?.anchor("probe") || new THREE.Vector3(ISLAND.cx, 1.3, .2);
   if (baked) {
     lighting.setShopLights(true, true); lighting.setNeon(true, true);
-    shopProbe = captureShopProbe(renderer, scene, PROBE_AT, { size: quality.envSize || 128, hide: [lighting.dust].filter(Boolean) });
+    shopProbe = captureShopProbe(renderer, scene, PROBE_AT, { size: quality.envSize || 128, hide: [lighting.dust, lighting.shafts].filter(Boolean) });
     if (shopProbe) {
       scene.environment = shopProbe;
       materials.applyEnvironment?.(shopProbe);
@@ -306,16 +312,36 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // --------------------------------------------------------------------------------- crisp mask (phase 8 painted look)
   // the paint stage of postfx.js smooths the image into paint patches, except where text and artwork must stay sharp: project sleeves,
   // every localized canvas (signs, cards, tabs, apps, plaque, CV, contact cards, the poster atlas), the neon boards and the fascia
-  if (quality.paint) {
-    const crispMaps = new Set(ctx.localized.map((l) => l.texture));
-    const CRISP_NAMES = new Set(["sleeveFace", "sleeveBack", "sleeveInner", "poster", "x_sign", "signUnlit"]);
+  // Phase 9: meshes flagged `userData.noInk` (the characters: they draw their own outline) are left out of the ink lines and the
+  // smoothing (markNoInk). Characters that load later (the street walkers) are picked up by a slow re-scan during the first minute.
+  const crispMaps = new Set(ctx.localized.map((l) => l.texture));
+  const CRISP_NAMES = new Set(["sleeveFace", "sleeveBack", "sleeveInner", "poster", "x_sign", "signUnlit"]);
+  // phase 9, cel look: the dynamic props lose most of their PBR realism (clearcoat glints, strong environment reflections); vinyl, glass
+  // and lenses keep a hint of it. Character materials (noInk) belong to the characters pipeline and are left alone.
+  const KEEP_GLOSS = /vinyl|glass|lens|disc|neon/i;
+  const celMaterial = (m) => {
+    if (!m || m.userData.celDone || m.userData.baked || !m.isMeshStandardMaterial) return;
+    m.userData.celDone = true;
+    if (KEEP_GLOSS.test(m.name || "")) return;
+    if (m.clearcoat) m.clearcoat *= .2;
+    m.envMapIntensity = (m.envMapIntensity ?? 1) * .45;
+    if (m.roughness < .55) m.roughness = .55 + (m.roughness * .3);
+  };
+  const markInkMasks = () => {
     scene.traverse((o) => {
       if (!o.isMesh) return;
+      let ink = true;
+      for (let q = o; q; q = q.parent) if (q.userData?.noInk) { ink = false; break; }
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-        if (m && (CRISP_NAMES.has(m.name) || (m.map && (crispMaps.has(m.map) || m.map.userData?.crisp)))) markCrisp(m);
+        if (!m) continue;
+        if (!ink) { if (quality.paint) markNoInk(m); continue; }
+        celMaterial(m);
+        if (quality.paint && (CRISP_NAMES.has(m.name) || (m.map && (crispMaps.has(m.map) || m.map.userData?.crisp)))) markCrisp(m);
       }
     });
-  }
+  };
+  markInkMasks();
+  let inkScanAt = 1.5;
 
   // --------------------------------------------------------------------------------- draw budget + shadow cadence
   const budget = applyDetailBudget(scene, quality);
@@ -380,6 +406,32 @@ export async function createWorld({ canvas, projects, categories, applications, 
   const outsideFrustum = new THREE.Frustum(), outsideMat = new THREE.Matrix4();
   const outsideObjects = baked ? [...baked.exteriorMeshes, room.exterior, room.sky].filter(Boolean) : [];
   let outsideShown = true;
+
+  // Paper-cutout greenery (phase 9b): an extra, loaded once the shop has drawn its first frame so it never delays first paint (one ~220 KB
+  // atlas). The street layer joins the meshes skipped when the storefront is out of view; the street's only with the baked exterior.
+  let greeneryRequested = false;
+  function loadGreenery() {
+    greeneryRequested = true;
+    buildGreenery({ quality, exterior: !!baked }).then((g) => {
+      if (disposed) { g.dispose(); return; }
+      greenery = g;
+      scene.add(g.inside.group);
+      if (g.outside) {
+        scene.add(g.outside.group);
+        g.outside.group.visible = outsideShown;
+        outsideObjects.push(g.outside.group);
+        // the plane tree's crown is repainted as paper billboards: its 3D leaf masses step aside (their shadow stays in the bake)
+        for (const o of baked?.exteriorMeshes || []) {
+          if (o.userData.bakedMaterial !== "x_leaves") continue;
+          o.visible = false;
+          const i = outsideObjects.indexOf(o);
+          if (i >= 0) outsideObjects.splice(i, 1);
+        }
+      }
+      // the cutouts inside follow the shop lights like the lightmap (shop.js: .26 + .74 x level); the street ones keep the daylight
+      ctx.updaters.push((dt, t) => { g.update(t); g.inside.setLevel(.3 + .7 * (lighting.getLevel?.() ?? 1)); });
+    }).catch((error) => console.warn("Paper decor unavailable.", error));
+  }
 
   const cues = [];
   function schedule(delay, name) { cues.push({ at: state.elapsed + delay, name }); }
@@ -551,7 +603,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
       } catch (error) { console.warn("Room probe unavailable.", error); }
       finally { veils.forEach((o, i) => { o.visible = was[i]; }); cube.dispose(); }
     }
-    if (probeTexture) reflection.setProbe(probeTexture, { min: new THREE.Vector3(ROOM.x0, 0, ROOM.zBack), max: new THREE.Vector3(ROOM.x1, ROOM.height, ROOM.zFront), position: PROBE_POS, strength: baked ? .55 : 2.2 });   // (the baked floor already carries its light: a gentler gloss)
+    if (probeTexture) reflection.setProbe(probeTexture, { min: new THREE.Vector3(ROOM.x0, 0, ROOM.zBack), max: new THREE.Vector3(ROOM.x1, ROOM.height, ROOM.zFront), position: PROBE_POS, strength: baked ? .2 : 2.2 });   // (the baked floor already carries its light: phase 9, only a hint of sheen on the painted tiles)
   }
   let raf = 0;
   let paused = false;
@@ -634,10 +686,12 @@ export async function createWorld({ canvas, projects, categories, applications, 
     }
     postfx.setStrength({ exposure: EXPOSURE_OUT + (EXPOSURE_IN - EXPOSURE_OUT) * insideNow });
     if (state.elapsed >= probeAt) captureRoomProbe();
+    if (state.elapsed >= inkScanAt && inkScanAt < 60) { inkScanAt += 1.5; markInkMasks(); }
     reflection.update();
     renderer.shadowMap.needsUpdate = (shadowFrame++ % (quality.shadowEvery || 1)) === 0;
     renderer.info.reset();
     postfx.render(dt, elapsed);
+    if (!greeneryRequested) loadGreenery();
     adapt(dt);
   }
 
@@ -790,6 +844,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
       document.removeEventListener("visibilitychange", onVisibility);
       canvas.removeEventListener("webglcontextlost", onContextLost);
       interaction.destroy(); look.destroy(); walk.destroy(); postfx.dispose();
+      greenery?.dispose();
       disposeObject(scene);
       materials.dispose();
       renderer.dispose();

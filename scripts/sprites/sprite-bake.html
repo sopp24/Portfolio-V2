@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>sprite bake</title>
+<style>html,body{margin:0;background:#8a8f88;font:12px sans-serif}#c{position:absolute;left:-10000px}#out{display:flex;flex-wrap:wrap;gap:8px;padding:8px;align-items:flex-end}#out canvas{background:#b9b2a3}</style>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.min.js","three-addons":"../../vendor/three-addons.min.js"}}</script>
+</head><body><canvas id="c"></canvas><div id="out"></div>
+<script type="module">
+// The sprite bake page (scripts/sprites/bake.mjs drives it in headless Chromium; open it in a browser to preview).
+//   ?preview=<character id>  bakes that character and shows every frame (and its patches) on the page
+import { bakeCharacter, previewFrame } from "./bake-page.js";
+window.__logs = [];
+window.addEventListener("error", (e) => window.__logs.push("ERR " + e.message));
+window.bakeCharacter = bakeCharacter;
+window.previewFrame = previewFrame;
+window.__ready = true;
+</script></body></html>

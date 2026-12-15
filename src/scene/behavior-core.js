@@ -1,0 +1,377 @@
+// Pure logic of the shop's living characters (people.js, phase 9c): the customers wander from rack to rack and the shopkeeper keeps busy
+// behind the counter. Here: a seeded random source, a waypoint graph built from the shop's colliders (world.getColliders() / the baked
+// shop's named boxes), shortest paths, the standing spots in front of each crate / rack / shelf (facing it), what a customer does at a
+// spot (a visit plan), spot reservations (two customers never head for the same spot), the customer's state machine (walk with ease in /
+// out, turn, wait or side-step for the visitor and the other customer, act) and the shopkeeper's chores. No three.js, no allocation in
+// the per-frame updates: unit-tested in tests/behavior.test.mjs.
+
+// ------------------------------------------------------------------------------------------------ small helpers
+/** A seeded random source (mulberry32): () => [0, 1). The same seed always gives the same life. */
+export function createRng(seed = 1) {
+  let a = (seed >>> 0) || 1;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const range = (rng, a, b) => a + (b - a) * rng();
+export const wrapAngle = (a) => { const t = (a + Math.PI) % (Math.PI * 2); return (t < 0 ? t + Math.PI * 2 : t) - Math.PI; };
+/** Turns angle `a` toward `b` (radians) by at most `step`. */
+export function turnToward(a, b, step) {
+  const d = wrapAngle(b - a);
+  return Math.abs(d) <= step ? b : a + Math.sign(d) * step;
+}
+/** The yaw that faces direction (dx, dz): 0 faces +z (a character's front), pi / 2 faces +x. */
+export const yawOf = (dx, dz) => Math.atan2(dx, dz);
+
+// ------------------------------------------------------------------------------------------------ geometry
+export const inflate = (b, r) => ({ x0: b.x0 - r, z0: b.z0 - r, x1: b.x1 + r, z1: b.z1 + r, name: b.name });
+export const insideBox = (x, z, b, eps = 1e-6) => x > b.x0 + eps && x < b.x1 - eps && z > b.z0 + eps && z < b.z1 - eps;
+/** Does segment a-b pass through the open interior of box b? (slab test) */
+export function segmentHitsBox(ax, az, bx, bz, b) {
+  const dx = bx - ax, dz = bz - az;
+  let t0 = 0, t1 = 1;
+  const clip = (p, q) => {
+    if (Math.abs(p) < 1e-12) return q > 0;
+    const t = q / p;
+    if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; } else { if (t < t0) return false; if (t < t1) t1 = t; }
+    return true;
+  };
+  const e = 1e-6;
+  if (!clip(-dx, ax - (b.x0 + e)) || !clip(dx, (b.x1 - e) - ax) || !clip(-dz, az - (b.z0 + e)) || !clip(dz, (b.z1 - e) - az)) return false;
+  return t1 - t0 > 1e-9;
+}
+/** Is segment a-b clear of all boxes? Boxes holding an end point are ignored (a character standing inside a margin may leave it). */
+export function segmentClear(ax, az, bx, bz, boxes) {
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    if (insideBox(ax, az, b) || insideBox(bx, bz, b)) continue;
+    if (segmentHitsBox(ax, az, bx, bz, b)) return false;
+  }
+  return true;
+}
+const inBounds = (x, z, B) => !B || (x >= B.x0 && x <= B.x1 && z >= B.z0 && z <= B.z1);
+const blockedAt = (x, z, boxes) => boxes.some((b) => insideBox(x, z, b));
+
+// ------------------------------------------------------------------------------------------------ the waypoint graph
+/**
+ * A visibility graph for a walker of `radius`: the corners of every (inflated) collider plus extra `points` (the standing spots), linked
+ * where the straight line between them is clear. colliders: [{ x0, z0, x1, z1, name }]; bounds: the walkable rectangle (the room).
+ * Returns { nodes: [{ x, z }], adj: [[{ j, d }]], boxes (inflated), bounds, radius }.
+ */
+export function buildNavGraph(colliders, { radius = 0.3, margin = 0.06, bounds = null, points = [] } = {}) {
+  const boxes = colliders.map((b) => inflate(b, radius));
+  const B = bounds ? { x0: bounds.x0 + radius, z0: bounds.z0 + radius, x1: bounds.x1 - radius, z1: bounds.z1 - radius } : null;
+  const nodes = [];
+  const push = (x, z) => { if (inBounds(x, z, B) && !blockedAt(x, z, boxes) && !nodes.some((n) => Math.hypot(n.x - x, n.z - z) < 0.05)) nodes.push({ x, z }); };
+  for (const b of boxes) {
+    const m = margin;
+    push(b.x0 - m, b.z0 - m); push(b.x1 + m, b.z0 - m); push(b.x0 - m, b.z1 + m); push(b.x1 + m, b.z1 + m);
+  }
+  for (const p of points) push(p.x, p.z);
+  const adj = nodes.map(() => []);
+  for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+    const a = nodes[i], c = nodes[j];
+    if (segmentClear(a.x, a.z, c.x, c.z, boxes)) { const d = Math.hypot(a.x - c.x, a.z - c.z); adj[i].push({ j, d }); adj[j].push({ j: i, d }); }
+  }
+  return { nodes, adj, boxes, bounds: B, radius };
+}
+
+/**
+ * Shortest path from (ax, az) to (bx, bz) through the graph. `extra`: temporary obstacles (boxes, not inflated: the visitor, a customer).
+ * Returns the points to walk through (the goal last, the start excluded) or null.
+ */
+export function findPath(graph, ax, az, bx, bz, extra = null) {
+  const all = extra && extra.length ? graph.boxes.concat(extra) : graph.boxes;
+  if (segmentClear(ax, az, bx, bz, all)) return [{ x: bx, z: bz }];
+  const { nodes, adj } = graph, n = nodes.length;
+  const S = n, G = n + 1;
+  const dist = new Float64Array(n + 2).fill(Infinity), prev = new Int32Array(n + 2).fill(-1), done = new Uint8Array(n + 2);
+  const P = (i) => (i === S ? { x: ax, z: az } : i === G ? { x: bx, z: bz } : nodes[i]);
+  const clearExtra = (p, q) => !extra || !extra.length || segmentClear(p.x, p.z, q.x, q.z, extra);
+  // waypoints inside a temporary obstacle are out of use
+  if (extra && extra.length) for (let i = 0; i < n; i++) if (blockedAt(nodes[i].x, nodes[i].z, extra)) done[i] = 1;
+  dist[S] = 0;
+  for (;;) {
+    let u = -1, best = Infinity;
+    for (let i = 0; i < n + 2; i++) if (!done[i] && dist[i] < best) { best = dist[i]; u = i; }
+    if (u < 0 || u === G) break;
+    done[u] = 1;
+    const pu = P(u);
+    const relax = (v, d) => { if (!done[v] && dist[u] + d < dist[v]) { dist[v] = dist[u] + d; prev[v] = u; } };
+    if (u === S) {
+      for (let v = 0; v < n; v++) if (segmentClear(ax, az, nodes[v].x, nodes[v].z, all)) relax(v, Math.hypot(nodes[v].x - ax, nodes[v].z - az));
+    } else {
+      for (const e of adj[u]) if (clearExtra(pu, nodes[e.j])) relax(e.j, e.d);
+      if (segmentClear(pu.x, pu.z, bx, bz, all)) relax(G, Math.hypot(bx - pu.x, bz - pu.z));
+    }
+  }
+  if (!Number.isFinite(dist[G])) return null;
+  const out = [];
+  for (let v = G; v !== S && v >= 0; v = prev[v]) out.push(P(v));
+  return out.reverse().map((p) => ({ x: p.x, z: p.z }));
+}
+export function pathLength(points, x = points[0]?.x ?? 0, z = points[0]?.z ?? 0) {
+  let L = 0, px = x, pz = z;
+  for (const p of points) { L += Math.hypot(p.x - px, p.z - pz); px = p.x; pz = p.z; }
+  return L;
+}
+/** Distance from point p to segment a-b (2D). */
+export function distToSegment(px, pz, ax, az, bx, bz) {
+  const dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz;
+  const t = L > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / L)) : 0;
+  return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
+}
+
+// ------------------------------------------------------------------------------------------------ the standing spots
+/**
+ * Standing spots from the shop's named colliders (the baked shop's boxes; the layout's footprints carry the same names): in front of
+ * each crate run / rack / shelf, facing it. kinds: crate (dig through records), wall (look up at the ledges / posters), shelf, listen (the
+ * listening corner), counter (a nod to the shopkeeper). `keepClear`: segments [{ ax, az, bx, bz, d }] no spot may stand near (the line
+ * from the visitor's home to the shopkeeper, so a customer never parks in front of him). Returns [{ id, x, z, yaw, kind }].
+ */
+export function spotsFromColliders(colliders, { radius = 0.3, gap = 0.42, keepClear = [], bounds = null } = {}) {
+  const by = (name) => colliders.find((c) => c.name === name);
+  const spots = [];
+  const add = (id, x, z, yaw, kind) => spots.push({ id, x: +x.toFixed(3), z: +z.toFixed(3), yaw, kind });
+  const along = (z0, z1, step) => { const n = Math.max(1, Math.round((z1 - z0) / step)); return Array.from({ length: n }, (_, i) => z0 + ((i + 0.5) * (z1 - z0)) / n); };
+  const L = by("wall-run-left");
+  if (L) along(L.z0 + 0.2, L.z1 - 0.3, 1.0).forEach((z, i) => add(`left-${i}`, L.x1 + gap, z, -Math.PI / 2, i % 2 ? "wall" : "crate"));
+  const R = by("wall-run-right");
+  if (R) along(R.z0 + 0.2, R.z1 - 0.2, 0.9).forEach((z, i) => add(`right-${i}`, R.x0 - gap, z, Math.PI / 2, i % 2 ? "wall" : "crate"));
+  const I = by("island");
+  if (I) {
+    // the island's sides (its head, the project crates, stays free for the visitor)
+    along(I.z0 + 0.3, I.z1 - 0.9, 0.95).forEach((z, i) => {
+      add(`island-l${i}`, I.x0 - gap, z, Math.PI / 2, "crate");
+      add(`island-r${i}`, I.x1 + gap, z, -Math.PI / 2, "crate");
+    });
+  }
+  const cd = by("cd-shelf");
+  if (cd) add("cd", cd.x0 - gap, (cd.z0 + cd.z1) / 2, Math.PI / 2, "shelf");
+  const hifi = by("hifi-tower");
+  if (hifi) add("listen", hifi.x0 - gap - 0.05, (hifi.z0 + hifi.z1) / 2, Math.PI / 2, "listen");
+  const counter = by("counter");
+  if (counter) add("counter", counter.x0 - gap + 0.1, counter.z1 - 0.12, Math.PI / 2, "counter");
+  const sofa = by("sofa");
+  if (sofa) add("lounge", (sofa.x0 + sofa.x1) / 2, sofa.z1 + gap + 0.15, Math.PI, "wall");
+  const back = by("wall-back");
+  if (back) add("window", -0.1, back.z1 + 0.6, Math.PI, "wall");
+  // keep the spots a walker can stand on, away from the kept-clear lines and from each other
+  const boxes = colliders.map((b) => inflate(b, radius - 0.04));
+  const B = bounds ? { x0: bounds.x0 + radius, z0: bounds.z0 + radius, x1: bounds.x1 - radius, z1: bounds.z1 - radius } : null;
+  const out = [];
+  for (const s of spots) {
+    if (!inBounds(s.x, s.z, B) || blockedAt(s.x, s.z, boxes)) continue;
+    if (keepClear.some((k) => distToSegment(s.x, s.z, k.ax, k.az, k.bx, k.bz) < (k.d ?? 0.6))) continue;
+    if (out.some((o) => Math.hypot(o.x - s.x, o.z - s.z) < 0.7)) continue;
+    out.push(s);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------------------------------------ what a customer does at a spot
+/** Acts: walk, stand, dig, pull, read, look, glance, nod, listen. A visit plan: [{ act, dur, back? (metres: a step back first) }]. */
+export function planVisit(kind, rng) {
+  const s = [];
+  const add = (act, a, b, extra) => s.push({ act, dur: range(rng, a, b), ...extra });
+  if (kind === "crate") {
+    add("dig", 4.5, 10);
+    if (rng() < 0.7) { add("pull", 2.2, 3.4); add("read", 1.8, 3.2); if (rng() < 0.2) add("glance", 1.0, 1.8); add("dig", 1.2, 2.2); }
+    if (rng() < 0.5) add("dig", 2.5, 6);
+    if (rng() < 0.45) add("look", 2.0, 4.0, { back: 0.3 });
+  } else if (kind === "wall" || kind === "shelf") {
+    add("look", 3.0, 6.0);
+    if (rng() < 0.5) add("glance", 1.2, 2.2);
+    if (rng() < 0.45) add("look", 2.0, 4.0);
+  } else if (kind === "listen") {
+    add("stand", 0.8, 1.6);
+    add("listen", 6, 12);
+  } else if (kind === "counter") {
+    add("stand", 0.8, 1.8);
+    add("nod", 1.0, 1.4);
+    add("stand", 1.6, 3.5);
+  } else add("stand", 2, 4);
+  if (rng() < 0.4) add("glance", 1.2, 2.6);
+  if (rng() < 0.35) add("stand", 0.6, 1.4);
+  return s;
+}
+
+/** Spot reservations: a spot belongs to one customer from the moment it heads for it until it leaves. */
+export function createSpotBook() {
+  const owner = new Map();
+  return {
+    reserve(id, who) { const o = owner.get(id); if (o !== undefined && o !== who) return false; owner.set(id, who); return true; },
+    release(id, who) { if (owner.get(id) === who) owner.delete(id); },
+    isFree: (id, who) => { const o = owner.get(id); return o === undefined || o === who; },
+    ownerOf: (id) => owner.get(id)
+  };
+}
+
+const KIND_WEIGHT = { crate: 3, wall: 1.3, shelf: 1.1, listen: 0.7, counter: 0.6 };
+/** Picks the next spot: free, not recently visited, weighted by kind and by a comfortable walking distance. */
+export function chooseSpot(spots, book, who, { rng, x = 0, z = 0, recent = [] } = {}) {
+  let total = 0;
+  const w = spots.map((s) => {
+    if (!book.isFree(s.id, who) || recent.includes(s.id)) return 0;
+    const d = Math.hypot(s.x - x, s.z - z);
+    const v = (KIND_WEIGHT[s.kind] ?? 1) / (1 + Math.abs(d - 3) * 0.35);
+    total += v;
+    return v;
+  });
+  if (total <= 0) return null;
+  let r = rng() * total;
+  for (let i = 0; i < spots.length; i++) { r -= w[i]; if (r <= 0 && w[i] > 0) return spots[i]; }
+  return spots[w.findLastIndex((v) => v > 0)] || null;
+}
+
+// ------------------------------------------------------------------------------------------------ a customer
+export const SHOPPER = {
+  speed: 0.82,         // m/s, cruising
+  accel: 1.4,          // m/s2 (ease in)
+  decel: 1.1,          // m/s2 (ease out before the spot)
+  turnRate: 5.5,       // rad/s while walking
+  settleRate: 3.0,     // rad/s turning to face the rack
+  stride: 1.3,         // m per gait cycle (two steps): drives the walk drawings
+  personal: 0.8,       // m: the visitor's personal space (a customer waits / side-steps)
+  others: 0.9,         // m: how far ahead another customer in the lane makes one slow down
+  lane: { player: 0.6, other: 0.45 },   // m: half-width of the walking lane checked for the visitor / the other customer
+  maxRepaths: 6,       // side-steps in one walk before choosing another spot (no dancing round each other)
+  retry: 0.5,          // s between two attempts to side-step a blocker (the first one at once)
+  giveUp: 4.5          // s of waiting before choosing another spot
+};
+
+/**
+ * A customer's life: plan -> walk -> act at the spot -> plan... update(dt, env) mutates and returns the state
+ * { x, z, yaw, act, phase (walk phase, radians), mode, spot }. env: { player: { x, z } | null, others: [{ x, z }] }.
+ */
+export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, speed = SHOPPER.speed, firstSpot = null }) {
+  const st = { id, x, z, yaw, act: "stand", phase: 0, mode: "plan", spot: null, path: null, pathI: 0, v: 0, retry: 0, stuck: 0, repaths: 0,
+    steps: null, stepI: 0, stepT: 0, idle: 0, recent: [], walked: 0, baseX: x, baseZ: z, speed };
+  if (firstSpot && book.reserve(firstSpot.id, id)) {
+    // starts at its first spot, already busy
+    st.spot = firstSpot; st.x = firstSpot.x; st.z = firstSpot.z; st.yaw = firstSpot.yaw;
+    st.mode = "act"; st.steps = planVisit(firstSpot.kind, rng); st.stepI = 0; st.stepT = range(rng, 0, 2); st.baseX = st.x; st.baseZ = st.z;
+    st.act = st.steps[0].act;
+  }
+  const extraBox = [{ x0: 0, z0: 0, x1: 0, z1: 0 }];
+  const setBox = (p, h) => { const b = extraBox[0]; b.x0 = p.x - h; b.x1 = p.x + h; b.z0 = p.z - h; b.z1 = p.z + h; return extraBox; };
+
+  function leave() {
+    if (st.spot) { book.release(st.spot.id, id); st.recent.push(st.spot.id); if (st.recent.length > 3) st.recent.shift(); }
+    st.spot = null; st.mode = "plan";
+  }
+  function plan(env) {
+    const next = chooseSpot(spots, book, id, { rng, x: st.x, z: st.z, recent: st.recent });
+    if (!next || !book.reserve(next.id, id)) { st.mode = "idle"; st.idle = range(rng, 0.8, 2); st.act = "stand"; return; }
+    // the visitor is an obstacle from the start (unless standing on the spot: then the customer picks another one)
+    const p = env?.player;
+    if (p && Math.hypot(p.x - next.x, p.z - next.z) < 0.7) { book.release(next.id, id); st.mode = "idle"; st.idle = range(rng, 0.5, 1.2); st.act = "stand"; return; }
+    const path = findPath(graph, st.x, st.z, next.x, next.z, p && Math.hypot(p.x - st.x, p.z - st.z) > 0.5 ? setBox(p, 0.45) : null);
+    if (!path) { book.release(next.id, id); st.mode = "idle"; st.idle = range(rng, 0.8, 2); st.act = "stand"; return; }
+    st.spot = next; st.path = path; st.pathI = 0; st.mode = "walk"; st.retry = 0; st.stuck = 0; st.repaths = 0; st.act = "walk";
+  }
+  // something in the way: the visitor or the other customer in the walking lane ahead (lateral distance), or the visitor right next to it
+  // (personal space); passing alongside is fine, someone behind is ignored
+  function inWay(p, dirX, dirZ, lateral, ahead, personal) {
+    const dx = p.x - st.x, dz = p.z - st.z, d = Math.hypot(dx, dz);
+    const along = dx * dirX + dz * dirZ;
+    if (d < personal && along > -0.1 * d) return true;
+    if (along <= 0 || along > ahead) return false;
+    return Math.abs(dx * dirZ - dz * dirX) < lateral;
+  }
+  function blockerAhead(env, dirX, dirZ) {
+    const L = SHOPPER.lane;
+    if (env?.player && inWay(env.player, dirX, dirZ, L.player, SHOPPER.personal + 0.2, SHOPPER.personal * 0.62)) return env.player;
+    const others = env?.others || [];
+    for (let i = 0; i < others.length; i++) if (inWay(others[i], dirX, dirZ, L.other, SHOPPER.others, 0.42)) return others[i];
+    return null;
+  }
+
+  function update(dt, env = null) {
+    dt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
+    if (st.mode === "idle") { st.idle -= dt; st.act = "stand"; if (st.idle <= 0) st.mode = "plan"; return st; }
+    if (st.mode === "plan") { plan(env); if (st.mode !== "walk") return st; }
+    if (st.mode === "walk") {
+      const t = st.path[st.pathI];
+      let dx = t.x - st.x, dz = t.z - st.z;
+      const d = Math.hypot(dx, dz);
+      const dirX = d > 1e-6 ? dx / d : Math.sin(st.yaw), dirZ = d > 1e-6 ? dz / d : Math.cos(st.yaw);
+      let remaining = d;
+      for (let i = st.pathI + 1, px = t.x, pz = t.z; i < st.path.length; px = st.path[i].x, pz = st.path[i].z, i++) remaining += Math.hypot(st.path[i].x - px, st.path[i].z - pz);
+      const blocker = blockerAhead(env, dirX, dirZ);
+      if (blocker) {
+        st.v = Math.max(0, st.v - SHOPPER.decel * 2.5 * dt);
+        st.stuck += dt;
+        st.retry -= dt;
+        if (st.retry <= 0) {
+          // side-step: a new path round the blocker (taken only if its first leg leads away from it); else wait a moment
+          st.retry = SHOPPER.retry;
+          const half = (blocker === env.player ? SHOPPER.lane.player : SHOPPER.lane.other) + 0.05;
+          st.repaths++;
+          const path = findPath(graph, st.x, st.z, st.spot.x, st.spot.z, setBox(blocker, half));
+          if (path && !segmentHitsBox(st.x, st.z, path[0].x, path[0].z, extraBox[0])) {
+            const lx = path[0].x - st.x, lz = path[0].z - st.z, ll = Math.hypot(lx, lz) || 1;
+            const bx = blocker.x - st.x, bz = blocker.z - st.z, bl = Math.hypot(bx, bz) || 1;
+            if ((lx * bx + lz * bz) / (ll * bl) < 0.5) { st.path = path; st.pathI = 0; st.v = Math.max(st.v, 0.15); }
+          }
+        }
+        if (st.v < 0.05) st.act = "stand";
+        if (st.stuck > SHOPPER.giveUp || st.repaths > SHOPPER.maxRepaths) { leave(); st.mode = "idle"; st.idle = range(rng, 0.5, 1.5); }
+        return st;
+      }
+      st.retry = 0; st.stuck = Math.max(0, st.stuck - dt * 0.25);
+      const vMax = Math.min(st.speed, Math.sqrt(2 * SHOPPER.decel * remaining) + 0.12);
+      st.v = Math.min(vMax, st.v + SHOPPER.accel * dt);
+      const step = Math.min(st.v * dt, d);
+      st.x += dirX * step; st.z += dirZ * step;
+      st.walked += step;
+      st.phase = (st.walked / SHOPPER.stride) * Math.PI * 2;
+      if (d > 0.02) st.yaw = turnToward(st.yaw, yawOf(dirX, dirZ), SHOPPER.turnRate * dt);
+      st.act = st.v > 0.05 ? "walk" : "stand";
+      if (d - step < 0.02) {
+        st.pathI++;
+        if (st.pathI >= st.path.length) {
+          st.x = st.spot.x; st.z = st.spot.z; st.baseX = st.x; st.baseZ = st.z; st.v = 0;
+          st.mode = "act"; st.steps = planVisit(st.spot.kind, rng); st.stepI = 0; st.stepT = 0; st.act = st.steps[0].act;
+        }
+      }
+      return st;
+    }
+    // act at the spot: face the rack, play the steps
+    st.yaw = turnToward(st.yaw, st.spot.yaw, SHOPPER.settleRate * dt);
+    const s = st.steps[st.stepI];
+    st.stepT += dt;
+    st.act = s.act;
+    if (s.back) {
+      // a step back from the rack (to look up at the ledges), eased over 0.8 s
+      const u = Math.min(1, st.stepT / 0.8), e = u * u * (3 - 2 * u);
+      st.x = st.baseX - Math.sin(st.spot.yaw) * s.back * e; st.z = st.baseZ - Math.cos(st.spot.yaw) * s.back * e;
+    }
+    if (st.stepT >= s.dur) {
+      st.stepI++; st.stepT = 0;
+      if (st.stepI >= st.steps.length) leave();
+    }
+    return st;
+  }
+  return { state: st, update, release: () => leave() };
+}
+
+// ------------------------------------------------------------------------------------------------ the shopkeeper
+const KEEPER_ACTS = [
+  { act: "sort", w: 2.6, a: 5, b: 10 },
+  { act: "wipe", w: 1.6, a: 4, b: 7 },
+  { act: "deck", w: 0.9, a: 2.4, b: 3.4 }
+];
+/** The shopkeeper's next chore after `prev` (never twice the same; an idle spell, looking round the shop, between two chores). */
+export function keeperNext(prev, rng) {
+  if (prev && prev !== "idle") return { act: "idle", dur: range(rng, 3, 7.5) };
+  const choices = KEEPER_ACTS.filter((c) => c.act !== prev);
+  let r = rng() * choices.reduce((s, c) => s + c.w, 0);
+  for (const c of choices) { r -= c.w; if (r <= 0) return { act: c.act, dur: range(rng, c.a, c.b) }; }
+  const c = choices[choices.length - 1];
+  return { act: c.act, dur: range(rng, c.a, c.b) };
+}

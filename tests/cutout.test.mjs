@@ -1,0 +1,110 @@
+// The drawn paper cutouts (phase 9b): the pure logic of src/scene/cutout-logic.js (which drawing for a camera angle, the paper flip, frame
+// timing), and the baked sheets themselves (assets/sprites/characters: every frame inside its atlas, the poses the runtime plays exist,
+// the payload budget). No DOM, no WebGL.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { angleDiff, viewAngle, viewCandidates, selectView, flipState, loopFrame, phaseFrame } from "../src/scene/cutout-logic.js";
+
+const DIR = new URL("../assets/sprites/characters/", import.meta.url);
+const sheet = (name) => JSON.parse(readFileSync(new URL(name, DIR), "utf8"));
+
+test("view angle: 0 in front, +90 on the character's left (+x), 180 behind; follows the character's yaw", () => {
+  const near = (a, b) => assert.ok(angleDiff(a, b) < 1e-6, `${a} vs ${b}`);
+  near(viewAngle(0, { x: 0, z: 0 }, { x: 0, z: 5 }), 0);
+  near(viewAngle(0, { x: 0, z: 0 }, { x: 5, z: 0 }), 90);
+  near(viewAngle(0, { x: 0, z: 0 }, { x: -5, z: 0 }), -90);
+  near(viewAngle(0, { x: 0, z: 0 }, { x: 0, z: -5 }), 180);
+  // turned to face +x: a camera at +z is now on its right
+  near(viewAngle(Math.PI / 2, { x: 0, z: 0 }, { x: 0, z: 5 }), -90);
+  near(viewAngle(0, { x: 1, z: 1 }, { x: 1, z: 1 }), 0);
+});
+
+test("view candidates: three-quarter views are mirrored for the other side, front and back are not", () => {
+  const c = viewCandidates([0, 45, 180]);
+  assert.equal(c.length, 4);
+  assert.ok(c.some((v) => v.view === 45 && v.mirror && v.angle === -45));
+  assert.equal(c.filter((v) => v.view === 0).length, 1);
+  assert.equal(viewCandidates([0, 45, 180]) === viewCandidates([0, 45, 180]), false, "cached per array, not per content");
+  const views = [45, 135];
+  assert.equal(viewCandidates(views), viewCandidates(views), "same array: same candidates (no allocation per frame)");
+});
+
+test("select view: nearest drawing, with hysteresis on the boundary", () => {
+  const views = [45, 135];
+  assert.deepEqual(pick(selectView(30, views)), [45, false]);
+  assert.deepEqual(pick(selectView(-30, views)), [45, true]);
+  assert.deepEqual(pick(selectView(170, views)), [135, false]);
+  assert.deepEqual(pick(selectView(-170, views)), [135, true]);
+  // at 92 deg the nearest is 135, but the current 45 is kept within the hysteresis
+  const cur = selectView(80, views);
+  assert.deepEqual(pick(selectView(92, views, cur, 8)), [45, false]);
+  assert.deepEqual(pick(selectView(110, views, cur, 8)), [135, false]);
+  function pick(v) { return [v.view, v.mirror]; }
+});
+
+test("paper flip: width 1 -> 0 -> 1, the drawing swaps at the middle; writes into `out`", () => {
+  assert.equal(flipState(0).scale, 1);
+  assert.ok(flipState(0.1, 0.2).scale < 1e-9);
+  assert.equal(flipState(0.09, 0.2).swapped, false);
+  assert.equal(flipState(0.11, 0.2).swapped, true);
+  assert.deepEqual(flipState(0.3, 0.2), { scale: 1, swapped: true, done: true });
+  const out = {};
+  assert.equal(flipState(0.05, 0.2, out), out);
+});
+
+test("loop frames: plain and ping-pong; phase frames for walk cycles", () => {
+  assert.deepEqual([0, 1, 2, 3, 4].map((k) => loopFrame(3, k, 1)), [0, 1, 2, 0, 1]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((k) => loopFrame(3, k, 1, true)), [0, 1, 2, 1, 0, 1]);
+  assert.equal(loopFrame(1, 5, 2), 0);
+  assert.equal(loopFrame(4, 5, 0), 0);
+  assert.equal(phaseFrame(6, 0), 0);
+  assert.equal(phaseFrame(6, Math.PI), 3);
+  assert.equal(phaseFrame(6, -Math.PI / 3), 5);
+  assert.equal(phaseFrame(6, Math.PI * 2 - 0.01), 0);
+});
+
+// ------------------------------------------------------------------------------------------------ the baked sheets
+const CAST = ["shopkeeper", "visitor-a", "visitor-b", "walker-a", "walker-b", "walker-c"];
+// the poses / loops people.js and character-walkers.js play
+const NEEDS = {
+  shopkeeper: ["idle0", "wave0", "wave1", "talk0", "talk1", "sort0", "sort1", "wipe0", "wipe1", "deck0", "deck1"],
+  "visitor-a": ["walk0", "walk5", "stand0", "stand1", "look", "glance", "nod", "dig0", "dig1", "dig2", "pull", "read"],
+  "visitor-b": ["walk0", "walk5", "stand0", "stand1", "look", "glance", "nod", "dig0", "dig1", "dig2", "pull", "read"],
+  "walker-a": ["walk0", "walkf0"], "walker-b": ["walk0", "walkf0"], "walker-c": ["walk0", "walkf0"]
+};
+
+test("every sheet (both tiers): frames and patches inside their atlas, the poses the runtime plays are drawn", () => {
+  for (const id of CAST) for (const tier of ["", ".low"]) {
+    const s = sheet(`${id}${tier}.json`);
+    assert.equal(s.atlas, `${id}${tier}.webp`);
+    const inside = (c, size, what) => assert.ok(c[0] >= 0 && c[1] >= 0 && c[0] + c[2] <= size[0] + 0.01 && c[1] + c[3] <= size[1] + 0.01, `${id}${tier} ${what}`);
+    for (const f of s.frames) {
+      inside(f.cell, s.size, f.name);
+      assert.ok(f.rect[2] > f.rect[0] && f.rect[3] > f.rect[1], `${f.name} rect`);
+      for (const [n, p] of Object.entries(f.patches || {})) inside(p.cell, s.size, `${f.name}/${n}`);
+      if (f.hi) {
+        assert.ok(s.hiAtlas && s.hiSize, "hi atlas");
+        inside(f.hi.cell, s.hiSize, `${f.name} hi`);
+        for (const [n, p] of Object.entries(f.hi.patches || {})) inside(p.cell, s.hiSize, `${f.name} hi/${n}`);
+      }
+    }
+    const poses = new Set(s.frames.map((f) => f.pose));
+    for (const p of NEEDS[id]) assert.ok(poses.has(p), `${id}${tier} has ${p}`);
+    if (s.hiAtlas) assert.equal(s.hiAtlas, `${id}.hi${tier}.webp`);
+  }
+  // the chat bust exists for the front view of the poses seen in the chat
+  const sk = sheet("shopkeeper.json");
+  for (const p of ["idle0", "talk0", "talk1", "wave0", "wave1"]) assert.ok(sk.frames.some((f) => f.pose === p && f.view === 0 && f.hi), `${p} hi`);
+  assert.ok(sk.frames.find((f) => f.pose === "idle0" && f.view === 0).hi.patches.a, "talking mouths on the bust");
+});
+
+test("payload budget: the drawn cast is <= 1.2 MB at medium / high and <= 500 KB on the low tier", () => {
+  const files = readdirSync(DIR);
+  const size = (f) => statSync(new URL(f, DIR)).size;
+  const low = files.filter((f) => f.includes(".low.")).reduce((s, f) => s + size(f), 0);
+  const main = files.filter((f) => !f.includes(".low.")).reduce((s, f) => s + size(f), 0);
+  assert.ok(main <= 1.2 * 1024 * 1024, `medium/high ${(main / 1024).toFixed(0)} KB`);
+  assert.ok(low <= 500 * 1024, `low ${(low / 1024).toFixed(0)} KB`);
+  assert.ok(!files.some((f) => f.includes("-wip")), "no trial bakes left");
+});

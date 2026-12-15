@@ -147,7 +147,20 @@ export function buildHeadAnime(opts = {}) {
   // softened face normals: the front of the face shades like one smooth, slightly flattened form (classic anime face shading), the
   // nose keeps a little of its own shape; the neck, the ears and the back of the head keep their real normals
   const fc = [0, -0.012, -0.03];
+  // the neck column's own radial normal (horizontal, from its axis): the head's neck end and the chest part that continues it (customer B's
+  // neck column) shade with the SAME normals where they cross, so the crossing of the two meshes never shows as a jagged tone line
+  const neckNormal = (p) => {
+    const t = clamp((-0.055 - p[1]) / 0.2, 0, 1);
+    const zc = mix(-0.032, -0.02, t), a = mix(0.0425, 0.055, Math.pow(t, 0.9)) * NK, b = mix(0.044, 0.05, t) * NK;
+    const r = [p[0] / (a * a), 0, (p[2] - zc) / (b * b)], l = Math.hypot(r[0], r[2]) || 1;
+    return [r[0] / l, 0, r[2] / l];
+  };
   const normalFn = (p, n) => {
+    const wn = smoothstep(-0.16, -0.22, p[1]);
+    if (wn > 0) {
+      const r = neckNormal(p), m = [mix(n[0], r[0], wn), mix(n[1], r[1], wn), mix(n[2], r[2], wn)], l = Math.hypot(m[0], m[1], m[2]) || 1;
+      return [m[0] / l, m[1] / l, m[2] / l];
+    }
     const w = smoothstep(0.012, 0.045, p[2]) * (1 - smoothstep(-0.075, -0.1, p[1])) * (1 - smoothstep(0.045, 0.065, p[1])) * (1 - smoothstep(0.045, 0.062, Math.abs(p[0])));
     if (w <= 0) return n;
     let s = v3.sub(p, fc); s = [s[0] * 0.75, s[1] * 0.7, s[2] * 1.25];
@@ -165,8 +178,8 @@ export function buildHeadAnime(opts = {}) {
     P, shape: finalSkull, raw: finalSkull, bare, eyeCenters, colorFn, normalFn, landmarks,
     lobes: ears.map((e) => e.at(0.0095, -0.0205, 0.0016)),
     // the neck column (customer B's chest part continues it into the jacket opening) and its colour field
-    neckAxis: { a: [0, -0.055, -0.032], b: [0, -0.255, -0.02], ra: 0.0432 * NK, rb: 0.0525 * NK }, neckSkin: colorFn,
-    face: { eyeY: P.eyeY, eyeGap: P.eyeGap, mouthY: MY, noseY: ny, noseZ: noseTip[2], jaw: jawEdge },
+    neckAxis: { a: [0, -0.055, -0.032], b: [0, -0.255, -0.02], ra: 0.0432 * NK, rb: 0.0525 * NK }, neckSkin: colorFn, neckNormal,
+    face: { eyeY: P.eyeY, eyeGap: P.eyeGap, mouthY: MY, noseY: ny, noseZ: noseTip[2], jaw: jawEdge, eyeZ: +eyeZ.toFixed(4), mouthZ: +landmarks.mouth[2].toFixed(4) },
     bounds: { min: [-0.12, -0.28, -0.14], max: [0.12, 0.15, 0.16] }
   };
 }

@@ -211,9 +211,14 @@ section("(e) Payload sizes");
     console.log(`${dir.padEnd(8)} ${String(files.length).padStart(3)} files  ${fmt(total)}`);
     if (dir === "vendor" || dir === "assets") rows.sort((a, b) => b[1] - a[1]).slice(0, 4).forEach(([f, s]) => console.log(`           ${f}  ${fmt(s)}`));
     if (dir === "assets") {
-      // the hi-LOD characters are only fetched on the high quality tier: judge the default payload without them
-      const hi = rows.filter(([f]) => /\.hi\.(bin|json)$/.test(f)).reduce((n, [, size]) => n + size, 0);
-      console.log(`           (of which ${fmt(hi)} are hi-LOD characters, fetched on the high tier only)`);
+      // phase 9b: the cast is drawn (assets/sprites/characters); the rigged 3D characters (assets/characters) are only fetched with
+      // ?chars=3d (or when the drawings fail to load): judge the default payload without them
+      const sum = (list) => list.reduce((n, [, size]) => n + size, 0);
+      const chars3d = sum(rows.filter(([f]) => f.startsWith("assets/characters/")));
+      const sprites = rows.filter(([f]) => f.startsWith("assets/sprites/characters/"));
+      const spritesLow = sum(sprites.filter(([f]) => f.includes(".low."))), spritesMain = sum(sprites) - spritesLow;
+      console.log(`           (drawn cast: ${fmt(spritesMain)} on medium/high, ${fmt(spritesLow)} on low; 3D characters, ?chars=3d only: ${fmt(chars3d)})`);
+      const hi = chars3d + spritesLow;   // not part of the medium tier's payload
       // the baked shop (assets/shop) is the environment: medium/high fetch the GLB, the 2K lightmap and the 1K textures; low fetches the
       // GLB, the 1K lightmap and the 512 px textures. Budget (docs/PERFORMANCE.md): about 8 MB for everything the medium tier loads.
       const shop = rows.filter(([f]) => f.startsWith("assets/shop/"));
@@ -224,7 +229,7 @@ section("(e) Payload sizes");
       const shopMedium = shopAll - shop.filter(([f]) => /lightmap-1k|lightmap-ext-512|-512\.jpg$/.test(f)).reduce((n, [, size]) => n + size, 0);
       console.log(`           (baked shop: ${fmt(shopMedium)} on medium/high, ${fmt(shopAll - shopLow)} on low)`);
       if (shopMedium > 8 * 1048576) warn(`the baked shop is ${fmt(shopMedium)} on the medium tier: over the 8 MB budget`);
-      if (total - hi - shopAll > 3 * 1048576) warn(`assets/ is ${fmt(total - hi - shopAll)} without the hi-LOD characters and the baked shop: consider optimising`);
+      if (total - hi - shopAll > 3 * 1048576) warn(`assets/ is ${fmt(total - hi - shopAll)} without the 3D characters, the low-tier drawings and the baked shop: consider optimising`);
     }
   }
 }

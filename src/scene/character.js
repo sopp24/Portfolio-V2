@@ -69,6 +69,7 @@ export class Character {
       mesh.frustumCulled = false;
       mesh.castShadow = true; mesh.receiveShadow = true;
       mesh.raycast = () => {}; // picking uses dedicated proxies
+      mesh.userData.noInk = true; // the environment's post ink pass skips the characters (they carry their own outline)
       this.root.add(mesh);
       for (const part of parts) { this.materials[part.name] = material; this.meshes[part.name] = mesh; }
     }

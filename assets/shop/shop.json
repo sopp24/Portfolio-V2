@@ -7,8 +7,8 @@
    "2048": "lightmap-2k.webp",
    "1024": "lightmap-1k.webp"
   },
-  "scale": 1.8273,
-  "gain": 1.7,
+  "scale": 4.8521,
+  "gain": 0.9,
   "encoding": "srgb",
   "note": "texel = srgb(irradiance / scale); the runtime multiplies by scale (and pi: three.js divides indirect diffuse by pi); gain = exposure trim of the bake vs the site's grade"
  },
@@ -17,8 +17,8 @@
    "1024": "lightmap-ext.webp",
    "512": "lightmap-ext-512.webp"
   },
-  "scale": 4.41219,
-  "gain": 1.0,
+  "scale": 9.67668,
+  "gain": 0.5,
   "note": "the exterior atlas (materials with lightmap: ext): daylight, sun + sky; not dimmed with the shop lights"
  },
  "volume": {
@@ -51,11 +51,11 @@
  },
  "sky": {
   "map": "sky",
-  "worldStrength": 0.1511,
+  "worldStrength": 0.1769,
   "sunDir": [
-   0.5014,
-   -0.4613,
-   -0.732
+   0.288,
+   -0.276,
+   -0.917
   ]
  },
  "materials": {
@@ -69,7 +69,7 @@
     1,
     1
    ],
-   "lightMapGain": 1.2
+   "lightMapGain": 1.05
   },
   "floor": {
    "map": "floor",
@@ -92,7 +92,7 @@
     1,
     1
    ],
-   "lightMapGain": 1.4
+   "lightMapGain": 0.72
   },
   "wood": {
    "map": "wood",
@@ -439,6 +439,11 @@
   },
   "x_facades": {
    "emissiveMap": "x-facades",
+   "emissive": [
+    0.86,
+    0.84,
+    1.0
+   ],
    "intensity": 1.0,
    "fog": true
   }
@@ -722,13 +727,13 @@
  "bake": {
   "size": 2048,
   "samples": 96,
-  "seconds": 740,
+  "seconds": 723,
   "exterior": {
    "size": 1024,
-   "seconds": 75
+   "seconds": 92
   },
   "volume": {
-   "seconds": 72
+   "seconds": 68
   },
   "denoise": "OIDN (compositor, normal guide)",
   "blender": "5.3.0",
