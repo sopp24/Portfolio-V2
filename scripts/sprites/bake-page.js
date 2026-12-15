@@ -128,7 +128,7 @@ export async function bakeCharacter(id, { quality = 0.8, preview = false } = {})
   // the low tier's bust: the same atlas at half size (same layout, every cell halved)
   const hiAtlasLow = hiAtlas ? scaled(hiAtlas, 0.5) : null;
   // the low tier is encoded a little harder (its budget is ~500 KB for the whole cast)
-  const lowQuality = Math.max(0.5, quality - 0.1);
+  const lowQuality = Math.max(0.5, quality - 0.14);
   if (hiAtlasLow) out.files[`${id}.hi.low.webp`] = hiAtlasLow.toDataURL("image/webp", lowQuality);
   for (const tier of ["", ".low"]) {
     const k = tier ? 0.5 : 1;
@@ -148,7 +148,7 @@ export async function bakeCharacter(id, { quality = 0.8, preview = false } = {})
       frames: frames.map((r) => {
         const it = r[tier + "item"];
         const fr = {
-          name: r.name, pose: r.pose, loop: r.loop || undefined, view: r.view, rect: r.rect.map((v) => +v.toFixed(4)), cell: cell(it),
+          pose: r.pose, loop: r.loop || undefined, view: r.view, rect: r.rect.map((v) => +v.toFixed(4)), cell: cell(it),
           patches: Object.fromEntries(Object.entries(r.patches).map(([n, p]) => [n, { px: [p.x, p.y, p.w, p.h].map((v) => +(v * k).toFixed(2)), cell: cell(p[tier + "item"]) }]))
         };
         if (r.hi) {

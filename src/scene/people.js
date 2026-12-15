@@ -3,9 +3,10 @@
 // Paper Mario style: billboards that flip between front / three-quarter / side / back drawings). The rigged 3D characters (scripts/characters,
 // character.js) are kept behind `?chars=3d`; if neither can be loaded the procedural fallback in people-legacy.js keeps the shop alive.
 import * as THREE from "three";
-import { SHOPKEEPER_POS, ROOM, WALL_UNIT, WALL_RUNS, CD_RACK } from "./layout.js";
+import { SHOPKEEPER_POS, ROOM, WALL_UNIT, WALL_RUNS, CD_RACK, CAMERA, FOOTPRINTS } from "./layout.js";
 import { loadCharacter } from "./character.js";
-import { loadSheet, createCutout, setCutoutCamera } from "./cutout.js";
+import { loadSheet, createCutout, setCutoutCamera, setCutoutTier, createContactShadow } from "./cutout.js";
+import { createRng, buildNavGraph, spotsFromColliders, createSpotBook, createShopper, keeperNext } from "./behavior-core.js";
 import * as legacy from "./people-legacy.js";
 
 /** true when the page asks for the rigged 3D characters (`?chars=3d`) instead of the drawn cutouts. */
@@ -71,6 +72,7 @@ function addPickProxies(character, { headRadius = 0.17, headY = 0.1 } = {}) {
 const SHOP_TINT = [1.0, 0.975, 0.94], SHOP_WARM = [0.07, 0.04, 0.0];
 async function loadCutout(id, ctx, opts = {}) {
   if (ctx.camera) setCutoutCamera(ctx.camera);
+  setCutoutTier(ctx.quality?.id);
   try {
     const sheet = await loadSheet(id, { low: ctx.quality?.id === "low" });
     return createCutout(sheet, { tint: SHOP_TINT, warm: SHOP_WARM, ...opts });
@@ -93,7 +95,9 @@ function driveFace(f, dt, elapsed, talking) {
     const pause = 0.55 + 0.45 * Math.sin(elapsed * 1.7 + 0.6) * Math.sin(elapsed * 0.9);
     mouth = pause > 0.12 ? MOUTHS[f.mouthK] : null;
   }
-  return { blink: f.blinkT > 0 ? 1 : 0, mouth };
+  const out = f.out || (f.out = { blink: 0, mouth: null });   // reused: no allocation per frame
+  out.blink = f.blinkT > 0 ? 1 : 0; out.mouth = mouth;
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -156,7 +160,7 @@ function buildDrawnShopkeeper(ctx, cut) {
   ctx.scene.add(anchor);
   ctx.pickRoots.push(anchor);
   cut.play("idle", 1.4, { pingPong: true });
-  return { cutout: cut, root: anchor, greeting: 0, talking: 0, face: {} };
+  return { cutout: cut, root: anchor, greeting: 0, talking: 0, face: {}, camera: ctx.camera || null };
 }
 
 // The shopkeeper's body pose (bones only; the face is animated by Character.animateFace): counter pose, breathing, greeting wave (greeting
@@ -190,25 +194,51 @@ export function updateShopkeeper(rig, dt, elapsed, opts) {
   b.head.rotation.x += Math.sin(elapsed * 4.2) * 0.02 * beat; // nodding to the music
 }
 
-function updateDrawnShopkeeper(rig, dt, elapsed, { greeting = false, talking = false, beat = 0 } = {}) {
+// The drawn shopkeeper's life behind the counter (phase 9c): between idle spells (looking round the shop: the idle drawings look at the
+// viewer) he sorts a stack of records, wipes a record, puts one on the turntable (behavior-core.js keeperNext: seeded, never twice the same
+// chore). He stops and looks up when the visitor comes near or zooms in on him (the chat), waves when greeted, talks when the AI answers.
+const KEEPER_ATTEND = { distance: 3.4, viewHeight: 3.2 };
+function updateDrawnShopkeeper(rig, dt, elapsed, { greeting = false, talking = false, beat = 0, cameraPosition = null } = {}) {
   const c = rig.cutout;
+  dt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
   rig.greeting += ((greeting ? 1 : 0) - rig.greeting) * (1 - Math.exp(-8 * dt));
   rig.talking += ((talking ? 1 : 0) - rig.talking) * (1 - Math.exp(-8 * dt));
+  const life = rig.life || (rig.life = { act: "idle", t: 0, dur: 2 + Math.random() * 3, rng: createRng(5), attend: 0 });
+  // the visitor close by, or the camera zoomed on him (the chat framing)
+  let attend = false;
+  if (cameraPosition) {
+    rig.root.getWorldPosition(keeperTmp);
+    const d = Math.hypot(cameraPosition.x - keeperTmp.x, cameraPosition.z - keeperTmp.z);
+    const cam = rig.camera;
+    const viewH = cam?.isPerspectiveCamera ? 2 * Math.hypot(d, cameraPosition.y - keeperTmp.y - 1.4) * Math.tan((cam.fov * Math.PI) / 360) : Infinity;
+    attend = d < KEEPER_ATTEND.distance || viewH < KEEPER_ATTEND.viewHeight;
+  }
+  // a short delay before he goes back to his chores
+  life.attend = attend ? 1.5 : Math.max(0, life.attend - dt);
   if (rig.greeting > 0.5) c.play("wave", 5.5);
   else if (rig.talking > 0.5) c.play("talk", 1.6);
-  else c.play("idle", 1.3, { pingPong: true });
+  else if (life.attend > 0 || !c.has("sort0")) c.play("idle", 1.3, { pingPong: true });
+  else {
+    life.t += dt;
+    if (life.t >= life.dur) { const n = keeperNext(life.act, life.rng); life.act = n.act; life.dur = n.dur; life.t = 0; }
+    if (life.act === "sort") c.play("sort", 1.25 + 0.3 * Math.sin(elapsed * 0.7));
+    else if (life.act === "wipe") c.play("wipe", 2.6, { pingPong: true });
+    else if (life.act === "deck") c.setPose(life.t < life.dur * 0.55 ? "deck0" : "deck1");
+    else c.play("idle", 1.3, { pingPong: true });
+  }
   c.setFace(driveFace(rig.face, dt, elapsed, rig.talking > 0.5));
   // a little bounce to the music (the card's own height)
   c.root.scale.setScalar(1 + Math.max(0, Math.sin(elapsed * 4.2)) * 0.006 * beat);
   c.update(dt);
 }
+const keeperTmp = new THREE.Vector3();
 
 // ---------------------------------------------------------------------------------------------
 // customers
 // ---------------------------------------------------------------------------------------------
 export async function buildCustomers(ctx) {
   if (!CHARS_3D) {
-    const [ca, cb] = await Promise.all([loadCutout("visitor-a", ctx, { name: "customer-a", pull: 0.3, defaultPose: "browse0" }), loadCutout("visitor-b", ctx, { name: "customer-b", pull: 0.3, defaultPose: "reach0" })]);
+    const [ca, cb] = await Promise.all([loadCutout("visitor-a", ctx, { name: "customer-a", pull: 0.3, defaultPose: "stand0" }), loadCutout("visitor-b", ctx, { name: "customer-b", pull: 0.3, defaultPose: "stand0" })]);
     if (ca && cb) return buildDrawnCustomers(ctx, ca, cb);
   }
   const [a, b] = await Promise.all([load("visitor-a", ctx.quality), load("visitor-b", ctx.quality)]);
@@ -260,35 +290,116 @@ function customerPlaces(ctx) {
     b: atB || new THREE.Vector3(ROOM.x1 - CD_RACK.depth - .4, 0, (CD_RACK.z0 + CD_RACK.z1) / 2 + .02), bYaw: Math.PI / 2 - 0.1
   };
 }
+// ---------------------------------------------------------------------------------------------
+// the living customers (phase 9c)
+// ---------------------------------------------------------------------------------------------
+// The two drawn customers wander round the shop on their own (behavior-core.js): to a crate, a wall rack, the CD shelf, the listening
+// corner, the counter, the lounge... They dig through the records (flipping drawings), now and then pull one out and look at it, turn it
+// round to read the back, put it back, step back to look up at the ledges and posters, glance round the room, nod to the shopkeeper or to
+// the music, then move on. They walk round the furniture on a waypoint graph built from the shop's colliders, never share a spot, wait or
+// side-step for the visitor (personal space ~0.8 m) and for each other. Seeded randomness: the same shop every visit, never in sync.
+const CUSTOMER_LIFE = {
+  radius: 0.28,
+  a: { seed: 11, scale: 0.99, digFps: 1.7, speed: 0.84 },
+  b: { seed: 23, scale: 0.95, digFps: 2.2, speed: 0.78 }
+};
+// the shop's furniture as named boxes: the baked shop's colliders, else the layout's footprints (same names)
+const FOOTPRINT_NAMES = ["island", "wall-run-left", "wall-run-right", "cd-shelf", "counter", "apps-rack", "about-corner", "window-display", "sofa"];
+function shopColliders(ctx) {
+  const baked = ctx.baked?.getColliders?.();
+  if (Array.isArray(baked) && baked.length) return baked;
+  const boxes = FOOTPRINTS.map(([x0, z0, x1, z1], i) => ({ x0, z0, x1, z1, name: FOOTPRINT_NAMES[i] || "box-" + i }));
+  return boxes.concat([{ x0: ROOM.x0 - 0.3, z0: ROOM.zBack - 0.3, x1: ROOM.x1 + 0.3, z1: ROOM.zBack, name: "wall-back" }]);
+}
+// the contact shadows world.js lays at the customers' anchors: adopted, so they walk with them (or a new one)
+function adoptShadow(ctx, at, root) {
+  let found = null;
+  ctx.scene.traverse((o) => {
+    if (found || !o.isMesh || o.parent !== ctx.scene || !o.geometry?.parameters || o.geometry.type !== "PlaneGeometry") return;
+    if (o.material?.transparent && o.material.color?.getHex?.() === 0x000000 && Math.abs(o.position.x - at.x) < 0.02 && Math.abs(o.position.z - at.z) < 0.02 && o.position.y < 0.02) found = o;
+  });
+  const shadow = found || createContactShadow(0.7, 0.55, 0.45);
+  if (found) { ctx.scene.remove(found); found.position.set(0, found.position.y, 0); found.scale.set(0.8, 0.75, 1); }
+  root.add(shadow);
+  return shadow;
+}
 function buildDrawnCustomers(ctx, ca, cb) {
   const at = customerPlaces(ctx);
-  ca.root.position.copy(at.a); ca.root.rotation.y = at.aYaw; ca.root.scale.setScalar(0.99);
-  cb.root.position.copy(at.b); cb.root.rotation.y = at.bYaw; cb.root.scale.setScalar(0.95);
-  ctx.scene.add(ca.root, cb.root);
-  // `char.root` keeps the 3D contract (world.js: the walking visitor steps round them, the floor mirror leaves them out)
-  return [{ char: { root: ca.root }, cutout: ca, kind: "browser", face: {} }, { char: { root: cb.root }, cutout: cb, kind: "cd", face: {} }];
-}
-// The drawn customers' little stories (the same rhythm as the 3D poses): A flips through the crate and now and then straightens up and glances
-// at the room (every ~17 s); B reaches along the CD shelf, takes a CD, looks at it, lifts her eyes to the room, puts it back (every ~22 s).
-function updateDrawnCustomer(cu, dt, elapsed) {
-  const c = cu.cutout;
-  if (cu.kind === "browser") {
-    const ph = (elapsed + 5) % 17;
-    if (span(ph, 11, 15.4, 1.2) > 0.5) c.setPose("glance"); else c.play("browse", 1.1);
-  } else {
-    const ph = (elapsed + 3) % 22;
-    if (span(ph, 14.4, 17.6, 0.8) > 0.5) c.setPose("lookup");
-    else if (span(ph, 9, 19.2, 1.3) > 0.5) c.setPose("hold");
-    else c.play("reach", 0.45);
+  const colliders = shopColliders(ctx);
+  const bounds = { x0: ROOM.x0, z0: ROOM.zBack, x1: ROOM.x1, z1: ROOM.zFront };
+  const keeper = anchorOf(ctx, "shopkeeper") || SHOPKEEPER_POS;
+  const home = ctx.baked?.anchor?.("home-camera") || CAMERA.position;
+  // no customer parks on the line from the visitor's home to the shopkeeper (the chat's sight line)
+  const keepClear = [{ ax: home.x, az: home.z, bx: keeper.x, bz: keeper.z, d: 0.7 }];
+  const spots = spotsFromColliders(colliders, { radius: CUSTOMER_LIFE.radius, bounds, keepClear });
+  const graph = buildNavGraph(colliders, { radius: CUSTOMER_LIFE.radius, bounds, points: spots });
+  const book = createSpotBook();
+  const nearest = (p) => spots.reduce((best, s) => (!best || Math.hypot(s.x - p.x, s.z - p.z) < Math.hypot(best.x - p.x, best.z - p.z) ? s : best), null);
+  const list = [];
+  for (const [key, cut, anchor, kind] of [["a", ca, at.a, "browser"], ["b", cb, at.b, "cd"]]) {
+    const cfg = CUSTOMER_LIFE[key];
+    cut.root.scale.setScalar(cfg.scale);
+    ctx.scene.add(cut.root);
+    adoptShadow(ctx, anchor, cut.root);
+    const first = spots.length ? nearest(anchor) : null;
+    const shopper = spots.length
+      ? createShopper({ id: key, graph, spots, book, rng: createRng(cfg.seed), x: anchor.x, z: anchor.z, firstSpot: first, speed: cfg.speed })
+      : null;
+    const pos = { x: anchor.x, z: anchor.z };
+    cut.root.position.set(anchor.x, 0, anchor.z);
+    cut.root.rotation.y = key === "a" ? at.aYaw : at.bYaw;
+    // `char.root` keeps the 3D contract (world.js: the walking visitor steps round them, the floor mirror leaves them out)
+    const entry = { char: { root: cut.root }, cutout: cut, kind, face: {}, shopper, pos, env: { player: null, others: [] }, cfg, act: null, actT: 0 };
+    cut.root.userData.life = entry;   // debugging / tests/visual: the customer's state machine
+    list.push(entry);
   }
-  c.setFace(driveFace(cu.face, dt, elapsed, false));
-  c.update(dt);
+  // each one sees the other (persistent objects: no allocation per frame)
+  list[0].env.others.push(list[1].pos); list[1].env.others.push(list[0].pos);
+  list.life = { spots, graph, camera: ctx.camera || null, player: { x: 0, z: 0 }, tmp: new THREE.Vector3() };
+  return list;
+}
+// What a customer's act looks like on paper: a drawing, a loop of drawings, or two drawings alternated (a nod, nodding to the music)
+function showAct(cu, st, dt, elapsed) {
+  const c = cu.cutout;
+  if (cu.act !== st.act) { cu.act = st.act; cu.actT = 0; }
+  cu.actT += dt;
+  switch (st.act) {
+    case "walk": c.setPhase("walk", st.phase); break;
+    case "dig": c.play("dig", cu.cfg.digFps * (0.85 + 0.3 * Math.sin(elapsed * 0.37 + cu.cfg.seed)), { pingPong: true }); break;
+    case "pull": case "read": case "look": case "glance": c.setPose(st.act); break;
+    case "nod": c.setPose(cu.actT % 0.8 < 0.38 ? "nod" : "stand0"); break;
+    case "listen": c.setPose((cu.actT + cu.cfg.seed) % 0.95 < 0.32 ? "nod" : "stand0"); break;
+    default: c.play("stand", 0.7);
+  }
+}
+function updateDrawnCustomers(customers, dt, elapsed) {
+  const life = customers.life;
+  dt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
+  // the visitor: the camera, when it is inside the shop
+  let player = null;
+  if (life?.camera) {
+    life.camera.getWorldPosition(life.tmp);
+    if (life.tmp.x > ROOM.x0 && life.tmp.x < ROOM.x1 && life.tmp.z > ROOM.zBack && life.tmp.z < ROOM.zFront) { life.player.x = life.tmp.x; life.player.z = life.tmp.z; player = life.player; }
+  }
+  for (const cu of customers) {
+    const c = cu.cutout;
+    if (cu.shopper) {
+      cu.env.player = player;
+      const st = cu.shopper.update(dt, cu.env);
+      cu.pos.x = st.x; cu.pos.z = st.z;
+      c.root.position.set(st.x, 0, st.z);
+      c.root.rotation.y = st.yaw;
+      showAct(cu, st, dt, elapsed);
+    } else c.play("stand", 0.7);
+    c.setFace(driveFace(cu.face, dt, elapsed, false));
+    c.update(dt);
+  }
 }
 
 export function updateCustomers(customers, dt, elapsed) {
   if (!customers) return;
   if (customers.legacy) return legacy.updateCustomers(customers, dt, elapsed);
-  if (customers[0]?.cutout) { for (const cu of customers) updateDrawnCustomer(cu, dt, elapsed); return; }
+  if (customers[0]?.cutout) { updateDrawnCustomers(customers, dt, elapsed); return; }
   const [A, B] = customers;
   if (A) applyCustomerPose(A.char, "browser", dt, elapsed);
   if (B) applyCustomerPose(B.char, "cd", dt, elapsed);

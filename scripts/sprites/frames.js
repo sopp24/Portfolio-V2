@@ -191,7 +191,7 @@ function customerSheet({ side, ppm = 200, face, colours, extraFrames = [] }) {
       ...STAND({ views: V, variants: BLINK }),
       { pose: { name: "look", kind: "look" }, views: V, variants: BLINK },
       { pose: { name: "glance", kind: "glance" }, views: V, variants: BLINK },
-      { pose: { name: "nod", kind: "nod" }, views: [45 * side], face: { lids: 0.4 } },
+      { pose: { name: "nod", kind: "nod" }, views: V, face: { lids: 0.4 } },
       ...[0, 1, 2].map((f) => ({ pose: { name: "dig" + f, kind: "dig", f, loop: "dig" }, views: V, face: { lids: 0.5, smile: 0.1 } })),
       { pose: { name: "pull", kind: "pull" }, views: V, variants: BLINK, face: { lids: 0.35, smile: 0.3 } },
       { pose: { name: "read", kind: "read" }, views: V, variants: BLINK, face: { lids: 0.45, smile: 0.1 } },

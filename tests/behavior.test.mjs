@@ -142,12 +142,16 @@ function simulate({ seconds = 240, player = null, seedA = 11, seedB = 23, dt = 1
   const B = createShopper({ id: "B", graph: GRAPH, spots: SPOTS, book, rng: createRng(seedB), x: startB.x, z: startB.z, firstSpot: startB });
   const pa = { x: 0, z: 0 }, pb = { x: 0, z: 0 };
   const envA = { player, others: [pb] }, envB = { player, others: [pa] };
-  const log = { A: [], B: [], minGap: Infinity, minPlayer: Infinity };
+  const log = { A: [], B: [], minGap: Infinity, minPlayer: Infinity, maxWalk: 0, blocked: 0, walking: 0 };
+  const walkStart = { A: -1, B: -1 };
   for (let t = 0; t < seconds; t += dt) {
     pa.x = A.state.x; pa.z = A.state.z; pb.x = B.state.x; pb.z = B.state.z;
     const a = A.update(dt, envA), b = B.update(dt, envB);
-    for (const [s, l] of [[a, log.A], [b, log.B]]) {
+    for (const [s, l, k] of [[a, log.A, "A"], [b, log.B, "B"]]) {
       assert.ok(Number.isFinite(s.x) && Number.isFinite(s.z) && Number.isFinite(s.yaw) && Number.isFinite(s.phase), "finite state");
+      // walks end (no dancing round each other forever); little time spent stopped in the middle of a walk
+      if (s.mode === "walk") { if (walkStart[k] < 0) walkStart[k] = t; log.maxWalk = Math.max(log.maxWalk, t - walkStart[k]); log.walking += dt; if (s.act === "stand") log.blocked += dt; }
+      else walkStart[k] = -1;
       if (!l.length || l[l.length - 1] !== s.act) l.push(s.act);
       if (s.mode === "walk") assert.ok(freeOf(s.x, s.z, 0.12), `walks clear of furniture (${s.x.toFixed(2)}, ${s.z.toFixed(2)})`);
       if (player) log.minPlayer = Math.min(log.minPlayer, Math.hypot(s.x - player.x, s.z - player.z));
@@ -160,7 +164,7 @@ function simulate({ seconds = 240, player = null, seedA = 11, seedB = 23, dt = 1
 }
 
 test("two customers live their life: walk, dig, pull a record out, read it, look, glance; never the same spot, never through furniture", () => {
-  const log = simulate({ seconds: 300 });
+  const log = simulate({ seconds: 600 });
   for (const who of ["A", "B"]) {
     const acts = new Set(log[who]);
     for (const a of ["walk", "dig", "look"]) assert.ok(acts.has(a), `${who} ${a}: ${log[who].join(" ")}`);
@@ -168,6 +172,8 @@ test("two customers live their life: walk, dig, pull a record out, read it, look
   }
   assert.ok(new Set([...log.A, ...log.B]).has("pull") && new Set([...log.A, ...log.B]).has("read"), "someone pulls a record out and reads it");
   assert.ok(log.minGap > 0.4, `customers keep apart (${log.minGap.toFixed(2)} m)`);
+  assert.ok(log.maxWalk < 25, `every walk ends (longest ${log.maxWalk.toFixed(1)} s)`);
+  assert.ok(log.blocked < 0.08 * log.walking, `rarely stopped on the way (${(100 * log.blocked / log.walking).toFixed(1)} %)`);
 });
 
 test("customers are not synchronised: different seeds, different lives", () => {
@@ -182,6 +188,7 @@ test("the visitor standing in an aisle: customers wait or side-step, never walk 
     const log = simulate({ seconds: 200, player });
     assert.ok(log.minPlayer > SHOPPER.personal * 0.55, `kept clear of the visitor at (${player.x}, ${player.z}): ${log.minPlayer.toFixed(2)} m`);
     assert.ok(log.A.includes("walk") && log.B.includes("walk"), "and still move round the shop");
+    assert.ok(log.maxWalk < 30, `no endless walk (${log.maxWalk.toFixed(1)} s)`);
   }
 });
 

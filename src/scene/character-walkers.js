@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { loadCharacterFiles, buildGeometry, buildSkeleton } from "./character-core.js";
 import { mergeGeometries, tagGeometry } from "./character.js";
 import { createToonMaterial, createOutlineMesh, setFaceState } from "./character-toon.js";
-import { loadSheet, createCutout } from "./cutout.js";
+import { loadSheet, createCutout, cutoutTierLow } from "./cutout.js";
 
 const BASE = new URL("../../assets/characters/", import.meta.url).href;
 export const WALKER_IDS = ["walker-a", "walker-b", "walker-c"];
@@ -122,8 +122,9 @@ export async function loadWalker(id, { base = BASE, outline = true } = {}) {
  * and the back (4 each), the drawing picked by the walk phase; it flips when it turns round. Same contract as loadWalker for room.js:
  * { root, material (room.js hands it the daylight environment: unused here), scale, cycle, pose(phase), setHeading(ry), shadow, dispose }.
  */
-export async function loadDrawnWalker(id, { low = false } = {}) {
-  const sheet = await loadSheet(id, { low });
+export async function loadDrawnWalker(id, { low = null } = {}) {
+  // the half-size drawings on the low tier (people.js hands the tier over: see cutout.js setCutoutTier)
+  const sheet = await loadSheet(id, { low: low ?? await cutoutTierLow() });
   const cut = createCutout(sheet, { name: "walker:" + id, pull: 0.05, sway: 0.0, curl: 0.04, tint: [1.0, 0.99, 0.96], warm: [0.06, 0.035, 0.0], defaultPose: "walk0" });
   const root = new THREE.Group();
   root.name = "walker:" + id;

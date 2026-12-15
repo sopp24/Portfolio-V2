@@ -21,6 +21,16 @@ export const SPRITE_BASE = new URL("../../assets/sprites/characters/", import.me
 let mainCamera = null;
 export function setCutoutCamera(camera) { mainCamera = camera || null; }
 
+// The quality tier: the low tier loads the half-size sheets. people.js knows the tier (ctx.quality) and hands it over; loaders that do not
+// (the street walkers, built by room.js) wait for it, for `timeout` ms at most (then the full-size sheets).
+let tierLow = null, tierResolve = null;
+const tierReady = new Promise((r) => { tierResolve = r; });
+export function setCutoutTier(qualityId) { if (tierLow === null) { tierLow = qualityId === "low"; tierResolve(tierLow); } }
+export function cutoutTierLow({ timeout = 15000 } = {}) {
+  if (tierLow !== null) return Promise.resolve(tierLow);
+  return Promise.race([tierReady, new Promise((r) => setTimeout(() => r(false), timeout))]);
+}
+
 // ------------------------------------------------------------------------------------------------ loading
 const sheets = new Map();
 const loader = new THREE.TextureLoader();

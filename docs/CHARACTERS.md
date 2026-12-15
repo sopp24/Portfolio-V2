@@ -10,6 +10,62 @@ animated feature** in golden late-afternoon light (see "Film cel pass" below). O
 follow the owner's references; **faces are original** (the references show or imitate real, famous people: no face is copied, nobody is
 named, no real brand logo is used, no existing anime character is copied).
 
+## Drawn cast and living shop (phases 9b / 9c: the default)
+
+Since phase 9b the cast the visitor sees is **drawn**: 2D hand-drawn characters standing in the 3D shop as **paper cutouts** (Paper Mario
+staging), in a warm feature-animation drawing style (round soft faces, a dark iris with one or two catch-lights and a simple upper lash
+line, a tiny nose line, a small mouth, a soft blush; clean dark-brown ink of varying weight; flat cel colour with one soft shadow tone). The
+rigged 3D characters below are the **source** of the drawings (poses, outfits, proportions) and stay available behind `?chars=3d`.
+
+**Offline: the sprite bake (`scripts/sprites/`, `npm run bake:sprites [-- --only id,id] [--quality 0.8]`).** Headless Chromium
+(SwiftShader) opens `sprite-bake.html`, poses each 3D character for every frame (`frames.js`) and draws it with `illustrate.js`:
+orthographic per view, float passes (line ids / depth / normals, a lit pass and an albedo pass), per-material k-means colour snapping to flat
+cel paint relit by one soft shadow tone, ink stamped at silhouettes / id changes / depth steps / hair creases (heavier on the shadow side,
+value noise), a 2D-drawn face (eyes, brows, nose, mouth shapes, blush) mapped on the head, supersampling, then a cream paper border with a
+darker hairline (the paper's thickness). Blink and mouth shapes are small patches. Frames are shelf-packed into webp atlases + one JSON per
+character and tier (`assets/sprites/characters/<id>.json|.webp`, `<id>.low.*` at half size for the low tier, `shopkeeper.hi.webp` /
+`.hi.low.webp`: the chat bust at 820 px/m, front view only, loaded when the camera zooms in).
+
+| Sheet | Views (mirrored for the other side) | Drawings |
+| --- | --- | --- |
+| `shopkeeper` | front, 3/4, back | idle (3, breathing; talk mouths a/i/u/e/o + blink), wave (2), talk (2), sort a stack (2), wipe a record (2), put a record on the deck (2); hi bust for idle / wave / talk |
+| `visitor-a`, `visitor-b` | 3/4 front, 3/4 back | walk cycle (6), stand (2, breathing), look up at the shelves, glance round, nod, dig through a crate (3), pull a record out, read its back (the sleeve turned round) |
+| `walker-a/b/c` | side (8 walk), front and back (4 walk each) | the street passers-by |
+
+Payload (last bake): **1.07 MB** for medium / high (of which the 126 KB chat bust is lazy: ~0.95 MB on the first visit), **499 KB** on low
+(budget 1.2 MB / 500 KB, enforced by `tests/cutout.test.mjs`). The default page no longer downloads `assets/characters/` (5.6 MB, only
+with `?chars=3d` or if a sheet fails to load).
+
+**Runtime (`src/scene/cutout.js`, pure logic in `cutout-logic.js`).** One alpha-tested quad per character: a cylindrical billboard in the
+vertex shader (upright for every camera), a slight paper curl and sway, pulled a little towards the camera in depth so a card never dips
+into the shelf behind it; the drawing is chosen from the camera's angle round the character (hysteresis) and a change of drawing or side
+plays the **paper flip** (the width goes to 0 and back, swapping at the middle); the scene light is only a gentle tint (warmer on the sun
+side); it writes the postfx "no ink" mask (`userData.noInk`, like the decor's paper cards) and dissolves in (dithered) when it first shows.
+The per-frame update allocates nothing (cached view lists, candidates and atlas uvs; `flipState` writes into an object).
+
+**The living shop (`src/scene/behavior-core.js`, pure, `tests/behavior.test.mjs`; wired in `people.js`).**
+* The customers have no fixed spot. A waypoint graph is built from the shop's named colliders (`world.getColliders()` / the baked shop's
+  boxes; the layout's footprints carry the same names): the inflated corners of every box plus the standing spots, linked where the line
+  is clear. Standing spots stand in front of each crate run / wall rack / the CD shelf / the listening corner / the counter end / the lounge
+  / the back window, facing it; none on the island's head (the project crates) and none near the line from the visitor's home to the
+  shopkeeper (the chat's sight line).
+* A customer picks a free spot (reserved: never two on one spot; not one of its last three; weighted by kind and a comfortable distance),
+  walks there along the shortest path (ease in / out, turning with the paper flip, the walk drawings driven by the distance walked), then
+  plays a visit plan: at a crate, dig through the records, often pull one out, look at it, turn it round to read the back, put it back,
+  sometimes step back to look up at the ledges; at a wall or shelf, look up, glance round; at the listening corner, nod to the music; at the
+  counter, a nod to the shopkeeper. Seeded randomness (A: 11, B: 23): varied, never in sync, the same life on every visit.
+* The visitor is an obstacle from the start of a walk; a customer who finds the visitor (lane half-width 0.6 m, personal space ~0.5-0.8 m)
+  or the other customer (lane 0.45 m) in its way slows down and side-steps at once along a new path round them, waits if there is none,
+  and picks another spot after 4.5 s or 6 side-steps (no dancing round each other). dt is clamped (a hidden tab coming back: no jump, no NaN).
+* The shopkeeper keeps busy between idle spells (looking round the shop: the idle drawings look at the viewer): sorting a stack, wiping a
+  record, putting one on the turntable (never twice the same chore). He stops and looks up when the visitor comes within 3.4 m or zooms in on
+  him (the chat framing), waves when greeted, talks (mouth patches) when the AI answers. E to talk, the pick proxies and the chat framing
+  (`focusFov` 8, `focusY` 1.6 m above the floor) are unchanged.
+* The contact shadows world.js lays at the customers' anchors are adopted by the customers (they walk with them).
+
+Look at them with `tests/visual/cutout.html` (`id`, `pose`, `loop`, `yaw`, `spin`, `lineup=1`, `low=1`, and `map=1&speed=4&player=x,z`:
+the living shop from above with the graph, the spots and both customers).
+
 ## Why this pipeline
 
 * No external model licences: every vertex is generated from code (signed-distance-field sculpting), so the characters are fully original
@@ -222,7 +278,10 @@ to force a part look, `swatch=<material>[:hex],...` for swatches without a chara
 * Thin parts (straps) need a sensible simplifier `error`: too low and the triangle target is ignored, too high and a thin two-sided shell
   crumples.
 
-## Behaviour (`people.js`)
+## Behaviour (`people.js`, the 3D characters, `?chars=3d`)
+
+The drawn default is described in "Drawn cast and living shop" above.
+
 
 Placement: each character stands at an anchor read from the environment if it provides one (the baked shop's `ctx.baked.anchor(name)`, else
 `ctx.anchors[name]` or a scene object named `anchor:<name>`, names `shopkeeper`, `customer-a`, `customer-b`, as in `assets/shop/shop.json`), else at the `layout.js` positions.

@@ -90,8 +90,23 @@ playable hand-painted film (soft painted feature look, golden low sun through th
 - Faces: feature animation rather than gacha: moderately sized eyes, a simple iris with one clear catch-light (and a small second one),
   a clean upper lid line (a small flick for customer B, none for the men), a hint of lower lid, expressive brows, a small nose tick, a soft
   blush. The features are projected partly towards the camera, so they hold their shape at strong side angles.
-- Staging: the customers face the walls; now and then they turn to the room (A glances over his shoulder, B looks at a CD she took from
-  the shelf, then up at the room), so the visitor sees them in three-quarter view.
+- Staging (3D, `?chars=3d`): the customers face the walls; now and then they turn to the room (A glances over his shoulder, B looks at a
+  CD she took from the shelf, then up at the room), so the visitor sees them in three-quarter view.
+
+**Phase 9b / 9c: drawn paper cutouts in the 3D shop, and a living shop (the default; `docs/CHARACTERS.md` "Drawn cast and living shop").**
+The cast is redrawn in a warm feature-animation drawing style and stands in the room as 2D paper cutouts (Paper Mario staging): the same
+people and outfits, original faces (only the drawing style is borrowed: no character from any film is copied, nobody is identified).
+- Drawing: round, soft faces; eyes = a dark iris with one or two catch-lights and a simple upper lash line; a tiny nose line; a small,
+  expressive mouth; a soft pink blush. Clean dark-brown ink (#33211f) of varying weight (heavier on the shadow side and the silhouette).
+  Flat cel colour with ONE soft shadow tone; hair drawn as clumps with a few strand lines; stripes and prints kept crisp.
+- Paper: a thin cream border (~1.2 cm) with a darker hairline for the paper's thickness, a soft contact shadow, cylindrical billboarding,
+  a slight curl and sway; turning (or the visitor walking round) plays the paper flip to the other drawing (front / three-quarter / back,
+  mirrored for the other side). The scene light is only a gentle tint, warmer on the sun side. The chat close-up shows a large, crisp drawn
+  bust (front view).
+- Life: the customers wander from rack to rack (dig through a crate, pull a record out and look at it, turn it round to read the back, put
+  it back, step back to look up at the ledges and posters, glance round the room, nod to the shopkeeper or to the music), never in sync and
+  never through the furniture or the visitor; the shopkeeper sorts records, wipes one, puts one on the turntable, and looks up when the
+  visitor comes near.
 
 **Anime treatment (all characters, `docs/CHARACTERS.md` "Anime pass").**
 - Proportions: elegant and stylised: a slightly larger cranium, a smooth face front with no sockets, soft cheeks, a clean jaw tapering to a

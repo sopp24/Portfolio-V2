@@ -237,9 +237,11 @@ export const SHOPPER = {
   settleRate: 3.0,     // rad/s turning to face the rack
   stride: 1.3,         // m per gait cycle (two steps): drives the walk drawings
   personal: 0.8,       // m: the visitor's personal space (a customer waits / side-steps)
-  others: 0.75,        // m: between customers
-  wait: 1.8,           // s of waiting before side-stepping
-  giveUp: 6            // s of waiting before choosing another spot
+  others: 0.9,         // m: how far ahead another customer in the lane makes one slow down
+  lane: { player: 0.6, other: 0.45 },   // m: half-width of the walking lane checked for the visitor / the other customer
+  maxRepaths: 6,       // side-steps in one walk before choosing another spot (no dancing round each other)
+  retry: 0.5,          // s between two attempts to side-step a blocker (the first one at once)
+  giveUp: 4.5          // s of waiting before choosing another spot
 };
 
 /**
@@ -247,7 +249,7 @@ export const SHOPPER = {
  * { x, z, yaw, act, phase (walk phase, radians), mode, spot }. env: { player: { x, z } | null, others: [{ x, z }] }.
  */
 export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, speed = SHOPPER.speed, firstSpot = null }) {
-  const st = { id, x, z, yaw, act: "stand", phase: 0, mode: "plan", spot: null, path: null, pathI: 0, v: 0, wait: 0, stuck: 0,
+  const st = { id, x, z, yaw, act: "stand", phase: 0, mode: "plan", spot: null, path: null, pathI: 0, v: 0, retry: 0, stuck: 0, repaths: 0,
     steps: null, stepI: 0, stepT: 0, idle: 0, recent: [], walked: 0, baseX: x, baseZ: z, speed };
   if (firstSpot && book.reserve(firstSpot.id, id)) {
     // starts at its first spot, already busy
@@ -265,22 +267,27 @@ export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, spee
   function plan(env) {
     const next = chooseSpot(spots, book, id, { rng, x: st.x, z: st.z, recent: st.recent });
     if (!next || !book.reserve(next.id, id)) { st.mode = "idle"; st.idle = range(rng, 0.8, 2); st.act = "stand"; return; }
-    const blocker = env?.player && Math.hypot(env.player.x - next.x, env.player.z - next.z) < 0.9 ? env.player : null;
-    const path = findPath(graph, st.x, st.z, next.x, next.z, blocker ? setBox(blocker, 0.4) : null);
+    // the visitor is an obstacle from the start (unless standing on the spot: then the customer picks another one)
+    const p = env?.player;
+    if (p && Math.hypot(p.x - next.x, p.z - next.z) < 0.7) { book.release(next.id, id); st.mode = "idle"; st.idle = range(rng, 0.5, 1.2); st.act = "stand"; return; }
+    const path = findPath(graph, st.x, st.z, next.x, next.z, p && Math.hypot(p.x - st.x, p.z - st.z) > 0.5 ? setBox(p, 0.45) : null);
     if (!path) { book.release(next.id, id); st.mode = "idle"; st.idle = range(rng, 0.8, 2); st.act = "stand"; return; }
-    st.spot = next; st.path = path; st.pathI = 0; st.mode = "walk"; st.wait = 0; st.stuck = 0; st.act = "walk";
+    st.spot = next; st.path = path; st.pathI = 0; st.mode = "walk"; st.retry = 0; st.stuck = 0; st.repaths = 0; st.act = "walk";
   }
-  // something in the way: the visitor within its personal space ahead (or very close), or another customer just ahead
+  // something in the way: the visitor or the other customer in the walking lane ahead (lateral distance), or the visitor right next to it
+  // (personal space); passing alongside is fine, someone behind is ignored
+  function inWay(p, dirX, dirZ, lateral, ahead, personal) {
+    const dx = p.x - st.x, dz = p.z - st.z, d = Math.hypot(dx, dz);
+    const along = dx * dirX + dz * dirZ;
+    if (d < personal && along > -0.1 * d) return true;
+    if (along <= 0 || along > ahead) return false;
+    return Math.abs(dx * dirZ - dz * dirX) < lateral;
+  }
   function blockerAhead(env, dirX, dirZ) {
-    const check = (p, near, far) => {
-      if (!p) return false;
-      const dx = p.x - st.x, dz = p.z - st.z, d = Math.hypot(dx, dz);
-      if (d < near) return true;
-      return d < far && dx * dirX + dz * dirZ > 0.2 * d;
-    };
-    if (check(env?.player, SHOPPER.personal * 0.6, SHOPPER.personal)) return env.player;
+    const L = SHOPPER.lane;
+    if (env?.player && inWay(env.player, dirX, dirZ, L.player, SHOPPER.personal + 0.2, SHOPPER.personal * 0.62)) return env.player;
     const others = env?.others || [];
-    for (let i = 0; i < others.length; i++) if (check(others[i], 0.45, SHOPPER.others)) return others[i];
+    for (let i = 0; i < others.length; i++) if (inWay(others[i], dirX, dirZ, L.other, SHOPPER.others, 0.42)) return others[i];
     return null;
   }
 
@@ -293,22 +300,30 @@ export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, spee
       let dx = t.x - st.x, dz = t.z - st.z;
       const d = Math.hypot(dx, dz);
       const dirX = d > 1e-6 ? dx / d : Math.sin(st.yaw), dirZ = d > 1e-6 ? dz / d : Math.cos(st.yaw);
-      const remaining = d + (st.pathI < st.path.length - 1 ? pathLength(st.path.slice(st.pathI + 1), t.x, t.z) : 0);
+      let remaining = d;
+      for (let i = st.pathI + 1, px = t.x, pz = t.z; i < st.path.length; px = st.path[i].x, pz = st.path[i].z, i++) remaining += Math.hypot(st.path[i].x - px, st.path[i].z - pz);
       const blocker = blockerAhead(env, dirX, dirZ);
       if (blocker) {
         st.v = Math.max(0, st.v - SHOPPER.decel * 2.5 * dt);
-        st.wait += dt; st.stuck += dt;
-        if (st.v < 0.05) st.act = "stand";
-        if (st.wait > SHOPPER.wait) {
-          // side-step: a new path round the blocker
-          st.wait = 0;
-          const path = findPath(graph, st.x, st.z, st.spot.x, st.spot.z, setBox(blocker, 0.42));
-          if (path && !segmentHitsBox(st.x, st.z, path[0].x, path[0].z, inflate(extraBox[0], 0.05))) { st.path = path; st.pathI = 0; }
+        st.stuck += dt;
+        st.retry -= dt;
+        if (st.retry <= 0) {
+          // side-step: a new path round the blocker (taken only if its first leg leads away from it); else wait a moment
+          st.retry = SHOPPER.retry;
+          const half = (blocker === env.player ? SHOPPER.lane.player : SHOPPER.lane.other) + 0.05;
+          st.repaths++;
+          const path = findPath(graph, st.x, st.z, st.spot.x, st.spot.z, setBox(blocker, half));
+          if (path && !segmentHitsBox(st.x, st.z, path[0].x, path[0].z, extraBox[0])) {
+            const lx = path[0].x - st.x, lz = path[0].z - st.z, ll = Math.hypot(lx, lz) || 1;
+            const bx = blocker.x - st.x, bz = blocker.z - st.z, bl = Math.hypot(bx, bz) || 1;
+            if ((lx * bx + lz * bz) / (ll * bl) < 0.5) { st.path = path; st.pathI = 0; st.v = Math.max(st.v, 0.15); }
+          }
         }
-        if (st.stuck > SHOPPER.giveUp) { leave(); st.mode = "idle"; st.idle = range(rng, 0.5, 1.5); }
+        if (st.v < 0.05) st.act = "stand";
+        if (st.stuck > SHOPPER.giveUp || st.repaths > SHOPPER.maxRepaths) { leave(); st.mode = "idle"; st.idle = range(rng, 0.5, 1.5); }
         return st;
       }
-      st.wait = 0; st.stuck = Math.max(0, st.stuck - dt);
+      st.retry = 0; st.stuck = Math.max(0, st.stuck - dt * 0.25);
       const vMax = Math.min(st.speed, Math.sqrt(2 * SHOPPER.decel * remaining) + 0.12);
       st.v = Math.min(vMax, st.v + SHOPPER.accel * dt);
       const step = Math.min(st.v * dt, d);
