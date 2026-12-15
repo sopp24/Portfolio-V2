@@ -35,6 +35,7 @@
 //   paint.edgeCrease / edgeSoft - (phase 9b, "more painted-anime, paper cutouts") the decor has NO drawn lines: creases off, and the
 //                 silhouette ink becomes a faint, soft darker painted edge (edgeSoft 1 = the local colour darker and cooler, 0 = plum line);
 //                 the lines belong to the characters (their own outline, `userData.noInk`) and to the paper cutouts' cream edge (paper.js)
+//   proceduralSky - (phase 10) the baked shop's sky dome is drawn per pixel (sky.js: crisp at any resolution); low keeps the 2048 px panorama
 //   bakedShafts - additive sunbeams from the storefront in the baked shop (one draw); dust motes ride in them (`dust`, medium / high)
 // (phase 9: punchier and warmer for the golden afternoon: more contrast and colour, warm lights, violet shade)
 const PAINTED_LOOK = {
@@ -47,14 +48,14 @@ export const TIERS = {
     ao: true, reflections: true, bloom: true, grade: 1, dof: true, shafts: true, dust: 420, spots: 4, anisotropy: 8, spotShadows: 1,
     sharpen: .16, smaa: false, fxaa: false, bloomStrength: .24, bloomRadius: .8, bloomThreshold: 2.2, bloomScale: 1, skyFill: true, rim: true, streetBounce: true, hazeFog: true, envSize: 256, sunSoft: 2.4, dapple: true,
     aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false,
-    paint: { paint: .42, radius: 1.25, edge: .5, edgeWidth: .9, edgeThick: 1.6, edgeFar: 12, edgeCrease: 0, edgeSoft: .85 }, paper: .028, look: PAINTED_LOOK, bakedShafts: true
+    paint: { paint: .42, radius: 1.25, edge: .5, edgeWidth: .9, edgeThick: 1.6, edgeFar: 12, edgeCrease: 0, edgeSoft: .85 }, paper: .028, look: PAINTED_LOOK, bakedShafts: true, proceduralSky: true
   },
   medium: {
     id: "medium", textureSize: 1024, coverSize: 768, shadowMap: 1024, dprCap: 1.5, msaa: 0,
     ao: false, reflections: false, bloom: true, grade: 1, dof: false, shafts: true, dust: 220, spots: 3, anisotropy: 4, spotShadows: 0,
     sharpen: 0, smaa: false, fxaa: true, taa: true, probe: true, bloomStrength: .22, bloomRadius: .75, bloomThreshold: 2.2, bloomScale: .5, skyFill: true, rim: true, streetBounce: false, hazeFog: true, envSize: 128, sunSoft: 2, dapple: true,
     aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false,
-    paint: { paint: .35, radius: 1, edge: .5, edgeWidth: .8, edgeThick: 1.5, edgeFar: 10, edgeCrease: 0, edgeSoft: .85 }, paper: .024, look: PAINTED_LOOK, bakedShafts: true
+    paint: { paint: .35, radius: 1, edge: .5, edgeWidth: .8, edgeThick: 1.5, edgeFar: 10, edgeCrease: 0, edgeSoft: .85 }, paper: .024, look: PAINTED_LOOK, bakedShafts: true, proceduralSky: true
   },
   low: {
     id: "low", textureSize: 512, coverSize: 512, shadowMap: 1024, dprCap: 1.25, msaa: 0,

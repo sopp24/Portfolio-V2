@@ -201,6 +201,11 @@ export async function boot() {
     return;
   }
 
+  // `?stats=1`: the real-hardware stats overlay (F3 or ` toggles it): loaded only when asked for (docs/PERFORMANCE.md)
+  if (params.has("stats") && params.get("stats") !== "0") {
+    import("./ui/stats.js").then(({ createStats }) => createStats({ world, gpu: world.gpuInfo?.() || "" })).catch((error) => console.warn("Stats overlay unavailable.", error));
+  }
+
   dock = createRecordDock({ world, findEntity, categories: CATEGORIES, onShowSheet: showSheet, onHideSheet: hideSheet, sfx });
   assistant = createAssistant({
     world, client, findEntity, sfx,

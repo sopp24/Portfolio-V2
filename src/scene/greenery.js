@@ -25,23 +25,24 @@ export const GREENERY_COLLIDERS = [
 function insideCards() {
   const zf = ROOM.zFront;
   return [
-    // hanging plants over the window displays and in the lounge corner (pivot: the hook under the ceiling)
-    { frame: "hanging", position: [-2.75, 3.08, zf - .45], height: 1.05, yaw: Y(180), sway: .035, shadow: "none", tint: SUNLIT_IN },
-    { frame: "hanging", position: [-1.05, 3.08, zf - .5], height: .9, yaw: Y(180), sway: .035, shadow: "none", tint: SUNLIT_IN, flip: true },
-    { frame: "hanging", position: [2.6, 3.08, zf - .45], height: 1.0, yaw: Y(180), sway: .035, shadow: "none", tint: SUNLIT_IN },
-    { frame: "hanging", position: [-3.15, 3.08, -3.9], height: 1.0, yaw: Y(90), sway: .03, shadow: "none", tint: SHADE_IN },
-    { frame: "hanging", position: [-2.2, 3.08, 1.9], height: .75, yaw: Y(15), sway: .03, shadow: "none", tint: SHADE_IN },
-    // ivy trailing along the top of the side walls, over the frames (drop shadow on the plaster)
-    ...[-2.2, -.6, 1.0, 2.6].map((z, i) => ({ frame: "garland", position: [ROOM.x0 + .025, 3.1, z], height: .3, yaw: Y(90), sway: .006, flip: i % 2 === 1, shadowOffset: [.05, -.05, -.018], tint: SHADE_IN })),
-    ...[-1.6, 0, 1.6, 3.2].map((z, i) => ({ frame: "garland", position: [ROOM.x1 - .025, 3.1, z], height: .3, yaw: Y(-90), sway: .006, flip: i % 2 === 0, shadowOffset: [.05, -.05, -.018], tint: SHADE_IN })),
-    // floor plants in the free corners (against the walls: no collider needed)
-    { frame: "leafy", position: [-3.4, 0, 2.95], height: .95, yaw: Y(90), sway: .02, shadow: "ground", tint: SHADE_IN },
-    { frame: "snake", position: [3.38, 0, 4.42], height: 1.15, yaw: Y(-140), sway: .015, shadow: "ground", tint: SUNLIT_IN },
-    { frame: "geranium", position: [-3.48, 0, -3.1], height: .62, yaw: Y(90), sway: .02, shadow: "ground", tint: SHADE_IN },
+    // hanging plants in the shop windows, in the gaps between the window neons (lighting.js: LP x -2.8, 33 1/3 x -1.0, OPEN x 2.55) and
+    // short enough to clear their tops (phase 10: they hung in front of the signs; the lounge corner's one, in front of the about board and
+    // the back wall's posters from most of the shop, is gone: the lounge keeps its potted plant)
+    { frame: "hanging", position: [-1.87, 3.08, zf - .45], height: .82, mode: "turn", sway: .03, shadow: "none", tint: SUNLIT_IN, flip: true },
+    { frame: "hanging", position: [-3.32, 3.08, zf - .42], height: .78, mode: "turn", sway: .03, shadow: "none", tint: SUNLIT_IN },
+    { frame: "hanging", position: [3.2, 3.08, zf - .42], height: .8, mode: "turn", sway: .03, shadow: "none", tint: SUNLIT_IN },
+    // ivy trailing along the top of the side walls, above the frames (bottom ~2.92 m: the frames and the plaque stop at ~2.8) and clear of
+    // the SOPP AGENTS rack and its sign (right wall, z .64 .. 3.26) (drop shadow on the plaster)
+    ...[-2.2, -.6, 1.0, 2.6].map((z, i) => ({ frame: "garland", position: [ROOM.x0 + .025, 3.15, z], height: .23, yaw: Y(90), sway: .006, flip: i % 2 === 1, shadowOffset: [.05, -.05, -.018], tint: SHADE_IN })),
+    ...[-1.4, -.05, 3.85].map((z, i) => ({ frame: "garland", position: [ROOM.x1 - .025, 3.15, z], height: .23, yaw: Y(-90), sway: .006, flip: i % 2 === 0, shadowOffset: [.05, -.05, -.018], tint: SHADE_IN })),
+    // floor plants in the free corners (against the walls: no collider needed). "turn": never seen edge-on while walking past (paper.js)
+    { frame: "leafy", position: [-3.4, 0, 2.95], height: .95, yaw: Y(90), mode: "turn", turn: .55, sway: .02, shadow: "ground", tint: SHADE_IN },
+    { frame: "snake", position: [3.38, 0, 4.42], height: 1.15, yaw: Y(-140), mode: "turn", turn: .55, sway: .015, shadow: "ground", tint: SUNLIT_IN },
+    { frame: "geranium", position: [-3.48, 0, -3.1], height: .62, yaw: Y(90), mode: "turn", turn: .55, sway: .02, shadow: "ground", tint: SHADE_IN },
     // on top of the CD shelf and the staff-picks unit, on the counter
-    { frame: "leafy", position: [3.5, 2.12, -2.6], height: .52, yaw: Y(-90), sway: .015, shadow: "drop", shadowOffset: [.04, -.03, -.06], tint: SHADE_IN },
-    { frame: "snake", position: [2.05, 2.2, -5.3], height: .55, yaw: 0, sway: .01, shadow: "drop", shadowOffset: [.05, -.03, -.08], tint: SHADE_IN },
-    { frame: "succulent", position: [1.48, 1.02, -3.42], height: .2, yaw: Y(10), sway: 0, shadow: "ground", tint: SHADE_IN }
+    { frame: "leafy", position: [3.5, 2.12, -2.6], height: .52, yaw: Y(-90), mode: "turn", turn: .6, sway: .015, shadow: "drop", shadowOffset: [.04, -.03, -.06], tint: SHADE_IN },
+    { frame: "snake", position: [2.05, 2.2, -5.3], height: .55, yaw: 0, mode: "turn", turn: .6, sway: .01, shadow: "drop", shadowOffset: [.05, -.03, -.08], tint: SHADE_IN },
+    { frame: "succulent", position: [1.48, 1.02, -3.42], height: .2, yaw: Y(10), mode: "turn", turn: .6, sway: 0, shadow: "ground", tint: SHADE_IN }
   ];
 }
 
@@ -60,17 +61,18 @@ function outsideCards() {
     { frame: "windowbox", position: [2.58, .76, zo + .16], height: .5, yaw: 0, sway: .008, shadowOffset: [.05, -.05, -.1], tint: SUN_OUT },
     ...[-3.3, -1.1, 1.1, 3.3].map((x, i) => ({ frame: "windowbox", position: [x, 4.5, zo + .12], height: .42, width: 1.2, yaw: 0, sway: .006, flip: i % 2 === 1, shadowOffset: [.05, -.05, -.1], tint: SUN_OUT })),
     ...[-3.3, -1.1, 1.1, 3.3].map((x, i) => ({ frame: "windowbox", position: [x, 7.4, zo + .12], height: .42, width: 1.2, yaw: 0, sway: .006, flip: i % 2 === 0, shadowOffset: [.05, -.05, -.1], tint: SUN_OUT })),
-    // flower clumps along the facade
-    { frame: "lavender", position: [-4.55, 0, zo + .22], height: .62, yaw: 0, sway: .04, speed: 1.3, shadow: "ground", tint: SUN_OUT },
-    { frame: "hydrangea", position: [4.45, 0, zo + .3], height: .82, yaw: Y(-8), sway: .02, shadow: "ground", tint: SUN_OUT },
-    { frame: "geranium", position: [-3.62, 0, zo + .32], height: .55, yaw: 0, sway: .02, shadow: "ground", tint: SUN_OUT },
-    { frame: "daisies", position: [3.72, 0, zo + .3], height: .42, yaw: 0, sway: .04, speed: 1.4, shadow: "ground", tint: SUN_OUT },
+    // flower clumps along the facade, the bench and the birds turn just enough never to be seen edge-on ("turn"); the low tufts and the
+    // daisies under the tree are crossed cards (two at 90 deg: they read from every side)
+    { frame: "lavender", position: [-4.55, 0, zo + .22], height: .62, yaw: 0, mode: "turn", sway: .04, speed: 1.3, shadow: "ground", tint: SUN_OUT },
+    { frame: "hydrangea", position: [4.45, 0, zo + .3], height: .82, yaw: Y(-8), mode: "turn", sway: .02, shadow: "ground", tint: SUN_OUT },
+    { frame: "geranium", position: [-3.62, 0, zo + .32], height: .55, yaw: 0, mode: "turn", sway: .02, shadow: "ground", tint: SUN_OUT },
+    { frame: "daisies", position: [3.72, 0, zo + .3], height: .42, yaw: 0, mode: "turn", sway: .04, speed: 1.4, shadow: "ground", tint: SUN_OUT },
     // the bench and flowers under the plane tree, near the kerb
-    { frame: "bench", position: [-3.75, 0, kerb - .7], height: .78, yaw: 0, sway: 0, shadow: "ground", shadowSize: [1.35, .45], tint: SUN_OUT },
-    { frame: "daisies", position: [-5.0, 0, kerb - .2], height: .38, yaw: Y(20), sway: .04, speed: 1.3, shadow: "ground", tint: SUN_OUT },
-    { frame: "tuft", position: [-5.85, 0, kerb - .5], height: .3, yaw: Y(-30), sway: .05, speed: 1.5, shadow: "none", tint: SUN_OUT },
-    { frame: "tuft", position: [-4.95, 0, kerb - 1.25], height: .26, yaw: Y(40), sway: .05, speed: 1.5, shadow: "none", tint: SUN_OUT, flip: true },
-    { frame: "tuft", position: [4.9, 0, zo + .12], height: .24, yaw: 0, sway: .05, speed: 1.5, shadow: "none", tint: SUN_OUT },
+    { frame: "bench", position: [-3.75, 0, kerb - .7], height: .78, yaw: 0, mode: "turn", turn: .7, sway: 0, shadow: "ground", shadowSize: [1.35, .45], tint: SUN_OUT },
+    { frame: "daisies", position: [-5.0, 0, kerb - .2], height: .38, yaw: Y(20), cross: true, sway: .04, speed: 1.3, shadow: "ground", tint: SUN_OUT },
+    { frame: "tuft", position: [-5.85, 0, kerb - .5], height: .3, yaw: Y(-30), cross: true, sway: .05, speed: 1.5, shadow: "none", tint: SUN_OUT },
+    { frame: "tuft", position: [-4.95, 0, kerb - 1.25], height: .26, yaw: Y(40), cross: true, sway: .05, speed: 1.5, shadow: "none", tint: SUN_OUT, flip: true },
+    { frame: "tuft", position: [4.9, 0, zo + .12], height: .24, yaw: 0, cross: true, sway: .05, speed: 1.5, shadow: "none", tint: SUN_OUT },
     // the plane tree's crown, repainted as billboards round the 3D trunk (-5.4, 7.7)
     { frame: "canopy_b", position: [-6.3, 4.7, kerb - 1.15], height: 2.5, mode: "billboard", sway: .015, speed: .5, shadow: "none", tint: [.95, .96, .98], flip: true },
     { frame: "canopy_a", position: [-5.4, 5.45, kerb - .85], height: 3.9, mode: "billboard", sway: .012, speed: .5, shadow: "none", tint: SUN_OUT },
@@ -84,9 +86,9 @@ function outsideCards() {
     { frame: "tree", position: [-1.8, 0, kerb + 11.4], height: 6.6, mode: "billboard", sway: .01, speed: .42, shadow: "ground", shadowSize: [3.6, 1.6], tint: SHADE_OUT, flip: true },
     { frame: "tree", position: [7.4, 0, kerb + 11.2], height: 6.9, mode: "billboard", sway: .01, speed: .44, shadow: "ground", shadowSize: [3.7, 1.6], tint: SHADE_OUT },
     // a bird on an awning bar, one on the lamp post, one on the bench
-    { frame: "bird", position: [-2.2, 2.485, zo + 1.04], height: .13, yaw: 0, sway: 0, shadow: "none", tint: SUN_OUT },
-    { frame: "bird", position: [5.2, 4.765, kerb - .35], height: .15, yaw: 0, sway: 0, shadow: "none", tint: SUN_OUT, flip: true },
-    { frame: "bird", position: [-3.25, .78, kerb - .72], height: .12, yaw: 0, sway: 0, shadow: "none", tint: SUN_OUT },
+    { frame: "bird", position: [-2.2, 2.485, zo + 1.04], height: .13, yaw: 0, mode: "turn", sway: 0, shadow: "none", tint: SUN_OUT },
+    { frame: "bird", position: [5.2, 4.765, kerb - .35], height: .15, yaw: 0, mode: "turn", sway: 0, shadow: "none", tint: SUN_OUT, flip: true },
+    { frame: "bird", position: [-3.25, .78, kerb - .72], height: .12, yaw: 0, mode: "turn", sway: 0, shadow: "none", tint: SUN_OUT },
     // butterflies round the flowers
     { frame: "butterfly", position: [-4.3, .95, zo + .6], height: .11, mode: "flutter", sway: 0, speed: 1, tint: SUN_OUT },
     { frame: "butterfly2", position: [3.4, 1.15, zo + .7], height: .1, mode: "flutter", sway: 0, speed: .9, tint: SUN_OUT },

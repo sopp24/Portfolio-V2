@@ -19,7 +19,7 @@ import { buildShopkeeper, updateShopkeeper, buildCustomers, updateCustomers } fr
 import { buildLighting, HAZE } from "./lighting.js";
 import { buildDetails } from "./details.js";
 import { buildDressing } from "./dressing.js";
-import { createPostFX, markCrisp, markNoInk } from "./postfx.js";
+import { createPostFX, loadExtraPasses, markCrisp, markNoInk } from "./postfx.js";
 import { createInteraction } from "./interaction.js";
 import { createFloorReflection } from "./reflection.js";
 import { loadBakedShop, captureShopProbe } from "./shop.js";
@@ -143,9 +143,15 @@ export async function createWorld({ canvas, projects, categories, applications, 
     try { baked = await loadBakedShop(ctx, { onProgress: shopProgress }); } catch (error) { console.warn("Baked shop unavailable: building the procedural shop.", error); }
   }
   ctx.baked = baked;
+  // the procedural shop's room (painted walls, ceiling, street: room-procedural.js) is only downloaded when it is the one being built
+  ctx.proceduralRoom = baked ? null : await import("./room-procedural.js");
   // the paper-cutout floor plants (greenery.js) stand in the walkable area's corners: their footprints join the shop's colliders now (the
   // cutouts themselves load after the first frame), so the walk controls and the walking customers avoid them from the start
   if (baked) baked.colliders.push(...GREENERY_COLLIDERS.map((c) => ({ ...c })));
+  // the plane tree's crown is repainted as paper billboards (greenery.js): its 3D leaf masses are hidden from the start (they would show
+  // for a moment before the cutouts arrive) and come back only if the decor atlas cannot be loaded (their shadow stays in the bake)
+  const treeLeaves = (baked?.exteriorMeshes || []).filter((o) => o.userData.bakedMaterial === "x_leaves");
+  for (const o of treeLeaves) o.visible = false;
   if (baked) {
     // the realistic shop: neutral blacks (the v2 palette's blacks are navy inks: they read blue next to the baked timber and metal)
     for (const [key, hex] of [["blackMetal", 0x1b1b1c], ["plasticBlack", 0x151515], ["rubber", 0x18181a], ["fabricBlack", 0x161617]]) materials[key]?.color?.setHex(hex);
@@ -227,6 +233,10 @@ export async function createWorld({ canvas, projects, categories, applications, 
   const shopkeeper = await buildShopkeeper(ctx);
   const customers = await buildCustomers(ctx);
   progress("people");
+  // the paper-cutout decor's atlas (~350 KB) downloads while the scene is batched, lit and compiled (the shop's own files and the cast's
+  // sheets have all arrived by now: it never competes with them); the cards join the scene after the first frame (loadGreenery)
+  const greeneryReady = buildGreenery({ quality, exterior: !!baked });
+  greeneryReady.catch(() => {});
 
   const staticRoot = new THREE.Group();
   staticRoot.name = "static";
@@ -263,7 +273,9 @@ export async function createWorld({ canvas, projects, categories, applications, 
   const reflection = createFloorReflection({ renderer, scene, camera, material: baked?.materials.get("floor") || materials.floor, hide: [room.floor, baked?.floor, lighting.shafts, lighting.dust, ceilingSheet, ...characterRoots].filter(Boolean), scale: quality.reflScale ?? .5 });
   reflection.setEnabled(!!quality.reflections);
   // --------------------------------------------------------------------------------- post + controls + interaction
-  let postfx = createPostFX({ renderer, scene, camera, quality, width: window.innerWidth, height: window.innerHeight, pixelRatio: ratio, aoHide: [lighting.shafts], reducedMotion });
+  await loadExtraPasses(quality);   // (high tier only: GTAO / depth of field, a separate vendored bundle)
+  const makePostFX = () => createPostFX({ renderer, scene, camera, quality, width: window.innerWidth, height: window.innerHeight, pixelRatio: ratio, aoHide: [lighting.shafts], reducedMotion });
+  let postfx = makePostFX();
   progress("postfx");
 
   const interfaceSelector = "#site-header, .screen-overlay, .record-dock, .liner-panel, .dialog, dialog, .mode-2d, .assistant, .mobile-controls, button, a, input, select, textarea, .toast, .radio-card, .hud-card";
@@ -354,7 +366,10 @@ export async function createWorld({ canvas, projects, categories, applications, 
 
   // --------------------------------------------------------------------------------- compile
   scene.traverse((o) => { if (o.isMesh && o.material && !o.userData.pick) o.frustumCulled = o.frustumCulled; });
-  try { await renderer.compileAsync(scene, camera); } catch { renderer.compile(scene, camera); }
+  // (without KHR_parallel_shader_compile, compileAsync is the same blocking compile plus a console warning: compile() directly)
+  const parallelCompile = !!renderer.getContext().getExtension("KHR_parallel_shader_compile");
+  if (parallelCompile) { try { await renderer.compileAsync(scene, camera); } catch { renderer.compile(scene, camera); } }
+  else renderer.compile(scene, camera);
   progress("shaders");
 
   // --------------------------------------------------------------------------------- state machine: intro / open
@@ -404,15 +419,16 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // baked shop: what is only visible through the storefront (see the render loop)
   const STOREFRONT_BOX = new THREE.Box3(new THREE.Vector3(ROOM.x0 - .3, 0, ROOM.zFront - .05), new THREE.Vector3(ROOM.x1 + .3, 3.1, ROOM.zFront + .35));
   const outsideFrustum = new THREE.Frustum(), outsideMat = new THREE.Matrix4();
-  const outsideObjects = baked ? [...baked.exteriorMeshes, room.exterior, room.sky].filter(Boolean) : [];
+  const outsideObjects = baked ? [...baked.exteriorMeshes.filter((o) => !treeLeaves.includes(o)), room.exterior, room.sky].filter(Boolean) : [];
   let outsideShown = true;
 
-  // Paper-cutout greenery (phase 9b): an extra, loaded once the shop has drawn its first frame so it never delays first paint (one ~220 KB
-  // atlas). The street layer joins the meshes skipped when the storefront is out of view; the street's only with the baked exterior.
+  // Paper-cutout greenery (phase 9b): its atlas is requested after the cast (greeneryReady above) and the cards join the scene once the shop
+  // has drawn its first frame, so it never delays first paint. The street layer joins the meshes skipped when the storefront is out of
+  // view; the street's only with the baked exterior.
   let greeneryRequested = false;
   function loadGreenery() {
     greeneryRequested = true;
-    buildGreenery({ quality, exterior: !!baked }).then((g) => {
+    greeneryReady.then((g) => {
       if (disposed) { g.dispose(); return; }
       greenery = g;
       scene.add(g.inside.group);
@@ -420,17 +436,14 @@ export async function createWorld({ canvas, projects, categories, applications, 
         scene.add(g.outside.group);
         g.outside.group.visible = outsideShown;
         outsideObjects.push(g.outside.group);
-        // the plane tree's crown is repainted as paper billboards: its 3D leaf masses step aside (their shadow stays in the bake)
-        for (const o of baked?.exteriorMeshes || []) {
-          if (o.userData.bakedMaterial !== "x_leaves") continue;
-          o.visible = false;
-          const i = outsideObjects.indexOf(o);
-          if (i >= 0) outsideObjects.splice(i, 1);
-        }
       }
       // the cutouts inside follow the shop lights like the lightmap (shop.js: .26 + .74 x level); the street ones keep the daylight
       ctx.updaters.push((dt, t) => { g.update(t); g.inside.setLevel(.3 + .7 * (lighting.getLevel?.() ?? 1)); });
-    }).catch((error) => console.warn("Paper decor unavailable.", error));
+    }).catch((error) => {
+      // no cutouts: the plane tree gets its 3D crown back
+      console.warn("Paper decor unavailable.", error);
+      for (const o of treeLeaves) { o.visible = outsideShown; outsideObjects.push(o); }
+    });
   }
 
   const cues = [];
@@ -650,9 +663,11 @@ export async function createWorld({ canvas, projects, categories, applications, 
     return nav;
   }
 
+  let profiling = false, cpuMs = null;   // the stats overlay (?stats=1, src/ui/stats.js) turns the CPU timing of the frame on
   function frame() {
     raf = requestAnimationFrame(frame);
     if (document.hidden || disposed || paused) return;
+    const t0 = profiling ? performance.now() : 0;
     const dt = Math.min(clock.getDelta(), .1);
     state.elapsed += dt;
     const elapsed = state.elapsed;
@@ -693,6 +708,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     postfx.render(dt, elapsed);
     if (!greeneryRequested) loadGreenery();
     adapt(dt);
+    if (profiling) { const d = performance.now() - t0; cpuMs = cpuMs === null ? d : cpuMs + (d - cpuMs) * .1; }
   }
 
   // Adaptive quality, aiming at 60 fps: dynamic resolution first, then the tier (logic and thresholds in governor.js).
@@ -727,9 +743,12 @@ export async function createWorld({ canvas, projects, categories, applications, 
     reflection.setEnabled(!!next.reflections);
     if (state.active) captureRoomProbe(); else reflection.setProbe(null);
     lighting.setQuality?.(next);
+    room.setSkyQuality?.(next);
     ratio = Math.min(deviceRatio, quality.dprCap);
     postfx.dispose();
-    postfx = createPostFX({ renderer, scene, camera, quality, width: window.innerWidth, height: window.innerHeight, pixelRatio: ratio, aoHide: [lighting.shafts], reducedMotion });
+    postfx = makePostFX();
+    // a manual step up to high: its extra passes arrive a moment later, then the chain is rebuilt with them
+    if (postfx.missingExtras) loadExtraPasses(next).then((ok) => { if (ok && !disposed && quality === next && postfx.missingExtras) { postfx.dispose(); postfx = makePostFX(); applySize(); } });
     lighting.sun.shadow.mapSize.set(quality.shadowMap, quality.shadowMap);
     lighting.sun.shadow.map?.dispose(); lighting.sun.shadow.map = null;
     applyDetailBudget(scene, quality);
@@ -834,7 +853,15 @@ export async function createWorld({ canvas, projects, categories, applications, 
     getColliders: () => (baked ? baked.getColliders() : null),
     getAnchor: (name) => baked?.anchor(name) || null,
     isBaked: () => !!baked,
-    stats() { return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ratio, tier: quality.id, shadowEvery: quality.shadowEvery, budget }; },
+    stats() { return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ratio, tier: quality.id, shadowEvery: quality.shadowEvery, budget, cpuMs: profiling ? cpuMs : null }; },
+    // the stats overlay: CPU time of the world's frame (two clock reads a frame while on) and the GPU's name (WEBGL_debug_renderer_info)
+    setProfiling(v) { profiling = !!v; if (!profiling) cpuMs = null; },
+    gpuInfo() {
+      try {
+        const gl = renderer.getContext(), ext = gl.getExtension("WEBGL_debug_renderer_info");
+        return String((ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || "");
+      } catch { return ""; }
+    },
     resize: onResize,
     _debug: { scene, camera, renderer, look, walk, interaction, state, postfx: () => postfx, lighting, room, ctx, reflection },
     dispose() {

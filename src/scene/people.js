@@ -4,10 +4,18 @@
 // character.js) are kept behind `?chars=3d`; if neither can be loaded the procedural fallback in people-legacy.js keeps the shop alive.
 import * as THREE from "three";
 import { SHOPKEEPER_POS, ROOM, WALL_UNIT, WALL_RUNS, CD_RACK, CAMERA, FOOTPRINTS } from "./layout.js";
-import { loadCharacter } from "./character.js";
+// phase 10 (load diet): the rigged 3D characters and the procedural fallback are loaded only when used (`?chars=3d`, or no drawings)
+const loadCharacter = async (...args) => (await import("./character.js")).loadCharacter(...args);
 import { loadSheet, createCutout, setCutoutCamera, setCutoutTier, createContactShadow } from "./cutout.js";
 import { createRng, buildNavGraph, spotsFromColliders, createSpotBook, createShopper, keeperNext } from "./behavior-core.js";
-import * as legacy from "./people-legacy.js";
+import { buildTalkLines, createTalkBook, resolveLine, lineTimes, walkedAway, TALK } from "./talk-core.js";
+import { createBubble } from "./bubble.js";
+import { labelOf } from "./layout.js";
+import { translate } from "../core/i18n.js";
+import { PROJECTS, CATEGORIES } from "../data/projects.js";
+import { APPLICATIONS } from "../data/applications.js";
+let legacy = null;
+const loadLegacy = async () => (legacy ??= await import("./people-legacy.js"));
 
 /** true when the page asks for the rigged 3D characters (`?chars=3d`) instead of the drawn cutouts. */
 export const CHARS_3D = (() => { try { return new URLSearchParams(globalThis.location?.search || "").get("chars") === "3d"; } catch { return false; } })();
@@ -116,7 +124,7 @@ export async function buildShopkeeper(ctx) {
     if (cut) return buildDrawnShopkeeper(ctx, cut);
   }
   const c = await load("shopkeeper", ctx.quality, { hero: true });
-  if (!c) { const rig = legacy.buildShopkeeper(ctx); rig.legacy = true; return rig; }
+  if (!c) { await loadLegacy(); const rig = legacy.buildShopkeeper(ctx); rig.legacy = true; return rig; }
   const anchor = new THREE.Group();
   anchor.name = "shopkeeper-anchor";
   const at = anchorOf(ctx, "shopkeeper") || SHOPKEEPER_POS;
@@ -198,6 +206,7 @@ export function updateShopkeeper(rig, dt, elapsed, opts) {
 // viewer) he sorts a stack of records, wipes a record, puts one on the turntable (behavior-core.js keeperNext: seeded, never twice the same
 // chore). He stops and looks up when the visitor comes near or zooms in on him (the chat), waves when greeted, talks when the AI answers.
 const KEEPER_ATTEND = { distance: 3.4, viewHeight: 3.2 };
+const SORT_LOOK = { every: 3.4, hold: 1.1 };
 function updateDrawnShopkeeper(rig, dt, elapsed, { greeting = false, talking = false, beat = 0, cameraPosition = null } = {}) {
   const c = rig.cutout;
   dt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
@@ -221,7 +230,11 @@ function updateDrawnShopkeeper(rig, dt, elapsed, { greeting = false, talking = f
   else {
     life.t += dt;
     if (life.t >= life.dur) { const n = keeperNext(life.act, life.rng); life.act = n.act; life.dur = n.dur; life.t = 0; }
-    if (life.act === "sort") c.play("sort", 1.25 + 0.3 * Math.sin(elapsed * 0.7));
+    // sorting: between two sleeves he looks up at the shop for a moment (phase 10: his face stays readable)
+    if (life.act === "sort") {
+      if (c.has("sortup") && life.t % SORT_LOOK.every > SORT_LOOK.every - SORT_LOOK.hold) c.setPose("sortup");
+      else c.play("sort", 1.25 + 0.3 * Math.sin(elapsed * 0.7));
+    }
     else if (life.act === "wipe") c.play("wipe", 2.6, { pingPong: true });
     else if (life.act === "deck") c.setPose(life.t < life.dur * 0.55 ? "deck0" : "deck1");
     else c.play("idle", 1.3, { pingPong: true });
@@ -242,7 +255,7 @@ export async function buildCustomers(ctx) {
     if (ca && cb) return buildDrawnCustomers(ctx, ca, cb);
   }
   const [a, b] = await Promise.all([load("visitor-a", ctx.quality), load("visitor-b", ctx.quality)]);
-  if (!a || !b) { const list = legacy.buildCustomers(ctx); list.legacy = true; return list; }
+  if (!a || !b) { await loadLegacy(); const list = legacy.buildCustomers(ctx); list.legacy = true; return list; }
   // A browses the left wall run (crates at hip height, like the v2 floor bins his pose was made for), side-on to the visitor;
   // B reaches up to the CD rack on the right wall, in front of the counter but clear of the line from the visitor to the boss.
   const leftFace = ROOM.x0 + WALL_UNIT.depth + .012;
@@ -345,21 +358,137 @@ function buildDrawnCustomers(ctx, ca, cb) {
     const shopper = spots.length
       ? createShopper({ id: key, graph, spots, book, rng: createRng(cfg.seed), x: anchor.x, z: anchor.z, firstSpot: first, speed: cfg.speed })
       : null;
-    const pos = { x: anchor.x, z: anchor.z };
+    // what the other customer sees of this one: where, who (the right of way: A before B), walking or standing (people never cross close)
+    const pos = { x: anchor.x, z: anchor.z, id: key, walking: false };
     cut.root.position.set(anchor.x, 0, anchor.z);
     cut.root.rotation.y = key === "a" ? at.aYaw : at.bYaw;
     // `char.root` keeps the 3D contract (world.js: the walking visitor steps round them, the floor mirror leaves them out)
-    const entry = { char: { root: cut.root }, cutout: cut, kind, face: {}, shopper, pos, env: { player: null, others: [] }, cfg, act: null, actT: 0 };
+    const entry = { key, char: { root: cut.root }, cutout: cut, kind, face: {}, shopper, pos, env: { player: null, others: [] }, cfg, act: null, actT: 0, proxy: null };
     cut.root.userData.life = entry;   // debugging / tests/visual: the customer's state machine
+    if (shopper) entry.proxy = addCustomerProxy(ctx, cut.root, key);
     list.push(entry);
   }
   // each one sees the other (persistent objects: no allocation per frame)
   list[0].env.others.push(list[1].pos); list[1].env.others.push(list[0].pos);
   list.life = { spots, graph, camera: ctx.camera || null, player: { x: 0, z: 0 }, tmp: new THREE.Vector3() };
+  list.talk = createTalk(ctx, list);
+  for (const cu of list) if (cu.proxy) cu.proxy.userData.talk = list.talk.handle(cu);
   return list;
 }
+
+// ---------------------------------------------------------------------------------------------
+// talking to the customers (phase 10)
+// ---------------------------------------------------------------------------------------------
+// Each customer carries an invisible pick proxy (kind "customer": interaction.js shows "E - Talk" and calls its `talk` handle). Talking:
+// the customer stops politely (behavior-core.js "engaged": its schedule paused), turns to the visitor (the paper flips to the front
+// drawing), a paper speech bubble unfolds by its head (bubble.js) and it talks (mouth patches) through 2-4 short lines (talk-core.js: shop
+// small talk, pointers to real projects / apps from src/data, suggestions). E / click / tap moves on; a line also moves on by itself after
+// a while; the last one closes; walking away (> 2.5 m) closes. Then the customer goes back to their business. The text is mirrored into
+// an aria-live region (the HUD listens to the window event "sidea:talk"). Only one conversation at a time.
+function addCustomerProxy(ctx, root, key) {
+  const proxy = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 1.15, 4, 10), new THREE.MeshBasicMaterial({ visible: false }));   // feet to the top of the hair
+  proxy.name = "customer-" + key + "-pick";
+  proxy.position.set(0, 0.96, 0);
+  proxy.userData.pick = { kind: "customer", id: "customer-" + key };
+  proxy.userData.markerHeight = 1.1;
+  root.add(proxy);
+  ctx.pickRoots.push(proxy);
+  return proxy;
+}
+const TALK_SEEDS = { a: 131, b: 257 };
+const HEAD_Y = 1.6;     // m above the feet (before the customer's scale): the bubble's tail points beside the head
+function createTalk(ctx, list) {
+  const bubble = createBubble({ reducedMotion: !!ctx.reducedMotion });
+  ctx.scene.add(bubble.root);
+  const pools = buildTalkLines({ projects: PROJECTS, categories: CATEGORIES, applications: APPLICATIONS, binLabel: labelOf });
+  for (const cu of list) cu.talkBook = createTalkBook(pools[cu.key] || pools.a, createRng(TALK_SEEDS[cu.key] || 7));
+  const s = { cu: null, lines: null, i: 0, phase: "off", t: 0, speak: 0, hold: 0, startDist: 0, lang: ctx.lang, sound: null };
+  const cam = new THREE.Vector3(), anchor = new THREE.Vector3(), size = new THREE.Vector2();
+  const lang = () => (ctx.lang === "en" ? "en" : "fr");
+  const announce = (cu, text) => {
+    try { globalThis.dispatchEvent?.(new CustomEvent("sidea:talk", { detail: { speaker: cu ? translate(lang(), `customer.${cu.key}.name`) : "", text, lang: lang() } })); } catch { /* no DOM */ }
+  };
+  const sound = (name) => { try { s.sound?.(name); } catch { /* never blocks */ } };
+  function say(keepTime = false) {
+    const text = resolveLine(s.lines[s.i], lang(), translate);
+    const last = s.i >= s.lines.length - 1;
+    const tm = lineTimes(text, last);
+    s.speak = tm.speak; s.hold = tm.hold; s.lang = lang();
+    if (!keepTime) s.t = 0;
+    s.phase = "line";
+    bubble.show(text, { more: !last });
+    announce(s.cu, text);
+  }
+  function distTo(cu) { return Math.hypot(cam.x - cu.pos.x, cam.z - cu.pos.z); }
+  function open(cu) {
+    if (!cu?.shopper) return false;
+    if (s.cu === cu && s.phase !== "closing") return advance();
+    if (s.cu) finish();
+    ctx.camera?.getWorldPosition(cam);
+    s.cu = cu; s.lines = cu.talkBook.next(); s.i = 0; s.phase = "turn"; s.t = 0;
+    s.startDist = distTo(cu);
+    cu.shopper.engage(cam.x, cam.z);
+    return true;
+  }
+  function advance() {
+    if (!s.cu) return false;
+    if (s.phase === "turn") { say(); sound("bubble"); return true; }
+    if (s.phase !== "line") return false;
+    if (s.i < s.lines.length - 1) { s.i++; say(); sound("bubble-next"); } else close();
+    return true;
+  }
+  function close() {
+    if (!s.cu || s.phase === "closing") return;
+    s.phase = "closing"; s.t = 0;
+    bubble.hide();
+    announce(null, "");
+  }
+  function finish() {
+    if (s.cu?.shopper) s.cu.shopper.disengage();
+    s.cu = null; s.phase = "off"; s.lines = null;
+    bubble.hide();
+  }
+  function update(dt, camera) {
+    const cu = s.cu;
+    if (cu && camera) {
+      camera.getWorldPosition(cam);
+      s.t += dt;
+      if (s.phase !== "closing") cu.shopper.engage(cam.x, cam.z);     // keeps facing the visitor who moves round
+      const away = walkedAway(distTo(cu), s.startDist);
+      if (s.phase === "turn") {
+        if (away) finish();
+        else if ((s.t > TALK.turnDelay && cu.shopper.state.facing) || s.t > 1.4) { say(); sound("bubble"); }
+      } else if (s.phase === "line") {
+        if (lang() !== s.lang) say(true);                               // the visitor switched language mid-line
+        if (away) close();
+        else if (s.t > s.hold) advance();
+      } else if (s.phase === "closing" && s.t > TALK.closeDelay) finish();
+    }
+    // the bubble beside the speaker's head (it keeps following while it folds away)
+    const at = cu || s.last;
+    if (cu) s.last = cu;
+    if (at && camera && bubble.visible()) {
+      anchor.set(at.pos.x, HEAD_Y * at.cfg.scale, at.pos.z);
+      const h = ctx.renderer?.getSize ? ctx.renderer.getSize(size).y : 720;
+      bubble.update(dt, camera, anchor, { viewHeight: h || 720, headOffset: 0.15 * at.cfg.scale });
+    }
+  }
+  return {
+    bubble, open, advance, close, update,
+    /** Is this customer talking (the mouth moves)? */
+    speaking: (cu) => s.cu === cu && s.phase === "line" && s.t < s.speak,
+    isOpen: () => !!s.cu && s.phase !== "closing",
+    state: () => ({ who: s.cu?.key || null, phase: s.phase, line: s.i, lines: s.lines?.length || 0, text: bubble.state().text }),
+    // the handle a customer's pick proxy carries (interaction.js)
+    handle: (cu) => ({
+      open: () => open(cu), advance, close,
+      isOpen: () => s.cu === cu && s.phase !== "closing",
+      bind({ sound: fn } = {}) { if (typeof fn === "function") s.sound = fn; }
+    })
+  };
+}
 // What a customer's act looks like on paper: a drawing, a loop of drawings, or two drawings alternated (a nod, nodding to the music)
-function showAct(cu, st, dt, elapsed) {
+function showAct(cu, st, dt, elapsed, speaking = false) {
   const c = cu.cutout;
   if (cu.act !== st.act) { cu.act = st.act; cu.actT = 0; }
   cu.actT += dt;
@@ -369,6 +498,12 @@ function showAct(cu, st, dt, elapsed) {
     case "pull": case "read": case "look": case "glance": c.setPose(st.act); break;
     case "nod": c.setPose(cu.actT % 0.8 < 0.38 ? "nod" : "stand0"); break;
     case "listen": c.setPose((cu.actT + cu.cfg.seed) % 0.95 < 0.32 ? "nod" : "stand0"); break;
+    case "talk":
+      // turned to the visitor: the front drawings (talking, with a small gesture now and then); still turning: standing
+      if (st.facing && c.has("talk0")) {
+        if (speaking) c.play("talk", 0.9); else c.setPose("talk0");
+      } else c.play("stand", 0.7);
+      break;
     default: c.play("stand", 0.7);
   }
 }
@@ -383,17 +518,19 @@ function updateDrawnCustomers(customers, dt, elapsed) {
   }
   for (const cu of customers) {
     const c = cu.cutout;
+    const speaking = !!customers.talk?.speaking(cu);
     if (cu.shopper) {
       cu.env.player = player;
       const st = cu.shopper.update(dt, cu.env);
-      cu.pos.x = st.x; cu.pos.z = st.z;
+      cu.pos.x = st.x; cu.pos.z = st.z; cu.pos.walking = st.mode === "walk";
       c.root.position.set(st.x, 0, st.z);
       c.root.rotation.y = st.yaw;
-      showAct(cu, st, dt, elapsed);
+      showAct(cu, st, dt, elapsed, speaking);
     } else c.play("stand", 0.7);
-    c.setFace(driveFace(cu.face, dt, elapsed, false));
+    c.setFace(driveFace(cu.face, dt, elapsed, speaking));
     c.update(dt);
   }
+  customers.talk?.update(dt, life?.camera);
 }
 
 export function updateCustomers(customers, dt, elapsed) {

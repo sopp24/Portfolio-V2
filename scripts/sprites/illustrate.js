@@ -207,6 +207,16 @@ export function createIllustrator(renderer, character, opts = {}) {
     infoMats.set(mesh, infoMaterial(lineIds.get(g), part.name === "head", part.material === "hair" || part.material === "fur"));
     mesh.userData.partName = part.name;
     mesh.userData.toonMaterial = mesh.material;
+    // phase 10: a garment pushed out a few millimetres along its normals (opts.inflate = { part: metres }): where an inner garment
+    // pokes through it in a pose (customer B's cropped blazer over her high-waisted jeans, seen from the back), the outer one wins and its
+    // hem stays the clean edge of its mesh instead of a ragged intersection line
+    const grow = opts.inflate?.[part.name];
+    if (grow) {
+      const P = mesh.geometry.attributes.position, Nn = mesh.geometry.attributes.normal;
+      for (let i = 0; i < P.count; i++) P.setXYZ(i, P.getX(i) + Nn.getX(i) * grow, P.getY(i) + Nn.getY(i) * grow, P.getZ(i) + Nn.getZ(i) * grow);
+      P.needsUpdate = true;
+      mesh.geometry.computeBoundingSphere();
+    }
     if (opts.posterise !== false) {
       const po = (opts.posterise && opts.posterise[part.name]) || (part.material === "skin" ? { k: 3, merge: 0.09 } : part.material === "hair" ? { k: 3, merge: 0.08 } : { k: 5, merge: 0.075 });
       posterise(mesh.geometry, po);
@@ -556,12 +566,19 @@ export function createIllustrator(renderer, character, opts = {}) {
           const lp = curve((u) => P((u * 2 - 1) * w * 0.32, my - 0.0042));
           vstroke(lp, lp.map((_, i) => 0.0006 * unit * Math.sin(Math.PI * i / N_)), style.lipTick || mixc(mc, skin, 0.55), f * 0.5);
         } else {
-          const [kw, oh, teeth] = SH[shape];
-          const ow = w * kw;
+          // phase 10: mouthOpen / mouthOpenW scale the open shapes (the shopkeeper's read too small under his beard), teethAll shows the
+          // upper teeth on every open shape, lipRim draws a soft light rim round the opening (it separates the mouth from a dark beard)
+          const [kw, oh0, teeth0] = SH[shape];
+          const oh = oh0 * (style.mouthOpen ?? 1), teeth = teeth0 || (style.teethAll && shape !== "u");
+          const ow = w * kw * (style.mouthOpenW ?? 1);
           const top = (u) => { const x = (u * 2 - 1) * ow; return [x, my + 0.0007 - 0.0006 * (1 - (x / ow) ** 2)]; };
           const bot = (u) => { const x = (u * 2 - 1) * ow; const k = Math.sin(Math.PI * u); return [x, my + 0.0007 - oh * Math.pow(k, shape === "o" || shape === "u" ? 0.55 : 0.8)]; };
           const T_ = curve((u) => P(...top(u))), B_ = curve((u) => P(...bot(u)));
           grow("mouth", T_.concat(B_), 0.004 * unit);
+          if (style.lipRim) {
+            const rim = T_.concat(B_.slice().reverse(), [T_[0]]);
+            vstroke(rim, rim.map(() => (style.lipRimW ?? 0.0022) * unit * style.weight), style.lipRim, f * (style.lipRimAlpha ?? 0.6));
+          }
           const inner = style.mouthIn || [0.42, 0.13, 0.12];
           ctx.save();
           poly(T_.concat(B_.slice().reverse())); ctx.closePath();

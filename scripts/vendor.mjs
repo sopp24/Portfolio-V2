@@ -23,6 +23,13 @@ await build({
   bundle: true, minify: true, format: "esm", target: "es2020", legalComments: "none",
   external: ["three"]
 });
+// the high tier's post passes, imported on demand by src/scene/postfx.js (loadExtraPasses)
+await build({
+  entryPoints: [p("scripts/addons-extra-entry.js")],
+  outfile: p("vendor/three-addons-extra.min.js"),
+  bundle: true, minify: true, format: "esm", target: "es2020", legalComments: "none",
+  external: ["three"]
+});
 
 // Type system of art direction v2 (docs/ART_DIRECTION.md section 3). Only the weights the UI uses are vendored.
 const fonts = [

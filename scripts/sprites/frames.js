@@ -24,13 +24,16 @@ function coverTexture(THREE, draw, size = 128) {
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+// The street walkers only ever walk along the pavement, so the visitor sees them from the side, coming in three-quarter front and going in
+// three-quarter back (phase 10: the 3/4 drawings replace the straight front / back ones, which flipped too abruptly from the side view;
+// mirrored for the other direction). Drawn at 150 px/m, 60 px/m on the low tier (seen from the shop, 5-12 m away).
 const walkerSheet = (id) => ({
-  lod: "lo", ppm: 170, ss: 3, side: 1, views: [0, 90, 180],
+  lod: "lo", ppm: 150, lowScale: 0.4, ss: 3, side: 1, views: [45, 90, 135],
   illustrate: { face: { eyeUp: 1.3, eyeLow: 1.0, irisScale: 1.3, lashScale: 2.0 } },
   fps: { walk: 0 },
   frames: [
     ...[0, 1, 2, 3, 4, 5, 6, 7].map((k) => ({ pose: { name: "walk" + k, kind: "walk", ph: (k / 8) * Math.PI * 2, loop: "walk" }, views: [90], face: { smile: 0.15 } })),
-    ...[0, 1, 2, 3].map((k) => ({ pose: { name: "walkf" + k, kind: "walk", ph: (k / 4) * Math.PI * 2, loop: "walkf" }, views: [0, 180], face: { smile: 0.15 } }))
+    ...[0, 1, 2, 3, 4, 5].map((k) => ({ pose: { name: "walkf" + k, kind: "walk", ph: (k / 6) * Math.PI * 2, loop: "walkf" }, views: [45, 135], face: { smile: 0.15 } }))
   ],
   apply(c, pose) {
     if (!c.userData) c.userData = {};
@@ -138,6 +141,29 @@ function customerPose(c, p, view, THREE, side) {
       showProps(c, []);
       return;
     }
+    case "talk": {   // phase 10: turned to the visitor who talks to them (front drawing); g = 1: a small gesture
+      const g = p.g ?? 0, lively = p.lively;
+      stance(b, lively ? -1 : 1, 0);
+      if (lively) {
+        // B, enthusiastic: hands together in front (0), then pointing something out across the shop (1)
+        if (g) {
+          b.chest.rotation.y = -0.1 * side;
+          setArm(b, "R", [-1.05, 0, -0.62], [-0.12, 0, 0], [0.0, 0, -0.1]);
+          setArm(b, "L", [0.02, 0, 0.1], [-0.35, 0, 0], [-0.1, 0, 0]);
+        } else {
+          setArm(b, "R", [-0.38, 0, -0.1], [-1.25, 0, 0], [0.1, 0, 0.2]);
+          setArm(b, "L", [-0.38, 0, 0.1], [-1.25, 0, 0], [0.1, 0, -0.2]);
+        }
+        head(c, THREE, view, { look: 0.95, yaw: g ? -0.12 * side : 0, pitch: -0.05, smile: 0.6 });
+      } else {
+        // A, laid-back: weight on one leg, a hand at his pocket (0), then an easy open-hand gesture at waist height (1)
+        setArm(b, "R", [0.06, 0, -0.04], [-0.55, 0, 0], [-0.2, 0, 0]);
+        if (g) setArm(b, "L", [-0.42, 0, 0.22], [-1.0, 0, 0], [-0.4, 0, 0.35]);
+        head(c, THREE, view, { look: 0.95, yaw: 0.04, pitch: 0.02, smile: 0.4 });
+      }
+      showProps(c, []);
+      return;
+    }
     case "pull":
     case "read": {
       stance(b, 1, 0);
@@ -180,11 +206,11 @@ const STAND = (extra = {}) => [
   { pose: { name: "stand0", kind: "stand", breath: 1, w: 1, loop: "stand" }, ...extra },
   { pose: { name: "stand1", kind: "stand", breath: -1, w: 1, loop: "stand" }, ...extra }
 ];
-function customerSheet({ side, ppm = 200, face, colours, extraFrames = [] }) {
+function customerSheet({ side, ppm = 200, face, colours, lively = false, inflate = null, extraFrames = [] }) {
   const V = [45 * side, 135 * side];
   return {
     lod: "hi", ppm, ss: 3, side, views: V,
-    illustrate: { face },
+    illustrate: { face, inflate },
     props: (THREE) => [{ mesh: heldSleeve(THREE, colours, false), bone: "hand.R" }, { mesh: heldSleeve(THREE, colours, true), bone: "hand.R" }],
     frames: [
       ...[0, 1, 2, 3, 4, 5].map((k) => ({ pose: { name: "walk" + k, kind: "walk", ph: (k / 6) * Math.PI * 2, loop: "walk" }, views: V })),
@@ -195,6 +221,9 @@ function customerSheet({ side, ppm = 200, face, colours, extraFrames = [] }) {
       ...[0, 1, 2].map((f) => ({ pose: { name: "dig" + f, kind: "dig", f, loop: "dig" }, views: V, face: { lids: 0.5, smile: 0.1 } })),
       { pose: { name: "pull", kind: "pull" }, views: V, variants: BLINK, face: { lids: 0.35, smile: 0.3 } },
       { pose: { name: "read", kind: "read" }, views: V, variants: BLINK, face: { lids: 0.45, smile: 0.1 } },
+      // phase 10: talking to the visitor (front view only: the customer turns to face whoever talks to them), with the mouth shapes
+      { pose: { name: "talk0", kind: "talk", g: 0, lively, loop: "talk" }, views: [0], variants: TALK_VARIANTS, face: { smile: lively ? 0.55 : 0.35, brow: lively ? 0.35 : 0 } },
+      { pose: { name: "talk1", kind: "talk", g: 1, lively, loop: "talk" }, views: [0], variants: TALK_VARIANTS, face: { smile: lively ? 0.6 : 0.4, brow: lively ? 0.55 : 0.15 } },
       ...extraFrames
     ],
     apply(c, pose, view, THREE) { customerPose(c, pose, view, THREE, side); }
@@ -226,18 +255,20 @@ function keeperChores(c, pose, view, THREE) {
   let props = [];
   const disc = (rx, pos) => c.root.traverse((o) => { if (o.userData?.prop === "disc") { o.rotation.set(rx, 0, 0); o.position.set(...pos); } });
   if (pose.kind === "sort") {          // flipping a stack on the counter: both hands forward-down, the right hand lifting a sleeve
-    const f = pose.f;
-    b.spine.rotation.set(0.22, 0, 0); b.chest.rotation.set(0.14, 0.05 * (f ? 1 : -1), 0);
-    setArm(b, "R", [-0.62 - 0.2 * f, 0, 0.22], [-0.7 - 0.35 * f, 0, 0], [0.3 - 0.4 * f, 0, 0]);
+    const f = pose.f, fa = Math.min(1, f);
+    b.spine.rotation.set(0.2 - 0.06 * (f === 2 ? 1 : 0), 0, 0); b.chest.rotation.set(0.12 - 0.05 * (f === 2 ? 1 : 0), 0.05 * (fa ? 1 : -1), 0);
+    setArm(b, "R", [-0.62 - 0.2 * fa, 0, 0.22], [-0.7 - 0.35 * fa, 0, 0], [0.3 - 0.4 * fa, 0, 0]);
     setArm(b, "L", [-0.6, 0, -0.2], [-0.65, 0, 0], [0.3, 0, 0]);
-    head(c, THREE, view, { pitch: 0.32, yaw: 0.08 * (f ? 1 : -1), smile: 0.2 });
+    // phase 10: the head only slightly lowered (it hid his face under the cap); "sortup" (f = 2) looks up at the shop between two sleeves
+    if (f === 2) head(c, THREE, view, { look: Math.abs(view) > 100 ? 0 : 0.7, pitch: -0.02, yaw: 0.0, smile: 0.35 });
+    else head(c, THREE, view, { pitch: 0.13, yaw: 0.07 * (f ? 1 : -1), smile: 0.2 });
   } else if (pose.kind === "wipe") {   // a record held up in the left hand, the right hand wiping across it
     const f = pose.f;
     b.spine.rotation.set(0.05, 0, 0); b.chest.rotation.set(0.03, 0, 0);
     setArm(b, "L", [-0.72, 0, -0.22], [-1.25, 0, 0], [0.1, 0, 0]);
     setArm(b, "R", [-0.7, 0, 0.18 + 0.14 * f], [-1.35 - 0.12 * f, 0, 0], [0.0, 0, 0.1 * f]);
     disc(Math.PI / 2 + 1.15, [0.06, -0.1, 0.1]);
-    head(c, THREE, view, { pitch: 0.26, yaw: 0.05, smile: 0.3 });
+    head(c, THREE, view, { pitch: 0.17, yaw: 0.05, smile: 0.3 });
     props = ["disc"];
   } else if (pose.kind === "deck") {   // lowering a record onto the turntable (both hands forward over the counter)
     const f = pose.f;
@@ -245,7 +276,7 @@ function keeperChores(c, pose, view, THREE) {
     setArm(b, "L", [-0.95 + 0.25 * f, 0, -0.1], [-0.6 + 0.15 * f, 0, 0], [0.0, 0, 0]);
     setArm(b, "R", [-0.92 + 0.25 * f, 0, 0.12], [-0.65 + 0.15 * f, 0, 0], [0.0, 0, 0]);
     disc(Math.PI / 2 + 1.45, [-0.06, -0.08, 0.14]);
-    head(c, THREE, view, { pitch: 0.38, yaw: 0.0, smile: 0.3 });
+    head(c, THREE, view, { pitch: 0.18, yaw: 0.0, smile: 0.3 });
     props = ["disc"];
   }
   showProps(c, props);
@@ -256,7 +287,9 @@ export const CAST = {
     lod: "hi", ppm: 240, ss: 3, hiPpm: 820, side: -1, views: [0, -45, 180],
     // the chat bust: a height band (metres) drawn at hiPpm for the poses seen in the chat (front view only: the chat camera sees him from the front)
     bustY: [1.1, 2.1],
-    illustrate: { face: { blush: 0.2, blushColor: [0.86, 0.34, 0.3], lashScale: 2.2, flick: 0.0014, crease: 0, browScale: 1.15, eyeUp: 1.3, eyeLow: 1.05, irisScale: 1.3, irisAspect: 1.22, mouthLine: [0.1, 0.04, 0.04], mouthWeight: 1.5, lipTick: [0.62, 0.38, 0.3], iris: [0.1, 0.055, 0.04], irisLo: [0.32, 0.18, 0.1] } },
+    illustrate: { face: { blush: 0.2, blushColor: [0.86, 0.34, 0.3], lashScale: 2.2, flick: 0.0014, crease: 0, browScale: 1.15, eyeUp: 1.3, eyeLow: 1.05, irisScale: 1.3, irisAspect: 1.22, mouthLine: [0.1, 0.04, 0.04], mouthWeight: 1.5, lipTick: [0.62, 0.38, 0.3], iris: [0.1, 0.055, 0.04], irisLo: [0.32, 0.18, 0.1],
+      // phase 10: talking shapes that read under the beard: taller and wider, teeth showing, a lighter inside, a warm lip rim
+      mouthOpen: 2.1, mouthOpenW: 1.4, teethAll: true, mouthIn: [0.52, 0.2, 0.18], tongue: [0.88, 0.5, 0.46], lipRim: [0.5, 0.29, 0.22], lipRimAlpha: 0.85, lipRimW: 0.0024 } },
     props: (THREE) => [{ mesh: discProp(THREE), bone: "hand.L" }],
     frames: [
       { pose: { name: "idle0", kind: "idle", t: T_BREATH[0], loop: "idle" }, views: [0, -45, 180], face: { smile: 0.25 }, variants: TALK_VARIANTS, hi: [0] },
@@ -267,9 +300,10 @@ export const CAST = {
       { pose: { name: "talk0", kind: "talk", t: 0.45, loop: "talk" }, views: [0, -45], face: { smile: 0.3 }, variants: TALK_VARIANTS, hi: [0] },
       { pose: { name: "talk1", kind: "talk", t: 1.7, loop: "talk" }, views: [0, -45], face: { smile: 0.3, brow: 0.4 }, variants: TALK_VARIANTS, hi: [0] },
       // the counter life (seen from the shop: front and three-quarter)
-      ...[0, 1].map((f) => ({ pose: { name: "sort" + f, kind: "sort", f, t: 0.6, loop: "sort" }, views: [0, -45], face: { lids: 0.6, smile: 0.2 } })),
+      ...[0, 1].map((f) => ({ pose: { name: "sort" + f, kind: "sort", f, t: 0.6, loop: "sort" }, views: [0, -45], face: { lids: 0.5, smile: 0.2 } })),
+      { pose: { name: "sortup", kind: "sort", f: 2, t: 0.6 }, views: [0, -45], face: { smile: 0.35 }, variants: BLINK },
       ...[0, 1].map((f) => ({ pose: { name: "wipe" + f, kind: "wipe", f, t: 0.6, loop: "wipe" }, views: [0, -45], face: { lids: 0.45, smile: 0.25 } })),
-      ...[0, 1].map((f) => ({ pose: { name: "deck" + f, kind: "deck", f, t: 0.6, loop: "deck" }, views: [0, -45], face: { lids: 0.6, smile: 0.3 } }))
+      ...[0, 1].map((f) => ({ pose: { name: "deck" + f, kind: "deck", f, t: 0.6, loop: "deck" }, views: [0, -45], face: { lids: 0.5, smile: 0.3 } }))
     ],
     apply(c, pose, view, THREE) {
       applyShopkeeperPose(c, pose.t, { greeting: pose.kind === "wave" ? 1 : 0, talking: pose.kind === "talk" ? 1 : 0 });
@@ -296,7 +330,10 @@ export const CAST = {
   "visitor-b": customerSheet({
     side: -1,
     face: { eyeUp: 1.32, eyeLow: 1.02, irisScale: 1.32, irisAspect: 1.24, lashScale: 2.2, crease: 0.35, browScale: 1.0, mouthLine: [0.45, 0.16, 0.14] },
-    colours: ["#3d6fb0", "#f2c94c", "#f6efe0"]
+    colours: ["#3d6fb0", "#f2c94c", "#f6efe0"],
+    lively: true,
+    // phase 10: her high-waisted jeans (and belt) win over the cropped blazer where they meet: a clean waistline in the back views
+    inflate: { jeans: 0.007, belt: 0.012, buckle: 0.012 }
   }),
   "walker-a": walkerSheet("walker-a"),
   "walker-b": walkerSheet("walker-b"),

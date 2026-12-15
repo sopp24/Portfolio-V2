@@ -82,13 +82,17 @@ The facades across the street are unlit (pre-shaded, tinted cool: `emissive` (.8
 bake (`hide_render` on the FAR collection, restored before the export): even with `visible_shadow` off they shaded the storefront.
 Bake-only stand-ins (record stacks in every crate column, the hi-fi tower) put the shadows of the runtime objects into the bake without
 being exported; phase 9b adds bake-only leaf casters at the paper cutouts' places (the flower boxes on the storefront sills and the
-hanging plants inside, `src/scene/greenery.js`): their shadows break the sun's window patches into dappled light. Gains in `shop.json`:
+hanging plants inside, `src/scene/greenery.js`): their shadows break the sun's window patches into dappled light. Phase 10
+moved the hanging plants (three, by the storefront) and moved their casters in `build_shop.py` to match; the committed lightmaps were not
+re-baked, so their dapples still sit at the phase-9 places until the next `npm run bake:shop`. Gains in `shop.json`:
 lightmap `gain` .9 (was 1.7), exterior `gain` .5 (the sun doubled the exterior scale), ceiling `lightMapGain` .72, plaster 1.05 (nothing
 clips); the runtime cel ramp (`shop.js PAINT_LIGHT`) does the rest.
 
 The display sky (`tex/sky.jpg`, 2048 x 1024) is painted, not rendered: `paint.painted_sky(W, H, sun_dir)` draws a clear summer blue
 with a narrow warm cream band at the horizon toward the sun, the sun's glow, thin strata and 13 white cumulus (a height field of sphere
 billows, three cel tones from cream-white to lavender-grey + a backlit rim, haze near the horizon), then paints it like the textures. The physical sky render (`.cache/sky.exr`) is kept only to set the world strength.
+At runtime the panorama is the sky of the low tier (and the image seen through the back window); medium and high draw the same recipe
+with a shader (`src/scene/sky.js`, sun azimuth from `shop.json sky.sunDir`), crisp at any resolution.
 
 Paper-cutout decor (phase 9b): `scripts/blender/decor_sprites.py` (`npm run sprites:decor`, system `python3` with numpy + Pillow, no
 Blender, ~15 s) paints the greenery and small life of `src/scene/greenery.js` (plants, ivy, flower boxes and clumps, a bench, tree crowns

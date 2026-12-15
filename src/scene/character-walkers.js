@@ -4,9 +4,7 @@
 // uber material of character-toon.js with its drawn face) plus its inverted-hull outline and a soft contact shadow: three small draws while it
 // walks by, nothing at all while it is hidden. room.js (street life) places them.
 import * as THREE from "three";
-import { loadCharacterFiles, buildGeometry, buildSkeleton } from "./character-core.js";
-import { mergeGeometries, tagGeometry } from "./character.js";
-import { createToonMaterial, createOutlineMesh, setFaceState } from "./character-toon.js";
+// (phase 10, load diet: the rigged 3D walker's modules are imported by loadWalker only, for `?chars=3d` or when the drawings are missing)
 import { loadSheet, createCutout, cutoutTierLow } from "./cutout.js";
 
 const BASE = new URL("../../assets/characters/", import.meta.url).href;
@@ -65,6 +63,8 @@ export function applyWalkPose(B, rest, gait, ph) {
 }
 
 export async function loadWalker(id, { base = BASE, outline = true } = {}) {
+  const [{ loadCharacterFiles, buildGeometry, buildSkeleton }, { mergeGeometries, tagGeometry }, { createToonMaterial, createOutlineMesh, setFaceState }] =
+    await Promise.all([import("./character-core.js"), import("./character.js"), import("./character-toon.js")]);
   const { manifest, buffer } = await loadCharacterFiles(`${base}${id}.lo`);
   const bones = buildSkeleton(manifest);
   const byName = Object.fromEntries(bones.map((b) => [b.name, b]));

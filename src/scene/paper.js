@@ -14,7 +14,11 @@
 //           position: [x, y, z],        world metres (the pivot point)
 //           height: 1.2,                metres (width follows the frame's aspect; `width` overrides)
 //           yaw: 0,                     card facing (radians about +y; 0 = faces +z)
-//           mode: "fixed" | "billboard" | "flutter"   billboard: turns about y to face the camera; flutter: billboard + wing beat + drift
+//           mode: "fixed" | "billboard" | "flutter" | "turn"   billboard: turns about y to face the camera; flutter: billboard + wing beat
+//                                      + drift; turn (phase 10): keeps its yaw until the camera is more than `turn` off its axis, then turns
+//                                      just enough to stay within it (never seen edge-on: floor plants, flower clumps, the bench)
+//           turn: .6,                   turn mode: the largest view angle off the card's axis (radians, default ~34 deg)
+//           cross: false,               a second card at 90 deg through the same point (bushy plants seen from every side; instanced too)
 //           sway: .05, speed: 1, phase,  gentle bend (local units at the free end), its speed and phase (random by default)
 //           flip: false,                mirror the card
 //           tint: [r, g, b],            multiplies the painted colour (light level: shade < 1 < sun)
@@ -29,11 +33,12 @@ const VERT = /* glsl */`
 #include <common>
 #include <fog_pars_vertex>
 attribute vec4 aFrame;    // u0, v0, du, dv (du < 0: mirrored)
-attribute vec4 aSway;     // amplitude, phase, speed, mode (0 fixed, 1 billboard, 2 flutter)
+attribute vec4 aSway;     // amplitude, phase, speed, mode (0 fixed, 1 billboard, 2 flutter, 3 turn + the largest view angle / 10)
 attribute vec4 aTint;     // rgb tint, pivot (0 bottom, 1 top, .5 centre)
 uniform float uTime;
 varying vec2 vUv;
 varying vec3 vTint;
+varying float vMove;
 void main() {
   vec3 p = position;                       // unit plane: x -.5 .. .5, y 0 .. 1
   float pivot = aTint.w;
@@ -45,9 +50,23 @@ void main() {
   float s = aSway.x * (sin(t) + .4 * sin(t * 2.17 + 1.3)) * w * w;
   p.x += s;
   p.z += s * .4;
-  if (mode > 1.5) p.x *= .18 + .82 * abs(sin(uTime * 10.5 + aSway.y * 3.));   // wing beat
+  if (mode > 1.5 && mode < 2.5) p.x *= .18 + .82 * abs(sin(uTime * 10.5 + aSway.y * 3.));   // wing beat
   vec3 world;
-  if (mode > .5) {
+  if (mode > 2.5) {
+    // turn: the card's own frame, turned about y by just what keeps the camera within the limit of its axis (continuous everywhere but
+    // straight behind the card, where nobody stands: these cards stand against walls, in corners, on counters)
+    vec3 o = instanceMatrix[3].xyz;
+    float lim = fract(mode) * 10.;
+    vec2 nrm = normalize(instanceMatrix[2].xz + vec2(1e-6));
+    vec2 d = normalize(cameraPosition.xz - o.xz + vec2(1e-4));
+    float a = atan(nrm.x * d.y - nrm.y * d.x, dot(nrm, d));   // signed angle from the card's normal to the camera (about -y)
+    float turn = a - clamp(a, -lim, lim);
+    float c = cos(turn), sn = sin(turn);
+    mat2 rot = mat2(c, sn, -sn, c);           // rotation by +turn in the (x, z) plane
+    vec3 X = instanceMatrix[0].xyz, Y = instanceMatrix[1].xyz, Z = instanceMatrix[2].xyz;
+    X.xz = rot * X.xz; Z.xz = rot * Z.xz;
+    world = o + X * p.x + Y * p.y + Z * p.z;
+  } else if (mode > .5) {
     vec3 o = instanceMatrix[3].xyz;
     float lx = length(instanceMatrix[0].xyz), ly = length(instanceMatrix[1].xyz);
     if (mode > 1.5) o += vec3(sin(t * .31) * .6, sin(t * .53) * .2 + .06 * sin(t * 1.9), cos(t * .23) * .5);
@@ -61,6 +80,7 @@ void main() {
   gl_Position = projectionMatrix * mvPosition;
   vUv = aFrame.xy + vec2(uv.x * aFrame.z, uv.y * aFrame.w);
   vTint = aTint.rgb;
+  vMove = step(1e-4, aSway.x) + step(1.5, mode) * step(mode, 2.5);   // swaying or fluttering: tagged for the TAA (postfx.js)
   #include <fog_vertex>
 }`;
 
@@ -68,10 +88,11 @@ const FRAG = /* glsl */`
 #include <common>
 #include <fog_pars_fragment>
 uniform sampler2D map;
-uniform float uShadow, uMask, uLevel;
+uniform float uShadow, uMask, uMaskMove, uLevel;
 uniform vec3 uShadowColor;
 varying vec2 vUv;
 varying vec3 vTint;
+varying float vMove;
 void main() {
   if (uShadow > 0.) {
     float a = texture2D(map, vUv, 2.).a * uShadow;
@@ -80,7 +101,7 @@ void main() {
   } else {
     vec4 c = texture2D(map, vUv);
     if (c.a < .5) discard;
-    gl_FragColor = vec4(c.rgb * vTint * uLevel, uMask);
+    gl_FragColor = vec4(c.rgb * vTint * uLevel, vMove > .5 ? uMaskMove : uMask);
   }
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -109,14 +130,14 @@ function frameOf(atlas, name) {
   return { u0: x / W, v0: 1 - (y + h) / H, du: w / W, dv: h / H, aspect: w / h, pivot: PIVOT[f.pivot] ?? 0 };
 }
 
-function makeMaterial(atlas, shadow, { shadowAlpha, shadowColor, mask }) {
+function makeMaterial(atlas, shadow, { shadowAlpha, shadowColor, mask, maskMove }) {
   return new THREE.ShaderMaterial({
     name: shadow ? "paper-shadow" : "paper-card",
     vertexShader: VERT, fragmentShader: FRAG, fog: true, side: THREE.DoubleSide,
     transparent: shadow, depthWrite: !shadow,
     polygonOffset: shadow, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
-      map: { value: null }, uTime: { value: 0 }, uLevel: { value: 1 }, uShadow: { value: shadow ? shadowAlpha : 0 }, uMask: { value: mask },
+      map: { value: null }, uTime: { value: 0 }, uLevel: { value: 1 }, uShadow: { value: shadow ? shadowAlpha : 0 }, uMask: { value: mask }, uMaskMove: { value: maskMove },
       uShadowColor: { value: new THREE.Color(...shadowColor) }
     }])
   });
@@ -148,10 +169,12 @@ export function createPaperCards(atlas, cards, { name = "paper", shadowAlpha = .
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
   const off = new THREE.Vector3();
   const blob = atlas.meta.frames.blob ? frameOf(atlas, "blob") : null;
-  for (const c of cards) {
+  // a crossed card: a second, slightly smaller card at 90 deg through the same point (it casts no second shadow)
+  const all = cards.flatMap((c) => (c.cross ? [c, { ...c, cross: false, yaw: (c.yaw || 0) + Math.PI / 2, height: c.height * .94, flip: !c.flip, shadow: "none", phase: undefined }] : [c]));
+  for (const c of all) {
     const f = frameOf(atlas, c.frame);
     const h = c.height, w = c.width ?? h * f.aspect;
-    const mode = c.mode === "billboard" ? 1 : c.mode === "flutter" ? 2 : 0;
+    const mode = c.mode === "billboard" ? 1 : c.mode === "flutter" ? 2 : c.mode === "turn" ? 3 + Math.min(.157, Math.max(.001, c.turn ?? .6) / 10) : 0;
     const flip = !!c.flip;
     const frame = flip ? [f.u0 + f.du, f.v0, -f.du, f.dv] : [f.u0, f.v0, f.du, f.dv];
     const sway = [c.sway ?? .05, c.phase ?? rand() * 6.283, (c.speed ?? 1) * (.8 + .4 * rand()), mode];
@@ -176,7 +199,8 @@ export function createPaperCards(atlas, cards, { name = "paper", shadowAlpha = .
   }
   const group = new THREE.Group();
   group.name = name;
-  const opts = { shadowAlpha, shadowColor, mask: noInk ? .25 : 1 };
+  // mask .25 = no ink, no smoothing; .15 = the same, and moving (swaying): the TAA resolve keeps less history there (no ghost trails)
+  const opts = { shadowAlpha, shadowColor, mask: noInk ? .25 : 1, maskMove: noInk ? .15 : 1 };
   const cardMesh = instanced(atlas, makeMaterial(atlas, false, opts), cardRows);
   cardMesh.name = `${name}-cards`;
   cardMesh.renderOrder = 1;

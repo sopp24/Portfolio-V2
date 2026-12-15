@@ -42,7 +42,15 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
   for (const root of pickRoots) {
     if (!root.userData.home) root.userData.home = { position: root.position.clone(), quaternion: root.quaternion.clone(), scale: root.scale.clone() };
     root.userData.hover = 0;
+    root.userData.talk?.bind?.({ sound: (name) => onSound(name) });   // the customers' speech bubbles play their paper sound
   }
+  // Phase 10: the customers you can talk to (kind "customer", people.js). Their pick proxy carries a `talk` handle; while a conversation
+  // is open, E / click / tap on the customer, or on nothing, moves it on; activating anything else, or the interaction going inactive (a
+  // panel, the menu, the chat), closes it.
+  let talkRoot = null;
+  const talkOpen = () => !!talkRoot && !!talkRoot.userData.talk?.isOpen();
+  function closeTalk() { if (talkRoot) talkRoot.userData.talk?.close(); talkRoot = null; }
+  function advanceTalk() { if (!talkOpen()) return false; talkRoot.userData.talk.advance(); return true; }
 
   function markersFor(root) {
     let marker = markers.get(root);
@@ -88,6 +96,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     for (const hit of hits) {
       if (hit.object.userData?.isMarker) continue;
       const root = findPick(hit.object);
+      // the customer you are talking to stops the ray (a click on them moves the conversation on, never activates what stands behind)
       if (root) return root;
     }
     return null;
@@ -119,25 +128,27 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     setPointer(point);
     const root = pick();
     if (root) activate(root);
+    else advanceTalk();
   }
 
   function handleClick(event) {
     if (event.button !== 0 || !active || held) return;
     if (performance.now() - lastTap < 600) return; // the click synthesized after a touch tap: already handled
     // pointer locked (walking): the crosshair is the pointer
-    if (document.pointerLockElement === canvas) { const root = hovered || pick(); if (root) activate(root); return; }
+    if (document.pointerLockElement === canvas) { const root = hovered || pick(); if (root) activate(root); else advanceTalk(); return; }
     setAim("pointer");
     setPointer({ x: event.clientX, y: event.clientY, type: "mouse" });
     const root = pick();
     if (root) activate(root);
-    else onEmptyClick?.(event);   // walking: a click on empty canvas engages mouse look
+    else if (!advanceTalk()) onEmptyClick?.(event);   // walking: a click on empty canvas engages mouse look (or moves a conversation on)
   }
-  // E / Enter while walking: exactly what a click does on the aimed object. Returns whether something was activated.
+  // E / Enter while walking: exactly what a click does on the aimed object (or, aiming at nothing, moves a conversation on). Returns
+  // whether something was activated.
   function activateAimed() {
     if (!active || held) return false;
     const root = hovered || pick();
     if (root) { activate(root); return true; }
-    return false;
+    return advanceTalk();
   }
   function setAim(mode) {
     const next = mode === "center" ? "center" : "pointer";
@@ -149,6 +160,12 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
 
   function activate(root) {
     const info = root.userData.pick;
+    if (talkRoot && root !== talkRoot) closeTalk();
+    if (info.kind === "customer") {
+      // a customer: talk (the handle opens the conversation, or moves it on when it is already open)
+      if (root.userData.talk) { talkRoot = root; root.userData.talk.open(); setHovered(null); pointer.dirty = true; }
+      return;
+    }
     if (info.kind === "project" || info.kind === "music") {
       const record = recordByGroup.get(root);
       if (record) present(root, record);
@@ -350,7 +367,9 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     pickTimer += dt;
     if (active && !held && (pointer.active || aim === "center") && (pointer.dirty || pickTimer > (aim === "center" ? .08 : .12))) {
       pickTimer = 0; pointer.dirty = false;
-      setHovered(pick());
+      // ... but shows no prompt on their face while the bubble is up (E / click anywhere moves the conversation on)
+      const root = pick();
+      setHovered(root && root === talkRoot && talkOpen() ? null : root);
     }
     // pulses (AI recommendations)
     for (let i = pulses.length - 1; i >= 0; i--) { pulses[i].time -= dt; if (pulses[i].time <= 0) pulses.splice(i, 1); }
@@ -365,6 +384,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
       if (u.hover < .001 && target === 0) { if (u.hovering) { root.position.copy(u.home.position); root.scale.copy(u.home.scale); u.hovering = false; } continue; }
       u.hovering = true;
       const kind = u.pick.kind;
+      if (kind === "customer") continue;      // the customers' pick proxies walk with them: no hover reaction
       root.position.copy(u.home.position);
       root.scale.copy(u.home.scale);
       if (kind === "project" || kind === "music") {
@@ -391,7 +411,10 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     update,
     setPointer,
     handleTap,
-    setActive(v) { active = !!v; if (!active) { setHovered(null); } },
+    setActive(v) { active = !!v; if (!active) { setHovered(null); closeTalk(); } },
+    /** The conversation with a customer: open? (phase 10) */
+    isTalking: () => talkOpen(),
+    closeTalk,
     setAim, getAim: () => aim, activateAimed,
     getHovered: () => (hovered ? { ...hovered.userData.pick } : null),
     present: (id) => { const root = pickRoots.find((r) => r.userData.pick && r.userData.pick.id === id && (r.userData.pick.kind === "project" || r.userData.pick.kind === "music" || r.userData.pick.kind === "app")); if (root && !held) activate(root); return !!root; },

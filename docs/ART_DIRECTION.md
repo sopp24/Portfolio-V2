@@ -350,7 +350,16 @@ What makes it, from the most to the least important:
    code (gouache shapes, a value wash, dry-brush streaks, paper tooth); all original. The atlas loads after the shop's first frame (never
    delays first paint); the floor plants have colliders (`GREENERY_COLLIDERS`, added to the shop's at load); the inside cards dim with
    the shop lights like the lightmap.
-5. **Painted sky** (`paint.painted_sky`, written to `tex/sky.jpg` by the bake, 2048 x 1024). A clear summer blue (deep at the zenith, paler
+   Phase 10: free-standing cards (floor, shelf and counter plants, street flowers, birds, the bench) are **turn** cards: they keep the
+   angle they were placed at and only turn by the part of the view angle past ~30–40°, so a plant seen from the side never thins to a
+   line; grass tufts and the daisies under the tree are crossed pairs. Wall cards (ivy, garlands, flower boxes) stay fixed. Hanging
+   plants are three, by the storefront (left of the door, the left window corner, the right window corner), clear of the about board,
+   the posters, the gold frames and the SOPP Agents rack; the garlands skip the rack and the frames. The 3D crown of the plane tree is
+   hidden from the first frame (no flash of 3D leaves before the cutouts arrive) and only comes back if the atlas fails.
+5. **Painted sky**. Medium / high (phase 10): drawn by a shader on the dome (`src/scene/sky.js`), the same recipe as the bake's
+   `paint.painted_sky` (sun azimuth from the bake manifest) but resolution-independent, so it stays crisp when the visitor looks up from
+   the street, with a very slow drift of the clouds (none with reduced motion). Low: the baked panorama (`tex/sky.jpg`, 2048 x 1024). A
+   clear summer blue (deep at the zenith, paler
    lower), only a narrow warm cream band at the horizon toward the sun, a soft glow, thin strata, big cumulus built from billows (a height
    field of spheres sprouting smaller billows: "cauliflower" tops, flat bases), cel-shaded white: cream-white lit tops, pale grey half
    tones, lavender-grey undersides, a warm rim where the sun is behind them; then painted. Seen over the street and through the windows.

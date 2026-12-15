@@ -442,6 +442,7 @@ export async function loadBakedShop(ctx, { onProgress = () => {} } = {}) {
     },
     getColliders: () => colliders.map(({ x0, z0, x1, z1, name }) => ({ x0, z0, x1, z1, name })),
     skyMap,
+    sunDir: manifest.sky?.sunDir || null,     // the bake's sun (the direction its light travels): the painted sky's glow and cloud light (sky.js)
     volume,
     // the outside's meshes (exterior atlas + the unlit facades across the street): world.js hides them while the storefront is out of view
     exteriorMeshes: meshes.filter((o) => o.userData.bakedMaterial?.startsWith("x_")),
