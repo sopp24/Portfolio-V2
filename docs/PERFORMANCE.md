@@ -123,6 +123,77 @@ the triangle count mostly moves with them):
 - Animation time is the world's clamped clock (`dt` ≤ 0.1 s): nothing jumps after a hidden tab.
 - Not measured: frame time on a real integrated GPU (`HEADED=1 npm run perf`); the probe numbers are CPU submit cost under SwiftShader.
 
+## Stats overlay, lighter load (phase 10)
+
+### `?stats=1`: the stats overlay (`src/ui/stats.js`)
+
+Add `?stats=1` to the URL (for example `index.html?stats=1`, or with `&tier=medium`). A small panel at the top right shows:
+
+| Row | Meaning |
+| --- | --- |
+| fps | smoothed frames per second (exponential average of the frame time) |
+| 1% low 10s | average fps of the slowest 1 % of frames over the last 10 s (and the plain average) |
+| frame | smoothed frame time, and the worst frame of the last 10 s |
+| cpu | time spent in the world's frame function (update + submit), smoothed; GPU time is not included |
+| tier / scale | quality tier, pixel ratio and render scale as a share of the device pixel ratio (the governor moves both) |
+| draws / tris | draw calls and triangles of the last frame (`renderer.info`, all passes) |
+| gpu | renderer string (`WEBGL_debug_renderer_info` when the browser exposes it) |
+
+**F3** or **`** (backquote) hides and shows it (ignored while typing in a field). **Copy** puts one line on the clipboard, to paste in
+an issue or a chat, for example:
+
+```text
+SIDE A stats | tier medium | scale 1.00/1 dpr | 1280x720 css = 1280x720 px | fps avg 59.8 / 1% low 52.1 over 10.0 s | frame max 24.1 ms | cpu 2.31 ms | 257 draws, 72k tris | GPU ANGLE (…) | Chrome 158
+```
+
+It has no cost when absent: `app.js` imports the module only when the parameter is present, and the per-frame CPU timing in
+`world.js` runs only after the overlay turns it on (`world.setProfiling(true)`). The overlay samples with its own `requestAnimationFrame`
+and ignores hidden-tab gaps (≥ 1 s), so a tab switch does not pollute the 1 % low.
+
+### Payload and load (before → after, medium, 1280×720)
+
+| | Phase 9 | Phase 10 |
+| --- | --- | --- |
+| Transferred on load (medium, sum of fetched files) | 5.93 MB | 5.63 MB |
+| Requests on load | 132 (6.07 MB raw) | 131 (5.76 MB raw) |
+| JavaScript on load, raw / gzip | 2.02 MB / 642 KB | 1.67 MB / 495 KB |
+| `vendor/three-addons.min.js` | 446 KB | 95 KB (+ 98 KB `three-addons-extra.min.js`, high tier only) |
+| Last script loaded (20 Mbit/s, 40 ms RTT) | 2.22 s | 2.12 s |
+
+What moved off the default load path (all through `import()`, no bundler):
+
+- **Unused / high-only addons.** GTAO, SMAA and Bokeh moved to `vendor/three-addons-extra.min.js`, fetched by `postfx.js
+  loadExtraPasses()` only when a tier enables AO, SMAA or depth of field (high), and again if the governor or the tier menu switches to
+  such a tier later; OutputPass and RectAreaLight (never used) were dropped. `npm run vendor` builds both bundles reproducibly.
+- **3D characters** (`character.js`, `character-core.js`, `character-toon.js`, about 55 KB of code plus 5.65 MB of meshes) load only with
+  `?chars=3d`; **legacy people** (`people-legacy.js`) only when the drawn cast is unavailable.
+- **Procedural shop** (`room-procedural.js`, 35 KB, split out of `room.js`): only with `?procedural=1` or when the baked shop fails.
+- The sun-dappled 3D tree crown of the baked street is hidden from the start; it comes back only if the cutout atlas fails to load.
+
+Load times under SwiftShader vary by ±20 % between runs (shader compilation dominates): medium, page to "ready" 15.0 s → 12.8 s; throttled run 13.9 s → 15.9 s (another agent's parallel character work added about 50 KB of scripts between the two runs). Treat
+these as "no regression", not as a gain; the transferred bytes are the reliable number.
+
+### Render cost (medium, probe, SwiftShader)
+
+| View | Draw calls | Triangles | Render CPU (median) |
+| --- | --- | --- | --- |
+| home | 257 | 71.8 k | 2.3 ms (4.2 ms on shadow frames) |
+| left / right / front | 105 / 130 / 87 | — | — |
+
+- **Painted sky** (`src/scene/sky.js`, medium / high): a procedural shader on the dome instead of the 2K panorama, crisp at any
+  resolution. Up to 24 clouds of ≤ 64 billows each in a float texture; each pixel tests a cloud's bounding box before its billows,
+  and the dome is drawn **after** the opaque shop (`renderOrder` 50), so early-z leaves it only the visible sky pixels. Street view
+  frame under SwiftShader: 395 ms (texture) → 409 ms (shader), +3.5 %; from inside the shop it costs only the windows. Low keeps the
+  panorama texture (one fetch).
+- **Paper cards that turn.** Floor, shelf and street plants are `turn` cards: they keep their authored angle and rotate in the vertex
+  shader only by the part of the view angle beyond ±30–40°, so they never thin to a line; grass tufts and daisies are crossed pairs.
+  No draw-call change (still one InstancedMesh per layer, a handful of extra instances).
+- **TAA on swaying cards**: they write a distinct mask value (0.15), and the resolve gives the current frame at least half the weight
+  there, so leaves do not ghost while the rest of the image keeps full accumulation.
+- **Shader warm-up** uses `compileAsync` only when `KHR_parallel_shader_compile` exists (no console warning elsewhere).
+- **WebGL context loss** shows the 2D collection (existing path, re-tested with `WEBGL_lose_context`); animation time stays clamped after
+  a hidden tab.
+
 ## Image quality at no per-frame cost (phase 4)
 
 - **Temporal anti-aliasing at rest** (medium, `quality.taa`, `postfx.js`). The camera stands still most of the time (it only turns and

@@ -239,6 +239,15 @@ const DEFS = {
   paper(v, t) {
     rustle(v, t, 4, 0.32, { lo: 2200, hi: 5200, peak: 0.28 });
   },
+  // phase 10: a customer's paper speech bubble unfolds (a soft paper flick and a tiny low "pop" of card), and turns to the next line
+  bubble(v, t) {
+    noiseBurst(v, t, { type: "bandpass", f: 2600, f2: 4200, q: 0.8, dur: 0.11, peak: 0.13, shape: "swell" });
+    rustle(v, t + 0.05, 2, 0.06, { lo: 3200, hi: 5200, peak: 0.07 });
+    tone(v, t + 0.01, { f: 420, f2: 300, dur: 0.06, peak: 0.035, attack: 0.002 });
+  },
+  "bubble-next"(v, t) {
+    noiseBurst(v, t, { type: "bandpass", f: 3000, f2: 4600, q: 0.9, dur: 0.07, peak: 0.07, shape: "swell" });
+  },
   page(v, t) {
     noiseBurst(v, t, { type: "bandpass", f: 2000, f2: 4500, q: 0.9, dur: 0.18, peak: 0.28, shape: "swell" });
     rustle(v, t + 0.12, 3, 0.12, { lo: 3000, hi: 5500, peak: 0.12 });

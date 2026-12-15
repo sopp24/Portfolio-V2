@@ -44,6 +44,7 @@ export function createHud({ world, findEntity, isTouch, getNav = () => "fixed" }
       case "turntable": return ["SIDE A · 33 RPM", t("hover.turntable")];
       case "secret": return ["…", t("hover.secret")];
       case "story": return [t(`story.${info.id}.title`), t("hover.story")];
+      case "customer": return [t(info.id === "customer-b" ? "customer.b.name" : "customer.a.name"), t("hover.customer")];
       default: return ["", ""];
     }
   }
@@ -53,7 +54,8 @@ export function createHud({ world, findEntity, isTouch, getNav = () => "fixed" }
     const [title, action] = describe(hoverInfo);
     label.replaceChildren();
     const strong = document.createElement("strong"); strong.textContent = title;
-    const span = document.createElement("span"); span.textContent = action;
+    // walking (the crosshair aims): the key that does it, "E — Talk"
+    const span = document.createElement("span"); span.textContent = hoverInfo.aim === "center" && !isTouch ? `E — ${action}` : action;
     label.append(strong, span);
     label.hidden = false;
     position(hoverInfo.x, hoverInfo.y);
@@ -104,6 +106,15 @@ export function createHud({ world, findEntity, isTouch, getNav = () => "fixed" }
     statusText.textContent = "SIDE A · " + t("intro.open");
     clock.textContent = clockText();
   }
+
+  // Phase 10: what the customers say in their paper speech bubbles (people.js dispatches "sidea:talk"), mirrored for screen readers in a
+  // polite live region (created here: the scene never touches the page).
+  const talkLive = h("div", { id: "talk-live", class: "visually-hidden", role: "status", "aria-live": "polite", "aria-atomic": "true" });
+  document.body.append(talkLive);
+  window.addEventListener("sidea:talk", (e) => {
+    const { speaker = "", text = "", lang = "fr" } = e.detail || {};
+    talkLive.textContent = text ? (speaker ? `${speaker}${lang === "fr" ? "\u00a0:" : ":"} ${text}` : text) : "";
+  });
 
   $("#mc-recenter").addEventListener("click", () => world.recenter());
   $("#mc-zoom-in").addEventListener("click", () => world.zoomBy(-6));

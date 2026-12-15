@@ -689,3 +689,18 @@ button,input,select{touch-action:manipulation;-webkit-tap-highlight-color:transp
 @media (max-width: 720px) {
   #experience:has(#assistant:not([hidden])) .perf-notice:not(:empty) { display: none; }
 }
+
+/* ------------------------------------------------------------------ stats overlay (?stats=1, F3 or ` toggles it; src/ui/stats.js)
+   A measuring tool for the owner's own hardware: fixed, compact, above everything, monospace figures that do not jitter. */
+.stats-overlay { position: fixed; z-index: 60; top: calc(4.4rem + var(--safe-top, 0px)); right: calc(.6rem + var(--safe-right, 0px)); width: 236px; padding: .5rem .6rem .55rem; border-radius: 12px; background: rgba(18, 22, 43, .82); color: #f4ecd8; font: 500 .7rem/1.45 var(--f-mono); font-variant-numeric: tabular-nums; box-shadow: 0 6px 18px rgba(18, 22, 43, .35); pointer-events: auto; }
+.stats-overlay[hidden] { display: none; }
+.stats-head { display: flex; align-items: center; gap: .5rem; margin-bottom: .3rem; }
+.stats-head strong { font-weight: 800; letter-spacing: .14em; }
+.stats-hint { opacity: .6; flex: 1; }
+.stats-row { display: grid; grid-template-columns: 6.4em minmax(0, 1fr); gap: .5em; }
+.stats-key { opacity: .62; }
+.stats-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stats-copy { min-height: 26px; padding: .15rem .6rem; border: 1px solid rgba(244, 236, 216, .55); border-radius: 999px; background: transparent; color: inherit; font: 700 .66rem/1 var(--f-mono); letter-spacing: .08em; cursor: pointer; }
+.stats-copy:hover { background: rgba(244, 236, 216, .14); }
+.stats-copy:focus-visible { outline: 2px solid var(--sun); outline-offset: 2px; }
+.stats-copy-area { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }

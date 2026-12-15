@@ -690,8 +690,10 @@ def build_scene():
                   rot=(rngl.random() * 3.1, rngl.random() * 3.1, rngl.random() * 3.1))
     for (lbx, lbw) in ((-2.62, 1.3), (-1.18, 1.3), (2.58, 1.3)):        # flower boxes on the sills: foliage and flowers .85 .. 1.25 m
         leaves(lbx, 1.02, zo_ + .16, lbw, .36, .14, 70)
-    for (hx_, hz_) in ((-2.75, L["ROOM"]["zFront"] - .45), (-1.05, L["ROOM"]["zFront"] - .5), (2.6, L["ROOM"]["zFront"] - .45)):   # hanging plants
-        leaves(hx_, 2.5, hz_, .5, .75, .16, 40)
+    # hanging plants (phase 10: moved into the gaps between the window neons, shorter; the current lightmaps were baked with the phase-9
+    # places, -2.75 / -1.05 / 2.6: the dapples deep in the shop do not tell, the next bake follows these)
+    for (hx_, hz_, hh_) in ((-1.87, L["ROOM"]["zFront"] - .45, .82), (-3.32, L["ROOM"]["zFront"] - .42, .78), (3.2, L["ROOM"]["zFront"] - .42, .8)):
+        leaves(hx_, 3.08 - hh_ * .5, hz_, .45, hh_ * .7, .16, 36)
 
     # ------------------------------------------------------------------------- lounge: leather sofa on a rug (back left)
     LG = L["LOUNGE"]

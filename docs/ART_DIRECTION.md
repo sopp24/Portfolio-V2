@@ -150,6 +150,20 @@ people and outfits, original faces (only the drawing style is borrowed: no chara
 Three passers-by in the same treatment at very low cost (~6-7k triangles, ~100 KB each): bold, simple drawn faces that read from the
 street, chunky anime haircuts (a side parting, a dark bob with a straight-cut fringe, short grey hair), everyday 1980s / 90s clothes in
 plain colours, no logo.
+They walk past in profile and turn through three-quarter drawings (front when coming, back when going), not straight front / back ones.
+
+### 6.5 Talking to the customers (phase 10)
+- The customers can be talked to (E / click / tap). They stop, turn to the visitor (a front "talk" drawing: A relaxed, a hand at his
+  pocket, then an easy open-hand gesture; B lively, hands up, then pointing across the shop, brows up) and talk with the mouth shapes.
+- Their words appear in a **paper speech bubble**: the same cream paper as the cutouts' border, a wobbly dark-brown ink outline
+  (#33211f) and a short tail towards the head, the shop's UI type (600 weight) in dark ink, a small ink arrow when there is more. It
+  unfolds like paper (short, soft overshoot; instant with reduced motion), always faces the camera, stays crisp (no painterly smoothing)
+  and readable at any distance.
+- Tone: friendly, short, a little personality (A a laid-back digger, B enthusiastic). They only talk about the shop, point at real
+  records / apps by their real titles and crates, or suggest the shopkeeper, the SOPP Agents rack, the About shelf, the 2D collection or
+  the text version. Never invented facts about Adam or his work, never real people, artists or brands.
+- The shopkeeper's face stays readable while he works (head only slightly lowered, looking up between sleeves); his talking mouth is
+  drawn bigger, with teeth and a warm lip rim so it reads under the beard.
 
 ## 7. Definition of done (visual)
 
@@ -350,7 +364,16 @@ What makes it, from the most to the least important:
    code (gouache shapes, a value wash, dry-brush streaks, paper tooth); all original. The atlas loads after the shop's first frame (never
    delays first paint); the floor plants have colliders (`GREENERY_COLLIDERS`, added to the shop's at load); the inside cards dim with
    the shop lights like the lightmap.
-5. **Painted sky** (`paint.painted_sky`, written to `tex/sky.jpg` by the bake, 2048 x 1024). A clear summer blue (deep at the zenith, paler
+   Phase 10: free-standing cards (floor, shelf and counter plants, street flowers, birds, the bench) are **turn** cards: they keep the
+   angle they were placed at and only turn by the part of the view angle past ~30–40°, so a plant seen from the side never thins to a
+   line; grass tufts and the daisies under the tree are crossed pairs. Wall cards (ivy, garlands, flower boxes) stay fixed. Hanging
+   plants are three, by the storefront (left of the door, the left window corner, the right window corner), clear of the about board,
+   the posters, the gold frames and the SOPP Agents rack; the garlands skip the rack and the frames. The 3D crown of the plane tree is
+   hidden from the first frame (no flash of 3D leaves before the cutouts arrive) and only comes back if the atlas fails.
+5. **Painted sky**. Medium / high (phase 10): drawn by a shader on the dome (`src/scene/sky.js`), the same recipe as the bake's
+   `paint.painted_sky` (sun azimuth from the bake manifest) but resolution-independent, so it stays crisp when the visitor looks up from
+   the street, with a very slow drift of the clouds (none with reduced motion). Low: the baked panorama (`tex/sky.jpg`, 2048 x 1024). A
+   clear summer blue (deep at the zenith, paler
    lower), only a narrow warm cream band at the horizon toward the sun, a soft glow, thin strata, big cumulus built from billows (a height
    field of spheres sprouting smaller billows: "cauliflower" tops, flat bases), cel-shaded white: cream-white lit tops, pale grey half
    tones, lavender-grey undersides, a warm rim where the sun is behind them; then painted. Seen over the street and through the windows.

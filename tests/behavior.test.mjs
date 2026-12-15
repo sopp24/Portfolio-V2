@@ -140,12 +140,14 @@ function simulate({ seconds = 240, player = null, seedA = 11, seedB = 23, dt = 1
   const startA = SPOTS.find((s) => s.id.startsWith("left")), startB = SPOTS.find((s) => s.id === "cd") || SPOTS[1];
   const A = createShopper({ id: "A", graph: GRAPH, spots: SPOTS, book, rng: createRng(seedA), x: startA.x, z: startA.z, firstSpot: startA });
   const B = createShopper({ id: "B", graph: GRAPH, spots: SPOTS, book, rng: createRng(seedB), x: startB.x, z: startB.z, firstSpot: startB });
-  const pa = { x: 0, z: 0 }, pb = { x: 0, z: 0 };
+  // what each one sees of the other (people.js keeps the same persistent objects): position, id (right of way), walking or standing
+  const pa = { x: 0, z: 0, id: "A", walking: false }, pb = { x: 0, z: 0, id: "B", walking: false };
   const envA = { player, others: [pb] }, envB = { player, others: [pa] };
   const log = { A: [], B: [], minGap: Infinity, minPlayer: Infinity, maxWalk: 0, blocked: 0, walking: 0 };
   const walkStart = { A: -1, B: -1 };
   for (let t = 0; t < seconds; t += dt) {
     pa.x = A.state.x; pa.z = A.state.z; pb.x = B.state.x; pb.z = B.state.z;
+    pa.walking = A.state.mode === "walk"; pb.walking = B.state.mode === "walk";
     const a = A.update(dt, envA), b = B.update(dt, envB);
     for (const [s, l, k] of [[a, log.A, "A"], [b, log.B, "B"]]) {
       assert.ok(Number.isFinite(s.x) && Number.isFinite(s.z) && Number.isFinite(s.yaw) && Number.isFinite(s.phase), "finite state");
@@ -171,7 +173,8 @@ test("two customers live their life: walk, dig, pull a record out, read it, look
     assert.ok(log[who].filter((a) => a === "walk").length >= 4, `${who} moves between several spots`);
   }
   assert.ok(new Set([...log.A, ...log.B]).has("pull") && new Set([...log.A, ...log.B]).has("read"), "someone pulls a record out and reads it");
-  assert.ok(log.minGap > 0.4, `customers keep apart (${log.minGap.toFixed(2)} m)`);
+  // phase 10: they used to cross ~0.45 m apart (the paper cards overlapped on screen); now the one who yields makes room early
+  assert.ok(log.minGap > 0.6, `customers keep apart (${log.minGap.toFixed(2)} m)`);
   assert.ok(log.maxWalk < 25, `every walk ends (longest ${log.maxWalk.toFixed(1)} s)`);
   assert.ok(log.blocked < 0.08 * log.walking, `rarely stopped on the way (${(100 * log.blocked / log.walking).toFixed(1)} %)`);
 });
@@ -220,4 +223,101 @@ test("the shopkeeper's chores: never twice the same in a row, idle spells betwee
     prev = n.act;
   }
   for (const a of ["idle", "sort", "wipe", "deck"]) assert.ok(seen.has(a), a);
+});
+
+// ------------------------------------------------------------------------------------------------ phase 10: talking to the visitor
+function oneShopper(seed = 11, start = SPOTS.find((s) => s.id.startsWith("left"))) {
+  const book = createSpotBook();
+  const S = createShopper({ id: "A", graph: GRAPH, spots: SPOTS, book, rng: createRng(seed), x: start.x, z: start.z, firstSpot: start });
+  return { S, book };
+}
+const env0 = { player: null, others: [] };
+
+test("engaged at a rack: the visit's schedule is paused, the customer turns to face the visitor, then resumes where it was", () => {
+  const { S } = oneShopper();
+  for (let i = 0; i < 30; i++) S.update(1 / 30, env0);
+  const st = S.state;
+  assert.equal(st.mode, "act");
+  const before = { stepI: st.stepI, stepT: st.stepT, x: st.x, z: st.z, spot: st.spot.id };
+  const visitor = { x: st.x + 1.2, z: st.z + 0.6 };
+  S.engage(visitor.x, visitor.z);
+  assert.equal(S.isEngaged(), true);
+  for (let i = 0; i < 30 * 20; i++) S.update(1 / 30, env0);          // a long talk: 20 s
+  assert.equal(st.mode, "engaged");
+  assert.equal(st.act, "talk");
+  assert.equal(st.facing, true, "faces the visitor");
+  assert.ok(Math.abs(wrapAngle(yawOf(visitor.x - st.x, visitor.z - st.z) - st.yaw)) < 0.05);
+  assert.equal(st.stepI, before.stepI, "the visit did not move on while talking");
+  assert.ok(Math.abs(st.stepT - before.stepT) < 1e-9, "the step timer is paused");
+  assert.equal(st.x, before.x); assert.equal(st.z, before.z);
+  assert.equal(st.spot.id, before.spot, "keeps its spot");
+  // following the visitor round
+  S.engage(st.x - 1, st.z - 0.2);
+  for (let i = 0; i < 30; i++) S.update(1 / 30, env0);
+  assert.ok(Math.abs(wrapAngle(yawOf(-1, -0.2) - st.yaw)) < 0.1, "keeps facing the visitor who moves");
+  S.disengage();
+  assert.equal(S.isEngaged(), false);
+  assert.equal(st.mode, "act");
+  // back to the rack and on with its life
+  for (let i = 0; i < 30 * 2; i++) S.update(1 / 30, env0);
+  assert.ok(Math.abs(wrapAngle(st.spot.yaw - st.yaw)) < 0.05, "turns back to the rack");
+  let walked = false;
+  for (let i = 0; i < 30 * 60 && !walked; i++) walked = S.update(1 / 30, env0).mode === "walk";
+  assert.ok(walked, "goes on to another spot afterwards");
+});
+
+test("engaged mid-walk: stops politely (eases out, a few centimetres), never through furniture, then walks on to the same spot", () => {
+  const { S } = oneShopper(11);
+  const st = S.state;
+  let n = 0;
+  while (!(st.mode === "walk" && st.v > 0.5) && n++ < 30 * 120) S.update(1 / 30, env0);
+  assert.equal(st.mode, "walk", "found a customer walking");
+  const goal = st.spot.id, at = { x: st.x, z: st.z };
+  S.engage(st.x + 2, st.z);
+  S.update(1 / 30, env0);
+  assert.equal(st.act, "walk", "still stepping while it slows down");
+  for (let i = 0; i < 30 * 3; i++) S.update(1 / 30, env0);
+  const slid = Math.hypot(st.x - at.x, st.z - at.z);
+  assert.ok(slid > 0.01 && slid < 0.2, `eased out over ${slid.toFixed(3)} m`);
+  assert.ok(freeOf(st.x, st.z, 0.12), "stopped clear of the furniture");
+  assert.equal(st.act, "talk");
+  assert.equal(st.facing, true);
+  // paused: 10 s of talking, no movement
+  const still = { x: st.x, z: st.z };
+  for (let i = 0; i < 300; i++) S.update(1 / 30, env0);
+  assert.equal(st.x, still.x); assert.equal(st.z, still.z);
+  S.disengage();
+  assert.equal(st.mode, "walk");
+  assert.equal(st.spot.id, goal, "heads for the same spot");
+  let arrived = false;
+  for (let i = 0; i < 30 * 30 && !arrived; i++) { S.update(1 / 30, env0); arrived = st.mode === "act"; assert.ok(freeOf(st.x, st.z, 0.12)); }
+  assert.ok(arrived, "and gets there");
+  assert.equal(st.spot.id, goal);
+});
+
+test("engage / disengage are idempotent and safe from any state; an engaged customer is an obstacle the other one walks round", () => {
+  const { S } = oneShopper(3);
+  S.disengage();                                    // not engaged: nothing happens
+  assert.equal(S.isEngaged(), false);
+  S.engage(0, 0); S.engage(NaN, 1); S.engage(1, 1);
+  assert.equal(S.isEngaged(), true);
+  for (const dt of [0.016, 40, NaN, -2]) { const st = S.update(dt, env0); assert.ok(Number.isFinite(st.x) && Number.isFinite(st.yaw)); }
+  S.disengage(); S.disengage();
+  assert.equal(S.isEngaged(), false);
+  // A talks to the visitor for a minute; B lives round it and never comes closer than the personal space
+  let minGap = Infinity;
+  simulate({ seconds: 120, onStep: () => {} });
+  const book = createSpotBook();
+  const sa = SPOTS.find((s) => s.id.startsWith("left")), sb = SPOTS.find((s) => s.id === "cd") || SPOTS[1];
+  const A = createShopper({ id: "A", graph: GRAPH, spots: SPOTS, book, rng: createRng(11), x: sa.x, z: sa.z, firstSpot: sa });
+  const B = createShopper({ id: "B", graph: GRAPH, spots: SPOTS, book, rng: createRng(23), x: sb.x, z: sb.z, firstSpot: sb });
+  const pa = { x: sa.x, z: sa.z, id: "A", walking: false }, pb = { x: sb.x, z: sb.z, id: "B", walking: false };
+  for (let t = 0; t < 180; t += 1 / 30) {
+    if (t > 5 && t < 65) A.engage(A.state.x + 1, A.state.z); else if (t >= 65) A.disengage();
+    pa.x = A.state.x; pa.z = A.state.z; pa.walking = A.state.mode === "walk";
+    pb.x = B.state.x; pb.z = B.state.z; pb.walking = B.state.mode === "walk";
+    A.update(1 / 30, { player: null, others: [pb] }); B.update(1 / 30, { player: null, others: [pa] });
+    minGap = Math.min(minGap, Math.hypot(A.state.x - B.state.x, A.state.z - B.state.z));
+  }
+  assert.ok(minGap > 0.55, `B keeps its distance from the engaged A (${minGap.toFixed(2)} m)`);
 });

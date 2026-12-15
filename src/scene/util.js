@@ -147,11 +147,18 @@ export function wrapText(ctx, text, maxWidth) {
   return lines;
 }
 
-// Film-like paper grain over an existing canvas (cheap, deterministic).
+// Film-like paper grain over an existing canvas (cheap, deterministic). The pixels are read back through a scratch canvas made for
+// readbacks (willReadFrequently): reading the (GPU) canvas itself again and again made the browser warn in the console (phase 10).
+let grainScratch = null;
 export function addGrain(canvas, amount = .06, seed = 7) {
   const ctx = canvas.getContext("2d");
   const { width, height } = canvas;
-  const image = ctx.getImageData(0, 0, width, height);
+  grainScratch ??= createCanvas(1, 1);
+  if (grainScratch.width !== width || grainScratch.height !== height) { grainScratch.width = width; grainScratch.height = height; }
+  const sctx = grainScratch.getContext("2d", { willReadFrequently: true });
+  sctx.clearRect(0, 0, width, height);
+  sctx.drawImage(canvas, 0, 0);
+  const image = sctx.getImageData(0, 0, width, height);
   const rand = rng(seed);
   const d = image.data;
   for (let i = 0; i < d.length; i += 4) {

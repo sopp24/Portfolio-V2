@@ -28,12 +28,12 @@ character and tier (`assets/sprites/characters/<id>.json|.webp`, `<id>.low.*` at
 
 | Sheet | Views (mirrored for the other side) | Drawings |
 | --- | --- | --- |
-| `shopkeeper` | front, 3/4, back | idle (3, breathing; talk mouths a/i/u/e/o + blink), wave (2), talk (2), sort a stack (2), wipe a record (2), put a record on the deck (2); hi bust for idle / wave / talk |
-| `visitor-a`, `visitor-b` | 3/4 front, 3/4 back | walk cycle (6), stand (2, breathing), look up at the shelves, glance round, nod, dig through a crate (3), pull a record out, read its back (the sleeve turned round) |
-| `walker-a/b/c` | side (8 walk), front and back (4 walk each) | the street passers-by |
+| `shopkeeper` | front, 3/4, back | idle (3, breathing; talk mouths a/i/u/e/o + blink), wave (2), talk (2), sort a stack (2) + look up between two sleeves (`sortup`), wipe a record (2), put a record on the deck (2); hi bust for idle / wave / talk |
+| `visitor-a`, `visitor-b` | 3/4 front, 3/4 back (+ front for talk) | walk cycle (6), stand (2, breathing), look up at the shelves, glance round, nod, dig through a crate (3), pull a record out, read its back (the sleeve turned round), talk to the visitor (2, front, mouths + blink) |
+| `walker-a/b/c` | side (8 walk), 3/4 front and 3/4 back (6 walk each) | the street passers-by (150 px/m, 60 px/m on low) |
 
-Payload (last bake): **1.07 MB** for medium / high (of which the 126 KB chat bust is lazy: ~0.95 MB on the first visit), **499 KB** on low
-(budget 1.2 MB / 500 KB, enforced by `tests/cutout.test.mjs`). The default page no longer downloads `assets/characters/` (5.6 MB, only
+Payload (phase 10 bake): **1.14 MB** for medium / high (of which the 126 KB chat bust is lazy), **489 KB** on low (budget 1.2 MB / 500 KB,
+enforced by `tests/cutout.test.mjs`; the low tier is encoded at webp quality 0.6 and the walkers' low sheets at 0.4 scale to make room). The default page no longer downloads `assets/characters/` (5.6 MB, only
 with `?chars=3d` or if a sheet fails to load).
 
 **Runtime (`src/scene/cutout.js`, pure logic in `cutout-logic.js`).** One alpha-tested quad per character: a cylindrical billboard in the
@@ -62,6 +62,39 @@ The per-frame update allocates nothing (cached view lists, candidates and atlas 
   him (the chat framing), waves when greeted, talks (mouth patches) when the AI answers. E to talk, the pick proxies and the chat framing
   (`focusFov` 8, `focusY` 1.6 m above the floor) are unchanged.
 * The contact shadows world.js lays at the customers' anchors are adopted by the customers (they walk with them).
+
+**Talking customers (phase 10: `talk-core.js` pure + `tests/talk.test.mjs`, `bubble.js`, wired in `people.js` / `interaction.js`).**
+* Each drawn customer carries an invisible pick capsule (`kind: "customer"`, feet to the top of the hair). Aimed at (crosshair within
+  4.5 m in walk mode, hover / tap in the fixed view) the HUD shows "Un habitué · E — Parler" / "A regular · E — Talk".
+* E / click / tap opens a conversation: the customer's schedule pauses (behavior-core `engage(x, z)`: a walking customer eases to a stop
+  where it stands, then turns to the visitor at `faceRate`; `facing` once within 0.35 rad), the paper flips to the front **talk** drawing
+  (mouth patches driven while a line is being "spoken") and a **paper speech bubble** unfolds beside the head. E / click / tap anywhere
+  (on the customer too) moves to the next line; a line also moves on by itself after 4.2-8.5 s (by its length); the last one closes; walking
+  away (> 2.5 m, or 0.9 m further than where the talk started) closes; leaving the 3D, opening another object or another customer closes.
+  `disengage()` then resumes the schedule (back to the same spot if it was walking, the same visit step if it was at a spot).
+* The bubble: a cream paper card with a wobbly ink outline and a tail, the text drawn crisp on a fixed-size canvas (one texture, never
+  resized: only a uv sub-rect changes), a camera-facing quad that writes the postfx **crisp** mask (0.5) itself (`userData.crisp`,
+  `noInkMarked`: no Kuwahara smoothing, no ink pass). Its world size keeps ~1 CSS px per drawn px, clamped so a one-line card stays
+  0.2-0.8 m tall (the clamp is on the scale, so every line has the same type size) and never wider than 90 % of the screen; it opens on
+  the side with room (hysteresis) and slides back inside a narrow screen. A soft paper sfx on open / next line (the sfx toggle applies).
+  Every line is mirrored into `#talk-live` (`role=status`, `aria-live=polite`; the HUD listens to the window event `sidea:talk`).
+* **Content** (FR / EN in `i18n.js`, keys `talk.a.*` / `talk.b.*`): shop small talk; pointers built from `src/data` only (a real project
+  title + its real crate label, a real SOPP Agents app + its real category; `POINTER_EXCLUDE` leaves out the entries whose titles name a
+  real artist or brand); suggestions (the shopkeeper, the SOPP Agents rack, the About shelf, the 2D collection, the text version). Nothing about Adam
+  beyond what the data says, no real people, artists or brands (`tests/talk.test.mjs` checks every line). A (laid-back digger) and B
+  (enthusiastic, points things out) each have their own decks, shuffled and seeded, never the same line twice in a row; the first talk is
+  greet + pointer + suggestion, later ones 2-4 lines.
+* Street walkers and the `?chars=3d` customers are not interactive.
+
+**Personal space (phase 10).** The customers yield earlier when they cross: lane 0.62 m for the other customer (was 0.45), personal space
+0.62 m, and a right of way (the one whose id sorts first keeps going; the other stops sooner). A side-step much longer than the rest of the
+walk (> 1.8 x + 1.5 m) gives up the spot instead (no laps round the island). Simulated minimum gap between the two: > 0.6 m.
+
+**Sprite fixes (phase 10).** The shopkeeper's chores lower his head less (sort 0.13 rad, wipe 0.17, deck 0.18: the face stays under the
+cap brim) and he looks up from the stack for ~1 s every 3.4 s (`sortup`); his talking mouths are taller / wider with teeth on every open
+shape, a lighter inside and a warm lip rim (`mouthOpen`, `mouthOpenW`, `teethAll`, `lipRim` in `illustrate.js`), readable under the
+beard. B's jeans and belt are pushed out a few millimetres where they meet the cropped blazer (`illustrate.inflate`): a clean waistline in
+the back views. The walkers turn through 3/4 drawings instead of straight front / back ones.
 
 Look at them with `tests/visual/cutout.html` (`id`, `pose`, `loop`, `yaw`, `spin`, `lineup=1`, `low=1`, and `map=1&speed=4&player=x,z`:
 the living shop from above with the graph, the spots and both customers).

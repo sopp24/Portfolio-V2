@@ -68,9 +68,9 @@ test("loop frames: plain and ping-pong; phase frames for walk cycles", () => {
 const CAST = ["shopkeeper", "visitor-a", "visitor-b", "walker-a", "walker-b", "walker-c"];
 // the poses / loops people.js and character-walkers.js play
 const NEEDS = {
-  shopkeeper: ["idle0", "wave0", "wave1", "talk0", "talk1", "sort0", "sort1", "wipe0", "wipe1", "deck0", "deck1"],
-  "visitor-a": ["walk0", "walk5", "stand0", "stand1", "look", "glance", "nod", "dig0", "dig1", "dig2", "pull", "read"],
-  "visitor-b": ["walk0", "walk5", "stand0", "stand1", "look", "glance", "nod", "dig0", "dig1", "dig2", "pull", "read"],
+  shopkeeper: ["idle0", "wave0", "wave1", "talk0", "talk1", "sort0", "sort1", "sortup", "wipe0", "wipe1", "deck0", "deck1"],
+  "visitor-a": ["walk0", "walk5", "stand0", "stand1", "look", "glance", "nod", "dig0", "dig1", "dig2", "pull", "read", "talk0", "talk1"],
+  "visitor-b": ["walk0", "walk5", "stand0", "stand1", "look", "glance", "nod", "dig0", "dig1", "dig2", "pull", "read", "talk0", "talk1"],
   "walker-a": ["walk0", "walkf0"], "walker-b": ["walk0", "walkf0"], "walker-c": ["walk0", "walkf0"]
 };
 
@@ -92,6 +92,15 @@ test("every sheet (both tiers): frames and patches inside their atlas, the poses
     const poses = new Set(s.frames.map((f) => f.pose));
     for (const p of NEEDS[id]) assert.ok(poses.has(p), `${id}${tier} has ${p}`);
     if (s.hiAtlas) assert.equal(s.hiAtlas, `${id}.hi${tier}.webp`);
+  }
+  // phase 10: the customers talk to the visitor from the front, with the mouth shapes; the walkers turn through three-quarter drawings
+  for (const id of ["visitor-a", "visitor-b"]) {
+    const t = sheet(`${id}.json`).frames.find((f) => f.pose === "talk0" && f.view === 0);
+    assert.ok(t && t.patches.a && t.patches.o && t.patches.blink, `${id} talk0 front with mouths`);
+  }
+  for (const id of ["walker-a", "walker-b", "walker-c"]) {
+    const views = new Set(sheet(`${id}.json`).frames.filter((f) => f.loop === "walkf").map((f) => f.view));
+    assert.deepEqual([...views].sort((a, b) => a - b), [45, 135], `${id} three-quarter walks`);
   }
   // the chat bust exists for the front view of the poses seen in the chat
   const sk = sheet("shopkeeper.json");

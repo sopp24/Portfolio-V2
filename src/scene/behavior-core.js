@@ -235,10 +235,16 @@ export const SHOPPER = {
   decel: 1.1,          // m/s2 (ease out before the spot)
   turnRate: 5.5,       // rad/s while walking
   settleRate: 3.0,     // rad/s turning to face the rack
+  faceRate: 4.0,       // rad/s turning to face the visitor who talks to them (the "engaged" state)
   stride: 1.3,         // m per gait cycle (two steps): drives the walk drawings
   personal: 0.8,       // m: the visitor's personal space (a customer waits / side-steps)
-  others: 0.9,         // m: how far ahead another customer in the lane makes one slow down
-  lane: { player: 0.6, other: 0.45 },   // m: half-width of the walking lane checked for the visitor / the other customer
+  // phase 10: two customers crossing kept too close (the paper cards overlapped on screen). The one who yields (the second by id, or the
+  // one meeting a customer standing still) sees the other from `others` metres ahead and side-steps early, round a wider box; the one with
+  // the right of way only reacts inside `othersPriority` (it carries on while the other makes room: no mirrored dance).
+  others: 1.5,         // m: how far ahead another customer in the lane makes the one who yields slow down
+  othersPriority: 0.85,// m: the same for the one with the right of way
+  otherPersonal: 0.62, // m: no customer comes closer than this to another one (whatever the lane)
+  lane: { player: 0.6, other: 0.62 },   // m: half-width of the walking lane checked for the visitor / the other customer
   maxRepaths: 6,       // side-steps in one walk before choosing another spot (no dancing round each other)
   retry: 0.5,          // s between two attempts to side-step a blocker (the first one at once)
   giveUp: 4.5          // s of waiting before choosing another spot
@@ -246,11 +252,18 @@ export const SHOPPER = {
 
 /**
  * A customer's life: plan -> walk -> act at the spot -> plan... update(dt, env) mutates and returns the state
- * { x, z, yaw, act, phase (walk phase, radians), mode, spot }. env: { player: { x, z } | null, others: [{ x, z }] }.
+ * { x, z, yaw, act, phase (walk phase, radians), mode, spot, facing }. env: { player: { x, z } | null, others: [{ x, z, id?, walking? }] }
+ * (`id`: who has the right of way when two customers meet, the smaller id; `walking: false`: a customer standing still, which the other
+ * always walks round early).
+ * Phase 10, talking to the visitor: engage(x, z) puts the customer in the "engaged" state: it stops politely (eases out along its way),
+ * turns to face (x, z) (call again to follow the visitor), and its schedule is paused (the visit's step timer, the idle timer and the
+ * walk all wait; its spot stays reserved). disengage() resumes exactly where it was: the visit goes on, a walk is re-planned from where it
+ * stopped. `facing` is true once it faces the visitor (within ~20 degrees).
  */
 export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, speed = SHOPPER.speed, firstSpot = null }) {
   const st = { id, x, z, yaw, act: "stand", phase: 0, mode: "plan", spot: null, path: null, pathI: 0, v: 0, retry: 0, stuck: 0, repaths: 0,
-    steps: null, stepI: 0, stepT: 0, idle: 0, recent: [], walked: 0, baseX: x, baseZ: z, speed };
+    steps: null, stepI: 0, stepT: 0, idle: 0, recent: [], walked: 0, baseX: x, baseZ: z, speed, dirX: Math.sin(yaw), dirZ: Math.cos(yaw),
+    engagedFrom: null, lookX: 0, lookZ: 0, facing: false };
   if (firstSpot && book.reserve(firstSpot.id, id)) {
     // starts at its first spot, already busy
     st.spot = firstSpot; st.x = firstSpot.x; st.z = firstSpot.z; st.yaw = firstSpot.yaw;
@@ -287,12 +300,56 @@ export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, spee
     const L = SHOPPER.lane;
     if (env?.player && inWay(env.player, dirX, dirZ, L.player, SHOPPER.personal + 0.2, SHOPPER.personal * 0.62)) return env.player;
     const others = env?.others || [];
-    for (let i = 0; i < others.length; i++) if (inWay(others[i], dirX, dirZ, L.other, SHOPPER.others, 0.42)) return others[i];
+    for (let i = 0; i < others.length; i++) {
+      const o = others[i];
+      // right of way: the smaller id, unless the other one stands still (then it is simply an obstacle to walk round early)
+      const priority = o.walking !== false && o.id !== undefined && String(id) < String(o.id);
+      if (inWay(o, dirX, dirZ, L.other, priority ? SHOPPER.othersPriority : SHOPPER.others, SHOPPER.otherPersonal)) return o;
+    }
     return null;
+  }
+
+  // ---- the engaged state (talking to the visitor)
+  function engage(px, pz) {
+    if (st.mode !== "engaged") { st.engagedFrom = st.mode; st.mode = "engaged"; st.facing = false; }
+    if (Number.isFinite(px) && Number.isFinite(pz)) { st.lookX = px; st.lookZ = pz; }
+    return st;
+  }
+  function disengage() {
+    if (st.mode !== "engaged") return st;
+    const from = st.engagedFrom;
+    st.engagedFrom = null; st.facing = false; st.v = 0;
+    if (from === "walk" && st.spot) {
+      // walk on to the same spot, from where it stopped
+      const path = findPath(graph, st.x, st.z, st.spot.x, st.spot.z);
+      if (path) { st.path = path; st.pathI = 0; st.mode = "walk"; st.retry = 0; st.stuck = 0; st.repaths = 0; st.act = "stand"; }
+      else { leave(); st.mode = "idle"; st.idle = 0.6; st.act = "stand"; }
+    } else if (from === "act" && st.spot) { st.mode = "act"; st.act = st.steps[st.stepI]?.act || "stand"; }
+    else { st.mode = from === "idle" ? "idle" : "plan"; st.act = "stand"; }
+    return st;
+  }
+  function updateEngaged(dt) {
+    if (st.v > 0) {
+      // a polite stop: ease out along the way it was walking (at most ~10 cm), then turn
+      st.v = Math.max(0, st.v - SHOPPER.decel * 3 * dt);
+      const step = st.v * dt;
+      st.x += st.dirX * step; st.z += st.dirZ * step;
+      st.walked += step;
+      st.phase = (st.walked / SHOPPER.stride) * Math.PI * 2;
+    }
+    const dx = st.lookX - st.x, dz = st.lookZ - st.z;
+    if (st.v < 0.05 && dx * dx + dz * dz > 1e-4) {
+      const want = yawOf(dx, dz);
+      st.yaw = turnToward(st.yaw, want, SHOPPER.faceRate * dt);
+      st.facing = Math.abs(wrapAngle(want - st.yaw)) < 0.35;
+    }
+    st.act = st.v > 0.05 ? "walk" : "talk";
+    return st;
   }
 
   function update(dt, env = null) {
     dt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
+    if (st.mode === "engaged") return updateEngaged(dt);
     if (st.mode === "idle") { st.idle -= dt; st.act = "stand"; if (st.idle <= 0) st.mode = "plan"; return st; }
     if (st.mode === "plan") { plan(env); if (st.mode !== "walk") return st; }
     if (st.mode === "walk") {
@@ -300,6 +357,7 @@ export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, spee
       let dx = t.x - st.x, dz = t.z - st.z;
       const d = Math.hypot(dx, dz);
       const dirX = d > 1e-6 ? dx / d : Math.sin(st.yaw), dirZ = d > 1e-6 ? dz / d : Math.cos(st.yaw);
+      st.dirX = dirX; st.dirZ = dirZ;
       let remaining = d;
       for (let i = st.pathI + 1, px = t.x, pz = t.z; i < st.path.length; px = st.path[i].x, pz = st.path[i].z, i++) remaining += Math.hypot(st.path[i].x - px, st.path[i].z - pz);
       const blocker = blockerAhead(env, dirX, dirZ);
@@ -310,10 +368,12 @@ export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, spee
         if (st.retry <= 0) {
           // side-step: a new path round the blocker (taken only if its first leg leads away from it); else wait a moment
           st.retry = SHOPPER.retry;
-          const half = (blocker === env.player ? SHOPPER.lane.player : SHOPPER.lane.other) + 0.05;
+          const half = blocker === env.player ? SHOPPER.lane.player + 0.05 : SHOPPER.lane.other + 0.08;
           st.repaths++;
           const path = findPath(graph, st.x, st.z, st.spot.x, st.spot.z, setBox(blocker, half));
           if (path && !segmentHitsBox(st.x, st.z, path[0].x, path[0].z, extraBox[0])) {
+            // a detour much longer than the way left (round the whole island because someone stands in the only aisle): go elsewhere
+            if (pathLength(path, st.x, st.z) > remaining * 1.8 + 1.5) { leave(); st.mode = "idle"; st.idle = range(rng, 0.4, 1.0); st.act = "stand"; return st; }
             const lx = path[0].x - st.x, lz = path[0].z - st.z, ll = Math.hypot(lx, lz) || 1;
             const bx = blocker.x - st.x, bz = blocker.z - st.z, bl = Math.hypot(bx, bz) || 1;
             if ((lx * bx + lz * bz) / (ll * bl) < 0.5) { st.path = path; st.pathI = 0; st.v = Math.max(st.v, 0.15); }
@@ -357,7 +417,7 @@ export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, spee
     }
     return st;
   }
-  return { state: st, update, release: () => leave() };
+  return { state: st, update, engage, disengage, isEngaged: () => st.mode === "engaged", release: () => leave() };
 }
 
 // ------------------------------------------------------------------------------------------------ the shopkeeper

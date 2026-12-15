@@ -14,7 +14,20 @@
 // No chromatic aberration. The shadow tint is chroma-aware: it cools warm neutrals (cream walls and tiles go lavender) while
 // leaving saturated paints (coral, teal, violet) on their own hue, so a shaded coral wall stays coral instead of drifting crimson.
 import * as THREE from "three";
-import { EffectComposer, RenderPass, UnrealBloomPass, GTAOPass, BokehPass, ShaderPass, SMAAPass } from "three-addons";
+import { EffectComposer, RenderPass, UnrealBloomPass, ShaderPass } from "three-addons";
+
+// Phase 10 (load diet): the passes only the high tier uses (GTAO, depth of field, SMAA) live in their own vendored bundle
+// (scripts/addons-extra-entry.js -> vendor/three-addons-extra.min.js, ~98 KB), loaded only when a tier asks for them: world.js awaits
+// loadExtraPasses(quality) before it builds the post chain; a chain built before they arrive simply runs without them (`missingExtras`).
+let EXTRA = null, extraLoading = null;
+const needsExtra = (quality) => !!(quality?.ao || quality?.dof || quality?.smaa);
+export function loadExtraPasses(quality) {
+  if (EXTRA || !needsExtra(quality)) return Promise.resolve(!!EXTRA || !needsExtra(quality));
+  extraLoading ??= import(new URL("../../vendor/three-addons-extra.min.js", import.meta.url).href)
+    .then((m) => { EXTRA = m; return true; })
+    .catch((error) => { console.warn("High-tier post passes unavailable.", error); extraLoading = null; return false; });
+  return extraLoading;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Phase 9 ink ("playable animated film"): shared by the grade pass and the TAA resolve. On medium at rest the TAA resolve draws it on
@@ -285,7 +298,7 @@ const GradeShader = {
 // still (less than ~1/12 px of image motion per frame, so the idle breathing sway keeps it on), every frame is rendered with a sub-pixel
 // jitter (Halton 2,3) and blended into a history buffer: static edges, thin rack beams, sleeve rows and text converge to a supersampled
 // image. Moving things (characters breathing, VU meters, neon flicker) cannot ghost: the history is clamped to the current 3x3
-// neighbourhood before blending. When the camera moves, the pass is skipped (zero cost) and the grade's FXAA-lite takes over.
+// neighbourhood before blending, and the swaying paper cutouts (mask .15) keep at most half of it. When the camera moves, the pass is skipped (zero cost) and the grade's FXAA-lite takes over.
 // Cost while active: one 9-tap resolve + one copy at full resolution (no extra scene pass).
 const TAA_SHADER = {
   uniforms: { tCurrent: { value: null }, tHistory: { value: null }, uTexel: { value: new THREE.Vector2() }, uWeight: { value: 1 }, ...INK_UNIFORMS() },
@@ -307,7 +320,9 @@ const TAA_SHADER = {
         mn = min(mn, s); mx = max(mx, s);
       }
       vec3 hist = clamp(comp(texture2D(tHistory, vUv).rgb), mn, mx);
-      gl_FragColor = vec4(uncomp(mix(hist, cur, uWeight)), cur4.a);   // alpha = the crisp mask (markCrisp), passed through
+      // swaying paper cutouts (paper.js: mask .15) keep less history: a sway of a pixel or two would otherwise leave a faint trail
+      float w = mix(uWeight, max(uWeight, .5), 1. - step(.2, cur4.a));
+      gl_FragColor = vec4(uncomp(mix(hist, cur, w)), cur4.a);   // alpha = the crisp mask (markCrisp), passed through
     }`
 };
 const HALTON = Array.from({ length: 8 }, (_, i) => {
@@ -402,7 +417,8 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
   let taa = null;
   if (quality.taa) { taa = createTAAPass(); composer.addPass(taa); state.taa = taa; }
 
-  if (quality.ao) {
+  if (quality.ao && EXTRA) {
+    const { GTAOPass } = EXTRA;
     try {
       const ao = new GTAOPass(scene, camera, width, height);
       // Half-resolution AO (normal/depth pre-pass, GTAO and denoise all at aoScale): the pre-pass re-draws the whole scene, and its fill cost
@@ -445,9 +461,9 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
     composer.addPass(bloom);
     state.bloom = bloom;
   }
-  if (quality.dof) {
+  if (quality.dof && EXTRA) {
     try {
-      const bokeh = new BokehPass(scene, camera, { focus: 1.4, aperture: 0, maxblur: .012 });
+      const bokeh = new EXTRA.BokehPass(scene, camera, { focus: 1.4, aperture: 0, maxblur: .012 });
       bokeh.enabled = false;
       composer.addPass(bokeh);
       state.bokeh = bokeh;
@@ -477,10 +493,10 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
   }
   grade.uniforms.uPaper.value = quality.paper || 0;
   grade.uniforms.uPaperScale.value = 1 / Math.max(1, pixelRatio);
-  if (quality.smaa) {
+  if (quality.smaa && EXTRA) {
     // SMAA works on perceptual (already graded) values, so it runs after the grade; high uses 4x MSAA instead, low skips AA.
     try {
-      const smaa = new SMAAPass();
+      const smaa = new EXTRA.SMAAPass();
       composer.addPass(smaa);
       state.smaa = smaa;
     } catch (error) { console.warn("SMAA unavailable.", error); }
@@ -491,7 +507,7 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
   let taaPrevFov = camera.fov, taaStill = 0, taaFrames = 0;
 
   return {
-    composer, grade, state,
+    composer, grade, state, missingExtras: needsExtra(quality) && !EXTRA,
     render(dt, elapsed) {
       grade.uniforms.uTime.value = elapsed;
       if (paint) {
