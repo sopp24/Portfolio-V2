@@ -226,15 +226,18 @@ export function createBubble({ name = "speech-bubble", reducedMotion = false } =
       const fovT = Math.tan(THREE.MathUtils.degToRad(camera.fov || 55) / 2);
       // metres per CSS pixel at that distance, so the bubble reads at ~1 CSS px per drawn px; clamped so that a one-line card stays
       // between minH and maxH (m): the clamp is on the scale, not on the card, so every line of a conversation has the same type size
-      const mpp = THREE.MathUtils.clamp((2 * d * fovT) / Math.max(200, viewHeight) * scale, minH / ONE_LINE, maxH / ONE_LINE);
+      // (and never wider than 90 % of the screen: a phone held upright)
+      const aspect = camera.aspect || 16 / 9;
+      const screenW = 2 * d * fovT * aspect;          // the view's width at that distance (m)
+      let mpp = THREE.MathUtils.clamp((2 * d * fovT) / Math.max(200, viewHeight) * scale, minH / ONE_LINE, maxH / ONE_LINE);
+      mpp = Math.min(mpp, (0.9 * screenW) / Math.max(1, st.size.w));
       const worldH = st.size.h * mpp;
       const unitH = worldH;                           // uRect is in units of the card's height
       // the side with room on screen: the card's right edge must stay inside (else it opens to the left; hysteresis)
-      const aspect = camera.aspect || 16 / 9;
       tmp.copy(anchor).project(camera);
-      const halfW = (worldH * st.size.w / st.size.h) / (2 * d * fovT * aspect);   // card width in NDC halves
-      const wantSide = st.side === "right" ? (tmp.x + 2 * halfW > 0.96 && tmp.x - 2 * halfW > -0.9 ? "left" : "right")
-        : (tmp.x - 2 * halfW < -0.96 && tmp.x + 2 * halfW < 0.9 ? "right" : "left");
+      const wN = (2 * worldH * st.size.w / st.size.h) / screenW;   // the card's width in NDC
+      const wantSide = st.side === "right" ? (tmp.x + wN > 0.96 && tmp.x - wN > -0.9 ? "left" : "right")
+        : (tmp.x - wN < -0.96 && tmp.x + wN < 0.9 ? "right" : "left");
       if (wantSide !== st.side) { st.side = wantSide; redraw(); }
       // the paper pop: a quick unfold from the tail (the width a little behind the height), with a soft overshoot
       if (st.popT < 1) st.popT = Math.min(1, st.popT + dt / (reducedMotion ? 0.08 : 0.26));
@@ -244,6 +247,10 @@ export function createBubble({ name = "speech-bubble", reducedMotion = false } =
       // the tip beside the head on the bubble's side; lifted if the card would leave the top of the screen
       const side = st.side === "right" ? 1 : -1;
       root.position.copy(anchor).addScaledVector(camRight, side * headOffset);
+      // no room on either side (a narrow screen): slide the card back inside the view, the tail still towards the speaker
+      const tipX = tmp.x + (2 * side * headOffset) / screenW;
+      const over = side > 0 ? tipX + wN - 0.97 : tipX - wN + 0.97;
+      if (side * over > 0) root.position.addScaledVector(camRight, (-over * screenW) / 2);
       const topNdc = tmp.y + (worldH * (1 + 0.02)) / (d * fovT);
       if (topNdc > 0.94) root.position.addScaledVector(camUp, -((topNdc - 0.94) * d * fovT));
       uniforms.uPull.value = Math.min(0.6, d * 0.45);
