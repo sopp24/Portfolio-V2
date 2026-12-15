@@ -1,4 +1,4 @@
-// Bakes the drawn cast (phase 9b): `npm run bake:sprites [-- --only shopkeeper,visitor-a] [--quality 0.86]`.
+// Bakes the drawn cast (phase 9b): `npm run bake:sprites [-- --only shopkeeper,visitor-a] [--quality 0.8]`.
 // Serves the repository on a free local port, opens scripts/sprites/sprite-bake.html in headless Chromium (Playwright: `npm i -g playwright`
 // and `npx playwright install chromium` if missing) and writes assets/sprites/characters/<id>.json / .webp (medium + high), <id>.low.json /
 // .low.webp (the half-size set for the low tier) and <id>.hi.webp (the chat bust, when the sheet has one).
@@ -14,7 +14,7 @@ const args = process.argv.slice(2);
 const opt = (name, def = null) => { const i = args.indexOf("--" + name); return i >= 0 ? args[i + 1] : def; };
 const ALL = ["shopkeeper", "visitor-a", "visitor-b", "walker-a", "walker-b", "walker-c"];
 const only = opt("only") ? opt("only").split(",") : ALL;
-const quality = Number(opt("quality", "0.86"));
+const quality = Number(opt("quality", "0.8"));
 const outId = opt("out-suffix", "");     // e.g. "-wip": writes <id>-wip.* (a trial bake that the runtime does not load)
 
 const require = createRequire(import.meta.url);

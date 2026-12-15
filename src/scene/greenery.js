@@ -14,6 +14,14 @@ const SUNLIT_IN = [1.02, .97, .88];     // by the storefront, in the afternoon s
 const SUN_OUT = [1.08, 1.02, .9];       // the storefront and the pavement in full sun
 const SHADE_OUT = [.84, .86, .98];      // under the awnings, the far pavement
 
+// Footprints of the paper plants standing on the shop floor (x0, z0, x1, z1 metres): world.js adds them to the baked shop's colliders at
+// load (the walk controls and the walking customers keep out of them). Keep in step with the floor cards of insideCards().
+export const GREENERY_COLLIDERS = [
+  { name: "plant-paper-left", x0: -3.7, z0: 2.72, x1: -3.12, z1: 3.18 },
+  { name: "plant-paper-window", x0: 3.12, z0: 4.18, x1: 3.7, z1: 4.75 },
+  { name: "plant-paper-about", x0: -3.7, z0: -3.34, x1: -3.22, z1: -2.86 }
+];
+
 function insideCards() {
   const zf = ROOM.zFront;
   return [

@@ -93,7 +93,7 @@ billows, three cel tones from cream-white to lavender-grey + a backlit rim, haze
 Paper-cutout decor (phase 9b): `scripts/blender/decor_sprites.py` (`npm run sprites:decor`, system `python3` with numpy + Pillow, no
 Blender, ~15 s) paints the greenery and small life of `src/scene/greenery.js` (plants, ivy, flower boxes and clumps, a bench, tree crowns
 and street trees, a bird, butterflies, a soft shadow blob) as gouache shapes with a cream paper edge, packs them into
-`assets/sprites/decor/decor.webp` (2048 x 1728, ~280 KB), `decor-1k.webp` (low tier) and `decor.json` (frame rects and pivots). Drawn in
+`assets/sprites/decor/decor.webp` (2048 x 1728, ~215 KB), `decor-1k.webp` (low tier, ~125 KB) and `decor.json` (frame rects and pivots). Drawn in
 code, deterministic, no external image.
 
 Draft caveat: `-- --lightmap 1024 --samples 32` writes only `lightmap-1k.webp`; medium / high load `lightmap-2k.webp`, so to look at a

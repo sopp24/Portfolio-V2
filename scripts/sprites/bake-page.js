@@ -99,7 +99,7 @@ function scaled(canvas, k) {
  * Bakes the whole sheet of a character. Returns { json, files: { name: dataURL } } for the tiers: "" (medium / high) and ".low" (half size).
  * opts: { quality (webp 0..1), preview (also show the frames on the page) }.
  */
-export async function bakeCharacter(id, { quality = 0.86, preview = false } = {}) {
+export async function bakeCharacter(id, { quality = 0.8, preview = false } = {}) {
   const { c, spec } = await setup(id);
   const t0 = performance.now();
   const frames = [];
@@ -107,7 +107,8 @@ export async function bakeCharacter(id, { quality = 0.86, preview = false } = {}
     spec.apply(c, f.pose, f.view, THREE);
     const r = (await setup(id)).ill.frame(f.view, spec.ppm, { face: f.face, variants: f.variants, ss: spec.ss });
     r.name = f.name; r.pose = f.pose.name; r.loop = f.pose.loop || null;
-    if (f.hi && spec.hiPpm) {
+    // the hi bust: `hi: true` (every view of the frame) or a list of views
+    if (spec.hiPpm && (f.hi === true || (Array.isArray(f.hi) && f.hi.includes(f.view)))) {
       const hr = (await setup(id)).ill.frame(f.view, spec.hiPpm, { face: f.face, variants: f.variants, ss: 2, cropY: spec.bustY });
       r.hi = hr;
     }
@@ -124,6 +125,11 @@ export async function bakeCharacter(id, { quality = 0.86, preview = false } = {}
   }
   const hiAtlas = hiItems.length ? pack(hiItems, 2048) : null;
   if (hiAtlas) out.files[`${id}.hi.webp`] = hiAtlas.toDataURL("image/webp", quality);
+  // the low tier's bust: the same atlas at half size (same layout, every cell halved)
+  const hiAtlasLow = hiAtlas ? scaled(hiAtlas, 0.5) : null;
+  // the low tier is encoded a little harder (its budget is ~500 KB for the whole cast)
+  const lowQuality = Math.max(0.5, quality - 0.1);
+  if (hiAtlasLow) out.files[`${id}.hi.low.webp`] = hiAtlasLow.toDataURL("image/webp", lowQuality);
   for (const tier of ["", ".low"]) {
     const k = tier ? 0.5 : 1;
     const items = [];
@@ -133,10 +139,11 @@ export async function bakeCharacter(id, { quality = 0.86, preview = false } = {}
       for (const p of Object.values(r.patches)) { p[tier + "item"] = { canvas: k === 1 ? p.canvas : scaled(p.canvas, k) }; items.push(p[tier + "item"]); }
     }
     const atlas = pack(items, spec.atlasW || 2048);
-    out.files[`${id}${tier}.webp`] = atlas.toDataURL("image/webp", quality);
+    out.files[`${id}${tier}.webp`] = atlas.toDataURL("image/webp", tier ? lowQuality : quality);
     const json = {
       id, version: 1, ppm: spec.ppm * k, atlas: `${id}${tier}.webp`, size: [atlas.width, atlas.height],
-      hiAtlas: hiAtlas ? `${id}.hi.webp` : null, hiSize: hiAtlas ? [hiAtlas.width, hiAtlas.height] : null, hiPpm: hiAtlas ? spec.hiPpm : null,
+      hiAtlas: hiAtlas ? `${id}.hi${tier}.webp` : null, hiSize: hiAtlas ? (tier ? [hiAtlasLow.width, hiAtlasLow.height] : [hiAtlas.width, hiAtlas.height]) : null,
+      hiPpm: hiAtlas ? spec.hiPpm * k : null,
       views: spec.views, side: spec.side,
       frames: frames.map((r) => {
         const it = r[tier + "item"];
@@ -145,9 +152,10 @@ export async function bakeCharacter(id, { quality = 0.86, preview = false } = {}
           patches: Object.fromEntries(Object.entries(r.patches).map(([n, p]) => [n, { px: [p.x, p.y, p.w, p.h].map((v) => +(v * k).toFixed(2)), cell: cell(p[tier + "item"]) }]))
         };
         if (r.hi) {
+          const half = (c) => c.map((v) => +(v * k).toFixed(2));
           fr.hi = {
-            rect: r.hi.rect.map((v) => +v.toFixed(4)), cell: cell(r.hi.item),
-            patches: Object.fromEntries(Object.entries(r.hi.patches).map(([n, p]) => [n, { px: [p.x, p.y, p.w, p.h], cell: cell(p.item) }]))
+            rect: r.hi.rect.map((v) => +v.toFixed(4)), cell: half(cell(r.hi.item)),
+            patches: Object.fromEntries(Object.entries(r.hi.patches).map(([n, p]) => [n, { px: half([p.x, p.y, p.w, p.h]), cell: half(cell(p.item)) }]))
           };
         }
         return fr;

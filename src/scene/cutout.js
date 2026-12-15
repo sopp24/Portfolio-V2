@@ -119,6 +119,7 @@ uniform vec3 uTint;          // the light: a gentle multiply
 uniform vec3 uWarm;          // extra warmth on the sun side
 uniform float uMask;         // the postfx mask written to alpha (0.25: no ink, no smoothing)
 uniform float uNormalPass;   // 1 in an override pre-pass (GTAO normals): a flat normal facing the camera
+uniform float uFade;         // 0..1: the card appears (a dithered dissolve: no blending, no sorting)
 varying vec2 vUv;
 varying float vSide;
 bool inRect( vec2 f, vec4 r ) { return r.z > 0.0 && f.x >= r.x && f.y >= r.y && f.x <= r.x + r.z && f.y <= r.y + r.w; }
@@ -131,6 +132,11 @@ void main() {
   if ( inRect( f, uP1Rect ) ) { vec2 u = cellUv( f, uP1Rect, uP1Cell ); c = uPatchHi.x > 0.5 ? texture2D( uHiMap, u ) : texture2D( uMap, u ); }
   if ( inRect( f, uP2Rect ) ) { vec2 u = cellUv( f, uP2Rect, uP2Cell ); c = uPatchHi.y > 0.5 ? texture2D( uHiMap, u ) : texture2D( uMap, u ); }
   if ( c.a < 0.5 ) discard;
+  if ( uFade < 1.0 ) {
+    vec2 g = floor( mod( gl_FragCoord.xy, 4.0 ) );
+    float th = ( mod( g.x + g.y * 2.0, 4.0 ) * 4.0 + mod( g.y * 3.0 + g.x, 4.0 ) + 0.5 ) / 16.0;
+    if ( th > uFade ) discard;
+  }
   if ( uNormalPass > 0.5 ) { gl_FragColor = vec4( 0.5, 0.5, 1.0, 1.0 ); return; }
   vec3 col = c.rgb * uTint * ( 1.0 + uWarm * max( vSide, 0.0 ) );
   gl_FragColor = vec4( col, uMask );
@@ -143,12 +149,12 @@ void main() {
 const NONE = new THREE.Vector4(0, 0, 0, 0);
 /**
  * A drawn character. opts: { name, pull (m), curl, sway, tint [r,g,b], warm [r,g,b], mask, flipTime (s), hysteresis (deg), hiBelow (the
- * camera's view height in metres under which the hi bust is used), defaultPose }.
+ * camera's view height in metres under which the hi bust is used), defaultPose, fadeIn (s: the card dissolves in when it first shows) }.
  * root: place it at the character's feet and turn it (rotation.y) like the 3D character (0 = facing +z).
  */
 export function createCutout(sheet, opts = {}) {
   const { meta, index } = sheet;
-  const o = { pull: 0.15, curl: 0.05, sway: 0.006, tint: [1, 1, 1], warm: [0.05, 0.03, 0.0], mask: 0.25, flipTime: 0.2, hysteresis: 9, hiBelow: 2.4, ...opts };
+  const o = { pull: 0.15, curl: 0.05, sway: 0.006, tint: [1, 1, 1], warm: [0.05, 0.03, 0.0], mask: 0.25, flipTime: 0.2, hysteresis: 9, hiBelow: 2.4, fadeIn: 0.5, ...opts };
   const root = new THREE.Group();
   root.name = o.name || "cutout:" + meta.id;
   const geometry = new THREE.PlaneGeometry(1, 1, 6, 1).translate(0.5, 0.5, 0);
@@ -157,7 +163,7 @@ export function createCutout(sheet, opts = {}) {
     uP1Rect: { value: new THREE.Vector4() }, uP1Cell: { value: new THREE.Vector4() }, uP2Rect: { value: new THREE.Vector4() }, uP2Cell: { value: new THREE.Vector4() },
     uPatchHi: { value: new THREE.Vector2() }, uRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uFlipX: { value: 1 }, uPull: { value: o.pull },
     uBend: { value: new THREE.Vector3(o.curl, o.sway, 0) }, uTint: { value: new THREE.Color(...o.tint) }, uWarm: { value: new THREE.Color(...o.warm) },
-    uMask: { value: o.mask }, uNormalPass: { value: 0 }
+    uMask: { value: o.mask }, uNormalPass: { value: 0 }, uFade: { value: o.fadeIn > 0 ? 0 : 1 }
   }]);
   uniforms.uMap.value = sheet.texture;
   uniforms.uHiMap.value = sheet.texture;
@@ -177,9 +183,10 @@ export function createCutout(sheet, opts = {}) {
   const views = meta.views;
   const st = {
     pose: o.defaultPose || meta.frames[0].pose, loop: null, altLoop: null, loopTime: 0, fps: 0, pingPong: false, phase: null,
-    shown: null, target: null, flipT: -1, face: { blink: 0, mouth: null }, time: Math.random() * 10, useHi: false
+    shown: null, target: null, flipT: -1, face: { blink: 0, mouth: null }, time: Math.random() * 10, useHi: false, fade: o.fadeIn > 0 ? 0 : 1
   };
-  const tmpP = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpE = new THREE.Euler();
+  const tmpP = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpE = new THREE.Euler(), tmpC = new THREE.Vector3();
+  const flip = { scale: 1, swapped: true, done: true };
 
   // the frame for a pose in a view (or the nearest view that has the pose; else the default pose)
   function frameFor(pose, view) {
@@ -197,19 +204,48 @@ export function createCutout(sheet, opts = {}) {
     }
     return st.pose;
   }
-  // the views that have this pose drawn
-  function viewsFor(pose) {
-    const byView = index.poses.get(pose);
-    return byView ? [...byView.keys()] : views;
+  // the views that have this pose drawn (cached: the per-frame update allocates nothing)
+  const viewCache = new Map();
+  function viewsFor(pose, alt = null) {
+    const key = alt ? pose + "|" + alt : pose;
+    let v = viewCache.get(key);
+    if (!v) {
+      const byView = index.poses.get(pose);
+      v = byView ? [...byView.keys()] : views;
+      if (alt) v = [...new Set([...v, ...viewsFor(alt)])];
+      viewCache.set(key, v);
+    }
+    return v;
   }
 
   const W = meta.size[0], H = meta.size[1];
-  const cellUv = (cell, w = W, h = H) => [cell[0] / w, 1 - (cell[1] + cell[3]) / h, cell[2] / w, cell[3] / h];
+  // atlas uv of a cell (cached on the cell array itself)
+  const uvOf = (cell, hiAtlas = false) => {
+    if (!cell.uv) {
+      const w = hiAtlas ? meta.hiSize[0] : W, h = hiAtlas ? meta.hiSize[1] : H;
+      cell.uv = [cell[0] / w, 1 - (cell[1] + cell[3]) / h, cell[2] / w, cell[3] / h];
+    }
+    return cell.uv;
+  };
+  const setV4 = (v, a) => v.set(a[0], a[1], a[2], a[3]);
+  // patches: the eyes when blinking, the mouth shape when talking (patch px: top-down, in its frame's pixels -> frame uv)
+  function setPatch(frame, hi, rect, cell, flag, name) {
+    const src = hi || frame;
+    const p = name ? src.patches?.[name] : null;
+    if (!p) { rect.copy(NONE); return; }
+    const r = frame.rect, fw = r[2] - r[0], fh = r[3] - r[1];
+    const ppm = hi ? meta.hiPpm : meta.ppm;
+    const fx0 = hi ? hi.rect[0] : r[0], fy1 = hi ? hi.rect[3] : r[3];
+    const x0 = fx0 + p.px[0] / ppm, y1 = fy1 - p.px[1] / ppm, x1 = x0 + p.px[2] / ppm, y0 = y1 - p.px[3] / ppm;
+    rect.set((x0 - r[0]) / fw, (y0 - r[1]) / fh, (x1 - x0) / fw, (y1 - y0) / fh);
+    setV4(cell, uvOf(p.cell, !!hi));
+    uniforms.uPatchHi.value.setComponent(flag, hi ? 1 : 0);
+  }
   function apply(frame, mirror, scale) {
     const r = frame.rect, fw = r[2] - r[0], fh = r[3] - r[1];
     uniforms.uRect.value.set(r[0], r[1], fw, fh);
     uniforms.uFlipX.value = (mirror ? -1 : 1) * Math.max(0.0, scale);
-    uniforms.uCell.value.set(...cellUv(frame.cell));
+    setV4(uniforms.uCell.value, uvOf(frame.cell));
     // the hi bust
     const hiTex = st.useHi && frame.hi ? sheet.hi() : null;
     const hi = hiTex ? frame.hi : null;
@@ -217,23 +253,10 @@ export function createCutout(sheet, opts = {}) {
       uniforms.uHiMap.value = hiTex;
       const hr = hi.rect;
       uniforms.uHiRect.value.set((hr[0] - r[0]) / fw, (hr[1] - r[1]) / fh, (hr[2] - hr[0]) / fw, (hr[3] - hr[1]) / fh);
-      uniforms.uHiCell.value.set(...cellUv(hi.cell, meta.hiSize[0], meta.hiSize[1]));
+      setV4(uniforms.uHiCell.value, uvOf(hi.cell, true));
     } else uniforms.uHiRect.value.copy(NONE);
-    // patches: the eyes when blinking, the mouth shape when talking
-    const setPatch = (rect, cell, flag, name) => {
-      const src = hi ? hi : frame;
-      const p = name ? src.patches?.[name] : null;
-      if (!p) { rect.copy(NONE); return; }
-      // patch px (top-down, in its frame's pixels) -> frame uv
-      const ppm = hi ? meta.hiPpm : meta.ppm;
-      const fx0 = hi ? hi.rect[0] : r[0], fy1 = hi ? hi.rect[3] : r[3];
-      const x0 = fx0 + p.px[0] / ppm, y1 = fy1 - p.px[1] / ppm, x1 = x0 + p.px[2] / ppm, y0 = y1 - p.px[3] / ppm;
-      rect.set((x0 - r[0]) / fw, (y0 - r[1]) / fh, (x1 - x0) / fw, (y1 - y0) / fh);
-      cell.set(...(hi ? cellUv(p.cell, meta.hiSize[0], meta.hiSize[1]) : cellUv(p.cell)));
-      uniforms.uPatchHi.value.setComponent(flag, hi ? 1 : 0);
-    };
-    setPatch(uniforms.uP1Rect.value, uniforms.uP1Cell.value, 0, st.face.blink > 0.5 ? "blink" : null);
-    setPatch(uniforms.uP2Rect.value, uniforms.uP2Cell.value, 1, st.face.mouth);
+    setPatch(frame, hi, uniforms.uP1Rect.value, uniforms.uP1Cell.value, 0, st.face.blink > 0.5 ? "blink" : null);
+    setPatch(frame, hi, uniforms.uP2Rect.value, uniforms.uP2Cell.value, 1, st.face.mouth);
   }
 
   const api = {
@@ -260,7 +283,9 @@ export function createCutout(sheet, opts = {}) {
      * changes), advances the loop.
      */
     update(dt, camera = mainCamera) {
+      dt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
       st.time += dt;
+      if (st.fade < 1) { st.fade = Math.min(1, st.fade + dt / o.fadeIn); uniforms.uFade.value = st.fade; }
       st.loopTime += dt;
       uniforms.uBend.value.z = st.time * 1.3;
       let theta = 0, viewHeight = Infinity;
@@ -268,7 +293,7 @@ export function createCutout(sheet, opts = {}) {
         root.updateWorldMatrix(true, false);
         root.matrixWorld.decompose(tmpP, tmpQ, tmpS);
         tmpE.setFromQuaternion(tmpQ, "YXZ");
-        const cp = camera.getWorldPosition ? camera.getWorldPosition(new THREE.Vector3()) : camera;
+        const cp = camera.getWorldPosition ? camera.getWorldPosition(tmpC) : camera;
         theta = viewAngle(tmpE.y, tmpP, cp);
         st.theta = theta;
         const dist = Math.hypot(cp.x - tmpP.x, cp.y - (tmpP.y + 1.5 * tmpS.y), cp.z - tmpP.z);
@@ -276,15 +301,14 @@ export function createCutout(sheet, opts = {}) {
       }
       st.useHi = viewHeight < o.hiBelow;
       let pose = currentPose();
-      let poseViews = viewsFor(pose);
-      if (st.altLoop) poseViews = [...new Set([...poseViews, ...viewsFor(currentPose(st.altLoop))])];
+      const poseViews = st.altLoop ? viewsFor(pose, currentPose(st.altLoop)) : viewsFor(pose);
       const want = selectView(theta, poseViews, st.target, o.hysteresis);
       if (!st.shown) { st.shown = want; st.target = want; }
       if (want.view !== st.target.view || want.mirror !== st.target.mirror) { st.target = want; st.flipT = 0; }
       let scale = 1;
       if (st.flipT >= 0) {
         st.flipT += dt;
-        const fs = flipState(st.flipT, o.flipTime);
+        const fs = flipState(st.flipT, o.flipTime, flip);
         scale = fs.scale;
         if (fs.swapped) st.shown = st.target;
         if (fs.done) st.flipT = -1;

@@ -17,13 +17,17 @@ export function viewAngle(facingYaw, pos, cam) {
   return wrap180((Math.atan2(r, f) * 180) / Math.PI);
 }
 
-/** The drawings a sheet offers: each drawn view as is, and mirrored for the other side (front and back are never mirrored). */
+/** The drawings a sheet offers: each drawn view as is, and mirrored for the other side (front and back are never mirrored). Cached per array. */
+const candidateCache = new WeakMap();
 export function viewCandidates(views) {
+  const cached = candidateCache.get(views);
+  if (cached) return cached;
   const out = [];
   for (const v of views) {
     out.push({ view: v, angle: wrap180(v), mirror: false });
     if (angleDiff(v, 0) > 1 && angleDiff(v, 180) > 1) out.push({ view: v, angle: wrap180(-v), mirror: true });
   }
+  candidateCache.set(views, out);
   return out;
 }
 
@@ -36,7 +40,8 @@ export function selectView(theta, views, current = null, hysteresis = 8) {
   let best = null, bd = Infinity;
   for (const c of cands) { const d = angleDiff(theta, c.angle); if (d < bd - 1e-9) { bd = d; best = c; } }
   if (current) {
-    const cur = cands.find((c) => c.view === current.view && c.mirror === current.mirror);
+    let cur = null;
+    for (const c of cands) if (c.view === current.view && c.mirror === current.mirror) { cur = c; break; }
     if (cur && angleDiff(theta, cur.angle) <= bd + hysteresis) return cur;
   }
   return best;
@@ -44,12 +49,13 @@ export function selectView(theta, views, current = null, hysteresis = 8) {
 
 /**
  * The paper flip (Paper Mario): the card's horizontal scale goes 1 -> 0 -> 1 over `duration` seconds and the drawing is swapped at the
- * middle. Returns { scale (0..1), swapped (the new drawing shows), done }.
+ * middle. Returns { scale (0..1), swapped (the new drawing shows), done } (written into `out` when given: no allocation per frame).
  */
-export function flipState(t, duration = 0.2) {
-  if (t >= duration) return { scale: 1, swapped: true, done: true };
+export function flipState(t, duration = 0.2, out = {}) {
+  if (t >= duration) { out.scale = 1; out.swapped = true; out.done = true; return out; }
   const u = Math.max(0, t) / duration;
-  return { scale: Math.abs(Math.cos(Math.PI * u)), swapped: u >= 0.5, done: false };
+  out.scale = Math.abs(Math.cos(Math.PI * u)); out.swapped = u >= 0.5; out.done = false;
+  return out;
 }
 
 /** Frame index of a loop of `count` drawings at `fps` after `time` seconds; pingPong plays 0 1 2 1 0 1 ... */

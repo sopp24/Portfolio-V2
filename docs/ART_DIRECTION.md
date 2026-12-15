@@ -332,14 +332,17 @@ What makes it, from the most to the least important:
    flower boxes on the shop windows' sills and on every upper-floor sill, lavender, hydrangeas, geraniums and daisies along the facade,
    a bench and flowers under the plane tree (whose crown is repainted as paper billboards; its 3D leaves step aside), street trees along
    the pavements, a small bird on an awning bar, the lamp post and the bench, and butterflies round the flowers. 20 frames, all drawn in
-   code (gouache shapes, a value wash, dry-brush streaks, paper tooth); all original.
+   code (gouache shapes, a value wash, dry-brush streaks, paper tooth); all original. The atlas loads after the shop's first frame (never
+   delays first paint); the floor plants have colliders (`GREENERY_COLLIDERS`, added to the shop's at load); the inside cards dim with
+   the shop lights like the lightmap.
 5. **Painted sky** (`paint.painted_sky`, written to `tex/sky.jpg` by the bake, 2048 x 1024). A clear summer blue (deep at the zenith, paler
    lower), only a narrow warm cream band at the horizon toward the sun, a soft glow, thin strata, big cumulus built from billows (a height
    field of spheres sprouting smaller billows: "cauliflower" tops, flat bases), cel-shaded white: cream-white lit tops, pale grey half
    tones, lavender-grey undersides, a warm rim where the sun is behind them; then painted. Seen over the street and through the windows.
 6. **Sunbeams and dust** (`lighting.js`, medium / high: `quality.bakedShafts`). Soft golden light ribbons from the storefront openings in
    the baked shop (one draw), slow dust motes in them (none on low).
-7. **Grade** (`quality.js PAINTED_LOOK`): contrast 1.24, saturation 1.14, vibrance .24, gently warm highlights (1.05, 1, .92), cool shade.
+7. **Grade** (`quality.js PAINTED_LOOK`): exposure .9, contrast 1.26, saturation 1.14, vibrance .24, gently warm highlights (1.05, 1, .92),
+   cool shade.
 
 Low tier: painted textures, the cel bands (part of the material shader), the sky, the paper cutouts (half-size atlas) and the grade; no edge
 pass, no smoothing, no beams or dust. Rules kept: no real album cover, artist, brand, logo or person; all artwork original; covers, signs

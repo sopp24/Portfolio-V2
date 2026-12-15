@@ -446,7 +446,8 @@ def painted_sky(W=2048, H=1024, sun_dir=(.30, -.36, -.88), seed=9):
         L /= np.linalg.norm(L)
         lit = (n * L).sum(-1)
         depth_in = np.clip((base - Y) / max(hgt, 1), 0, 1)                # 0 at the base .. 1 at the top
-        lit = lit - .5 * (1 - _smooth(.05, .55, depth_in))                # lavender undersides
+        lit = lit + .3                                                    # bright summer cumulus: mostly white, shade only low down
+        lit = lit - .65 * (1 - _smooth(.05, .5, depth_in))               # lavender undersides
         backlit = _smooth(-.2, -.8, L[2])
         rim = (1 - n[..., 2]) ** 1.5 * np.clip((n[..., :2] * L[:2]).sum(-1) * 2, 0, 1) * backlit
         # three soft cel tones

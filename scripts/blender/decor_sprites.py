@@ -622,8 +622,9 @@ def build():
             atlas[y:y + h, x:x + w] = img
         meta["frames"][name] = {"rect": [x, y, w, h], "pivot": pivot}
     rgba = (np.clip(atlas, 0, 1) * 255 + .5).astype(np.uint8)
-    Image.fromarray(rgba, "RGBA").save(os.path.join(OUT, "decor.webp"), quality=86, method=6)
-    Image.fromarray(rgba, "RGBA").resize((W // 2, H // 2), Image.LANCZOS).save(os.path.join(OUT, "decor-1k.webp"), quality=86, method=6)
+    # quality 80 / 76: the gouache flats compress well; the pair stays under 400 KB (decor.webp ~215 KB, decor-1k.webp ~125 KB)
+    Image.fromarray(rgba, "RGBA").save(os.path.join(OUT, "decor.webp"), quality=80, method=6)
+    Image.fromarray(rgba, "RGBA").resize((W // 2, H // 2), Image.LANCZOS).save(os.path.join(OUT, "decor-1k.webp"), quality=76, method=6)
     with open(os.path.join(OUT, "decor.json"), "w") as f:
         json.dump(meta, f, indent=1)
     print(f"[decor] {len(images)} frames, atlas {W}x{H}")

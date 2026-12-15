@@ -23,7 +23,7 @@ import { createPostFX, markCrisp, markNoInk } from "./postfx.js";
 import { createInteraction } from "./interaction.js";
 import { createFloorReflection } from "./reflection.js";
 import { loadBakedShop, captureShopProbe } from "./shop.js";
-import { buildGreenery } from "./greenery.js";
+import { buildGreenery, GREENERY_COLLIDERS } from "./greenery.js";
 import { addContactShadow } from "./kit.js";
 import { createLookControls } from "../controls/look.js";
 import { createWalkControls } from "../controls/walk.js";
@@ -143,6 +143,9 @@ export async function createWorld({ canvas, projects, categories, applications, 
     try { baked = await loadBakedShop(ctx, { onProgress: shopProgress }); } catch (error) { console.warn("Baked shop unavailable: building the procedural shop.", error); }
   }
   ctx.baked = baked;
+  // the paper-cutout floor plants (greenery.js) stand in the walkable area's corners: their footprints join the shop's colliders now (the
+  // cutouts themselves load after the first frame), so the walk controls and the walking customers avoid them from the start
+  if (baked) baked.colliders.push(...GREENERY_COLLIDERS.map((c) => ({ ...c })));
   if (baked) {
     // the realistic shop: neutral blacks (the v2 palette's blacks are navy inks: they read blue next to the baked timber and metal)
     for (const [key, hex] of [["blackMetal", 0x1b1b1c], ["plasticBlack", 0x151515], ["rubber", 0x18181a], ["fabricBlack", 0x161617]]) materials[key]?.color?.setHex(hex);
@@ -216,17 +219,8 @@ export async function createWorld({ canvas, projects, categories, applications, 
     // two planters either side of the door, on the pavement (zinc pots)
     for (const [x, seed] of [[-.28, 3], [1.72, 7]]) buildPlant(ctx, x, 0, ROOM.zFront + .74, 1.7, seed, { pot: 0x5f6462 });
   }
-  // phase 9b: greenery and small life as painted paper cutouts (greenery.js, paper.js); the street's only with the baked exterior
+  // phase 9b: greenery and small life as painted paper cutouts (greenery.js, paper.js) arrive after the first frame (loadGreenery below)
   let greenery = null;
-  try {
-    greenery = await buildGreenery({ quality, exterior: !!baked });
-    scene.add(greenery.inside.group);
-    if (greenery.outside) {
-      scene.add(greenery.outside.group);
-      // the plane tree's crown is repainted as paper billboards: its 3D leaf masses step aside (their shadow stays in the bake)
-      for (const o of baked?.exteriorMeshes || []) if (o.userData.bakedMaterial === "x_leaves") { o.visible = false; o.userData.paperHidden = true; }
-    }
-  } catch (error) { console.warn("Paper decor unavailable.", error); }
   progress("props");
   await nextFrame();
 
@@ -241,8 +235,6 @@ export async function createWorld({ canvas, projects, categories, applications, 
   progress("batch");
 
   const lighting = buildLighting(ctx);
-  // the paper cutouts inside follow the shop lights like the lightmap (shop.js: .26 + .74 x level); the street ones keep the daylight
-  if (greenery) ctx.updaters.push((dt, t) => { greenery.update(t); greenery.inside.setLevel(.3 + .7 * (lighting.getLevel?.() ?? 1)); });
   progress("lighting");
   // Baked shop: the image-based light of everything dynamic is the lit shop itself (one cube capture, lights and neon on), not the daylight
   // stand-in; the street outside keeps the daylight one.
@@ -412,8 +404,34 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // baked shop: what is only visible through the storefront (see the render loop)
   const STOREFRONT_BOX = new THREE.Box3(new THREE.Vector3(ROOM.x0 - .3, 0, ROOM.zFront - .05), new THREE.Vector3(ROOM.x1 + .3, 3.1, ROOM.zFront + .35));
   const outsideFrustum = new THREE.Frustum(), outsideMat = new THREE.Matrix4();
-  const outsideObjects = baked ? [...baked.exteriorMeshes, room.exterior, room.sky, greenery?.outside?.group].filter((o) => o && !o.userData.paperHidden) : [];
+  const outsideObjects = baked ? [...baked.exteriorMeshes, room.exterior, room.sky].filter(Boolean) : [];
   let outsideShown = true;
+
+  // Paper-cutout greenery (phase 9b): an extra, loaded once the shop has drawn its first frame so it never delays first paint (one ~220 KB
+  // atlas). The street layer joins the meshes skipped when the storefront is out of view; the street's only with the baked exterior.
+  let greeneryRequested = false;
+  function loadGreenery() {
+    greeneryRequested = true;
+    buildGreenery({ quality, exterior: !!baked }).then((g) => {
+      if (disposed) { g.dispose(); return; }
+      greenery = g;
+      scene.add(g.inside.group);
+      if (g.outside) {
+        scene.add(g.outside.group);
+        g.outside.group.visible = outsideShown;
+        outsideObjects.push(g.outside.group);
+        // the plane tree's crown is repainted as paper billboards: its 3D leaf masses step aside (their shadow stays in the bake)
+        for (const o of baked?.exteriorMeshes || []) {
+          if (o.userData.bakedMaterial !== "x_leaves") continue;
+          o.visible = false;
+          const i = outsideObjects.indexOf(o);
+          if (i >= 0) outsideObjects.splice(i, 1);
+        }
+      }
+      // the cutouts inside follow the shop lights like the lightmap (shop.js: .26 + .74 x level); the street ones keep the daylight
+      ctx.updaters.push((dt, t) => { g.update(t); g.inside.setLevel(.3 + .7 * (lighting.getLevel?.() ?? 1)); });
+    }).catch((error) => console.warn("Paper decor unavailable.", error));
+  }
 
   const cues = [];
   function schedule(delay, name) { cues.push({ at: state.elapsed + delay, name }); }
@@ -673,6 +691,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     renderer.shadowMap.needsUpdate = (shadowFrame++ % (quality.shadowEvery || 1)) === 0;
     renderer.info.reset();
     postfx.render(dt, elapsed);
+    if (!greeneryRequested) loadGreenery();
     adapt(dt);
   }
 
