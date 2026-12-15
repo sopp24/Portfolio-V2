@@ -67,7 +67,7 @@ price tags may keep a marker face only if it clearly adds value; otherwise use J
   and cards on the crates (§8), sticker accents, game-hub clarity: interactive objects must remain readable (no clutter that hides records).
 - **Perf**: keep the three tiers (high / medium / low). New effects must be gated by tier.
 
-## 6. Characters — phase-8 cast (anime style, same outfits)
+## 6. Characters — phase-8 cast (anime style, same outfits), painted as film cels in phase 9
 
 The cast keeps its people and outfits (phase 5, from the owner's outfit references `images/{26.jpg, 32.jpg, 33.webp}` and shop renders
 `images/{35, 27, 30}.jpg`) and is redrawn as **anime characters** that belong in the soft, painted shop of §10: clean shapes, drawn faces,
@@ -79,6 +79,20 @@ matched), nobody is named or identified anywhere (code, docs, commit text), no c
 no existing anime character is copied. No real brand logos or marks (the sneakers carry a plain red side panel, the pins are a round badge
 and a star).
 
+**Phase 9: cels of a hand-painted animated feature, golden late afternoon (`docs/CHARACTERS.md` "Film cel pass").** The shop is now a
+playable hand-painted film (soft painted feature look, golden low sun through the storefront); the characters are its cels:
+- Light: ONE key per character (all scene lights gathered into one direction and colour; light from opposite sides becomes flat ambient),
+  **two tones** (lit / shade) with a soft but defined, slightly painted terminator, plus a core shadow on large cloth forms only: never more
+  than three tones. Shade = the local colour shifted cool / violet and a little more saturated (warm rose on skin), never grey or black; a
+  warm **golden rim** on the key side of the silhouette. Skin very soft and warm, two tones, a soft blush. Hair shades as one mass.
+- Line: the outline is inked **#3a2628** tinted towards the local colour; boldest on the hair (the silhouette), thin on the face; constant in
+  pixels near, thinner with distance. Every character mesh carries `userData.noInk`: the environment's ink pass skips them (no double line).
+- Faces: feature animation rather than gacha: moderately sized eyes, a simple iris with one clear catch-light (and a small second one),
+  a clean upper lid line (a small flick for customer B, none for the men), a hint of lower lid, expressive brows, a small nose tick, a soft
+  blush. The features are projected partly towards the camera, so they hold their shape at strong side angles.
+- Staging: the customers face the walls; now and then they turn to the room (A glances over his shoulder, B looks at a CD she took from
+  the shelf, then up at the room), so the visitor sees them in three-quarter view.
+
 **Anime treatment (all characters, `docs/CHARACTERS.md` "Anime pass").**
 - Proportions: elegant and stylised: a slightly larger cranium, a smooth face front with no sockets, soft cheeks, a clean jaw tapering to a
   soft chin, a small nose, simple ears, a slender neck; real adult body proportions are kept (no chibi).
@@ -86,11 +100,11 @@ and a star).
   two highlights that follow the iris, a strong upper lash line with a flick, a lighter lower lash line, a double-lid crease; expressive
   tapered brows; a small nose tick; a mouth line that opens into talking shapes (visemes, tongue, upper teeth) and curves into a smile; a
   light blush. Blink and eye tracking as before.
-- Hair: bold shaped locks (pointed leaves on a soft mass) or clean curl clusters, an anime highlight band (a jagged ring on the crown).
-- Shading: soft painted cel ramps (2-3 tones per light, warm light / cool shade on clothes and hair, warm shade on skin), a flat ambient
-  from the shop's probe, a gentle rim, stepped highlights on leather and metal only.
-- Line: a thin inverted-hull outline coloured from the surface (dark and saturated, warm-tinted like the shop's ink lines, never black),
-  constant in pixels, clamped in metres, hidden in creases; one extra draw per character (off for the customers on the low tier).
+- Hair: bold shaped clumps on a thin mass or clean curl clusters, a soft painted sheen on the crown (lit side only).
+- Shading: see phase 9 above (one key, two tones + core shadow, violet shade, golden rim), a flat ambient from the shop's probe, stepped
+  highlights on leather and metal only.
+- Line: an inverted-hull outline (#3a2628 tinted to the local colour, never black), constant in pixels, clamped in metres, hidden in
+  creases; one extra draw per character (off for the customers on the low tier).
 - Clothes: the phase-5 sculpts with flatter colours (baked AO scaled down) and simpler folds; prints (gingham, dots), stripes and patterns kept.
 
 ### 6.1 The shopkeeper (the shop's AI host, behind the counter; framed close in the chat)
@@ -105,15 +119,17 @@ and a star).
 ### 6.2 Customer A (decor, browsing the crates) — a slim young man
 - Outfit unchanged: boxy stone-washed denim jacket (stand collar, yoke, flap pockets, buttons), cuffs rolled over a pale dotted lining, two
   generic pins; pale blue / white check shirt over a dark red tee; high-waisted straight jeans, dark belt; white sneakers, plain red band.
-- Anime design (original): fair skin with a light blush; open, curious eyes with hazel-green irises; softly arched brows; brown hair as an
-  anime cut: a soft volume swept back from a parting on his left, six pointed locks swept across the forehead, side locks over the temples,
-  pointed locks at the nape.
+- Anime design (original): fair skin with a light blush; open, curious eyes with hazel-green irises; softly arched brows; swept brown 1980s
+  hair in a few large clumps (no helmet): from a parting on his left the top sweeps up, back and to his right, the tips lifting off the
+  crown; a messy, slightly wind-swept fringe across the forehead (one clump lifted at his right temple); sides brushed back over the ears;
+  flicked ends at the nape.
 
 ### 6.3 Customer B (decor, at the wall shelves / CD cubes) — a woman
 - Outfit unchanged: mustard-yellow cropped blazer (notched lapels, one button, flap pockets, sleeves pushed up) over a white tank;
   light-blue high-waisted jeans, slim tan belt; brown ankle boots; small gold hoops.
-- Anime design (original): warm medium-brown skin with a light blush; big warm eyes with dark-brown irises, full upper lashes with a lifted
-  flick; softly arched brows; big curly honey-brown hair as large round curl clusters with plump ringlets at the outline, darker roots.
+- Anime design (original): warm medium-brown skin with a light blush; warm eyes with dark-brown irises, a clean upper lash line with a small
+  lifted flick; softly arched brows; big curly honey-brown hair as large round curl clusters with plump ringlets at the outline, darker
+  roots, brought forward and lower so the curls frame the face (a curly fringe over the top of the forehead, fuller temples).
 
 ### 6.4 Street walkers
 Three passers-by in the same treatment at very low cost (~6-7k triangles, ~100 KB each): bold, simple drawn faces that read from the
@@ -271,3 +287,54 @@ ring tiles) was already in the shop.
 
 Rules kept: no real album cover, artist, brand, logo or person; all artwork original (`artwork.js`); project covers crisp; nothing
 invented about the owner; `src/data/*` unchanged.
+
+## 11. Phase 9: playable animated film, golden afternoon (environment)
+
+> Status: implemented (December 2026). The owner asked to "redo the record shop in 2D, but one I can move through in 3D, like an animated
+> game", pointing at a painted animated-film poster, and chose **"playable animated film"**: the shop stays real 3D and walkable, but every
+> angle should read like a hand-painted frame of a high-end 2D animated feature (painted backgrounds + cel-shaded animation, the look of
+> painted-anime role-playing games), lit by a **golden late afternoon**. Only the general painting style is taken (soft painted light, lush
+> colour, painted clouds): no character, creature, building, prop, frame or logo of any studio or film; every element is the shop's own.
+> The characters' side of the look (their own cel shading and outline) is the characters workstream (§6, `docs/CHARACTERS.md`).
+
+What makes it, from the most to the least important:
+
+1. **Golden-hour light, baked** (`scripts/blender/build_shop.py`, `exterior.py`). A low sun (~16° above the horizon, `SUN_DIR`
+   `[.288, -.276, -.917]` = `lighting.js DAY_SUN.direction`), golden (linear `(1, .58, .27)`, ~#ffb46a) and strong (28 W/m²: a low sun
+   gives little to a floor), comes straight in through the storefront and lights the inside AND the outside (no light linking any more):
+   long window-and-mullion patches stretch down both aisles, the island's base and the right wall run catch the sun, the awnings cut the top
+   of the beams. The sky's light is tinted violet-blue (`SKY_TINT (.62, .66, 1)`, ~#6c6fa8 against the sun), so everything the sun misses
+   sits in cool shade, with the warm bounce of the sunlit floor. Track spots (140 → 55 W) and tubes (emission 6 → 2.2) are kept but dimmer:
+   the sun leads. Outside: the storefront is front-lit gold, the tree and the awning arms throw long shadows, the facades across the street
+   (unlit, pre-shaded) are tinted cool (backlit) and left out of the bake (they shaded the storefront).
+2. **Cel light** (`src/scene/shop.js PAINT_LIGHT`). The baked irradiance is pulled into three soft bands (shadow / half / lit) with soft
+   smoothstep edges (no posterisation steps) and a little of each band's own gradient kept, shadows tinted violet-blue, half tones neutral,
+   the sun band warm; the deepest shade gets a cool lift. The same ramp lights the records in the crates (light volume) and, through the probe,
+   the dynamic props. PBR realism is removed: no real-time specular glints on painted surfaces, environment reflections cut to a hint
+   (sealed floor, glass, vinyl), clearcoat on props mostly off (`world.js celMaterial`).
+3. **Hand-drawn ink** (`src/scene/postfx.js INK_GLSL`, medium / high). A coloured line, warm plum-brown (#3a2628) tinted by the local hue,
+   on the NEAR side of every depth break (the line belongs to the object in front, like a contour drawn round it), thicker on silhouettes
+   (`edgeThick` x the crease width, thinner with distance) and thin and light on creases (none on text and artwork), fading out at 10-12 m.
+   Its pressure wobbles with a low-frequency noise of the world position reconstructed from the depth, so the irregularity is drawn on the
+   objects and never crawls when the camera turns or walks. On medium at rest it is drawn inside the TAA resolve, so the lines are
+   temporally anti-aliased instead of shimmering with the sub-pixel jitter. The phase-8 Kuwahara smoothing is halved (it fought the clean
+   cel planes). Contract with the characters: meshes with `userData.noInk` (the characters draw their own #3a2628 outline) write alpha .25
+   (`markNoInk`) and get neither smoothing nor ink, not even on the background pixels round them; `markCrisp` (covers, signs, cards, posters)
+   keeps its text sharp (no smoothing, no crease lines).
+4. **Painted surfaces** (`scripts/blender/paint.py`). Flatter fields (stronger flatten, broader Kuwahara, wood grain dragged into long
+   strokes: `smear`), soft visible brush strokes (`stroke2`), painted bevels (a warm highlight on the upper-left of every drawn edge, a cool
+   crevice on the other side: tile rings and joints, planks, bricks, pavement), a slightly higher saturation, warm lights / cool darks
+   (`warmcool`).
+5. **Painted sky** (`paint.painted_sky`, written to `tex/sky.jpg` by the bake, 2048 x 1024). A warm-cream-to-soft-blue gradient, warmer
+   and brighter toward the sun, a wide soft glow (no disc), thin warm strata near the horizon and big cumulus built from billows (a height
+   field of spheres sprouting smaller billows, "cauliflower" tops, flat bases), cel-shaded in three soft tones: warm cream tops, peach half
+   tones, lavender undersides, a warm rim where the sun is behind them; then painted (Kuwahara + dabs). Seen through the storefront and above
+   the courtyard behind the back window.
+6. **Sunbeams and dust** (`lighting.js`, medium / high: `quality.bakedShafts`). The additive light ribbons from the storefront openings
+   are back in the baked shop, golden and soft (one draw), with slow dust motes drifting in them (none on low).
+7. **Grade** (`quality.js PAINTED_LOOK`): more contrast and colour than phase 8 (contrast 1.26, saturation 1.16, vibrance .24), warm
+   highlights, violet shade.
+
+Low tier: painted textures, the cel bands (they are part of the material shader), the sky and the grade; no ink, no smoothing, no beams or
+dust. Rules kept: no real album cover, artist, brand, logo or person; all artwork original; covers, signs and text crisp; `src/data/*`
+unchanged.

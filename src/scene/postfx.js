@@ -16,6 +16,89 @@
 import * as THREE from "three";
 import { EffectComposer, RenderPass, UnrealBloomPass, GTAOPass, BokehPass, ShaderPass, SMAAPass } from "three-addons";
 
+// ---------------------------------------------------------------------------------------------
+// Phase 9 ink ("playable animated film"): shared by the grade pass and the TAA resolve. On medium at rest the TAA resolve draws it on
+// the jittered frame, so the lines are temporally anti-aliased like the rest of the image (drawn in the grade, they would shimmer with
+// the sub-pixel jitter); otherwise (camera moving, high with MSAA) the grade draws it.
+const INK_GLSL = /* glsl */`
+    uniform sampler2D tDepth;
+    uniform float uNear, uFar, uEdge, uEdgeWidth, uEdgeFar, uEdgeThick;
+    uniform vec3 uEdgeTint;
+    uniform mat4 uInvProj, uCamWorld;
+    uniform vec2 uInkRes;
+    float inkHash(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * .1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+    // view-space distance from the depth buffer (its reciprocal is linear in screen space on any plane: its second difference is ~0 on
+    // flat surfaces and peaks on creases, so creases are found without a normal buffer)
+    float inkViewZ(vec2 uv) {
+      float d = texture2D(tDepth, uv).x * 2. - 1.;
+      return 2. * uNear * uFar / (uFar + uNear - d * (uFar - uNear));
+    }
+    // ---- ink (phase 9): a hand-drawn line, coloured, thick on silhouettes, thin on creases ------------------------------
+    // The line sits on the NEAR side of a depth break (it belongs to the object in front, like a contour drawn round it), so a mesh
+    // excluded from the ink (alpha < .35: the characters draw their own outline) never gets a line, not even on the background
+    // pixels round it. Pressure (opacity) wobbles with a low-frequency noise of the WORLD position (reconstructed from the depth), so
+    // the irregularity is drawn on the objects and does not crawl when the camera turns or walks.
+    float vnoise(vec3 p) {
+      vec3 i = floor(p), f = fract(p);
+      f = f * f * (3. - 2. * f);
+      float k0 = i.z * 17.13, k1 = (i.z + 1.) * 17.13;
+      float a = mix(mix(inkHash(i.xy + k0), inkHash(i.xy + vec2(1., 0.) + k0), f.x), mix(inkHash(i.xy + vec2(0., 1.) + k0), inkHash(i.xy + vec2(1., 1.) + k0), f.x), f.y);
+      float b = mix(mix(inkHash(i.xy + k1), inkHash(i.xy + vec2(1., 0.) + k1), f.x), mix(inkHash(i.xy + vec2(0., 1.) + k1), inkHash(i.xy + vec2(1., 1.) + k1), f.x), f.y);
+      return mix(a, b, f.z);
+    }
+    vec3 worldAt(vec2 uv) {
+      vec4 v = uInvProj * vec4(uv * 2. - 1., texture2D(tDepth, uv).x * 2. - 1., 1.);
+      return (uCamWorld * vec4(v.xyz / v.w, 1.)).xyz;
+    }
+    // 0..1 ink coverage at this pixel
+    float inkLines(vec2 uv, float crisp, out float zC) {
+      zC = inkViewZ(uv);
+      if (zC > uFar * .9) return 0.;
+      float fade = 1. - smoothstep(uEdgeFar, uEdgeFar * 2., zC);
+      if (fade <= 0.) return 0.;
+      // thin taps (creases, ~1 px) and wide taps (silhouettes, uEdgeThick x; thinner with distance)
+      vec2 px = uEdgeWidth / uInkRes;
+      float zL = inkViewZ(uv - vec2(px.x, 0.)), zR = inkViewZ(uv + vec2(px.x, 0.)), zD = inkViewZ(uv - vec2(0., px.y)), zU = inkViewZ(uv + vec2(0., px.y));
+      vec2 pw = px * uEdgeThick * mix(1., .55, smoothstep(2., 8., zC));
+      float wL = inkViewZ(uv - vec2(pw.x, 0.)), wR = inkViewZ(uv + vec2(pw.x, 0.)), wD = inkViewZ(uv - vec2(0., pw.y)), wU = inkViewZ(uv + vec2(0., pw.y));
+      // silhouette: a neighbour clearly FARTHER than this pixel (relative step: reads the same near and far)
+      float far1 = max(max(zL, zR), max(zD, zU)), far2 = max(max(wL, wR), max(wD, wU));
+      float sil = max(smoothstep(.04, .1, (far1 - zC) / zC), smoothstep(.05, .12, (far2 - zC) / zC) * .85);
+      // crease: second difference of 1/z (zero on planes, peaks on folds); thin and lighter, none on text and artwork
+      float iC = 1. / zC;
+      float lap = (abs(1. / zL + 1. / zR - 2. * iC) + abs(1. / zD + 1. / zU - 2. * iC)) / iC;
+      float crease = smoothstep(.008, .024, lap) * (1. - sil) * (1. - crisp);
+      float ink = max(sil, crease * .5);
+      if (ink <= .001) return 0.;
+      vec3 wp = worldAt(uv);
+      ink *= (.7 + .3 * smoothstep(.2, .7, vnoise(wp * 2.3))) * (.86 + .14 * vnoise(wp * 7.1 + 13.7));
+      return ink * fade;
+    }
+    // the ink over a colour: the base plum-brown tinted by the local hue (a darker, saturated version of the colour it outlines).
+    // alpha = the scene target's mask (markCrisp .5: no crease lines; markNoInk .25: no line at all)
+    vec3 applyInk(vec3 hdr, vec2 uv, float alpha) {
+      if (uEdge < .001 || alpha < .35) return hdr;
+      float crisp = 1. - smoothstep(.6, .9, alpha);
+      float zC;
+      float ink = inkLines(uv, crisp, zC) * uEdge;
+      if (ink <= .001) return hdr;
+      float l = dot(hdr, vec3(.2126, .7152, .0722));
+      vec3 hue = clamp(hdr / (l + .06), 0., 2.5);
+      vec3 inkCol = uEdgeTint * mix(vec3(1.), hue, .45);
+      return mix(hdr, inkCol, clamp(ink, 0., 1.));
+    }
+`;
+const INK_UNIFORMS = () => ({
+  tDepth: { value: null }, uNear: { value: .08 }, uFar: { value: 120 }, uEdge: { value: 0 }, uEdgeWidth: { value: 1 }, uEdgeFar: { value: 9 },
+  uEdgeThick: { value: 2 }, uEdgeTint: { value: new THREE.Color(.042, .019, .021) }, uInvProj: { value: new THREE.Matrix4() },
+  uCamWorld: { value: new THREE.Matrix4() }, uInkRes: { value: new THREE.Vector2(1, 1) }
+});
+const INK_KEYS = Object.keys(INK_UNIFORMS());
+
 const GradeShader = {
   name: "StoreGrade",
   uniforms: {
@@ -38,16 +121,11 @@ const GradeShader = {
     uAspect: { value: 1 },
     uFade: { value: 1 },
     uResolution: { value: new THREE.Vector2(1, 1) },
-    // paint stage (phase 8)
-    tDepth: { value: null },
-    uNear: { value: .08 },
-    uFar: { value: 120 },
+    // paint stage (phase 8) + ink (phase 9: INK_UNIFORMS)
+    ...INK_UNIFORMS(),
+    uInkDone: { value: 0 },        // 1 when the TAA resolve already drew the ink this frame
     uPaint: { value: 0 },          // Kuwahara smoothing amount (0 = off)
     uPaintRadius: { value: 1 },    // tap spacing in buffer pixels
-    uEdge: { value: 0 },           // ink line strength (0 = off)
-    uEdgeWidth: { value: 1 },      // line sampling distance in buffer pixels
-    uEdgeTint: { value: new THREE.Color(.42, .33, .38) },   // lines = local colour x tint (a warm plum-brown, not black)
-    uEdgeFar: { value: 9 },        // lines fade out from here (metres) to 2x
     uPaper: { value: 0 },          // paper / canvas tooth
     uPaperScale: { value: 1 }
   },
@@ -59,10 +137,9 @@ const GradeShader = {
     uniform float uTime, uExposure, uContrast, uPivot, uSat, uVibrance, uCurve, uGrain, uGrainAnim, uVignette, uSharpen, uFxaa, uAspect, uFade;
     uniform vec3 uShadowTint, uHighlightTint, uBlack;
     uniform vec2 uResolution;
-    uniform sampler2D tDepth;
-    uniform float uNear, uFar, uPaint, uPaintRadius, uEdge, uEdgeWidth, uEdgeFar, uPaper, uPaperScale;
-    uniform vec3 uEdgeTint;
+    uniform float uPaint, uPaintRadius, uPaper, uPaperScale, uInkDone;
     varying vec2 vUv;
+    ${INK_GLSL}
     const vec3 LUMA = vec3(.2126, .7152, .0722);
 
     float hash(vec2 p) {
@@ -110,12 +187,6 @@ const GradeShader = {
       return uncomp((lB < lMin || lB > lMax) ? a : b);
     }
     // ---- paint stage -------------------------------------------------------------------------------
-    // view-space distance from the depth buffer, and its reciprocal (linear in screen space on any plane: its second difference is ~0 on
-    // flat surfaces and peaks on creases, so creases can be found without a normal buffer)
-    float viewZ(vec2 uv) {
-      float d = texture2D(tDepth, uv).x * 2. - 1.;
-      return 2. * uNear * uFar / (uFar + uNear - d * (uFar - uNear));
-    }
     // generalised Kuwahara, four quadrants of four bilinear taps (each tap averages 2x2 texels), weighted toward the flattest quadrant
     vec3 kuwahara(vec2 uv, vec3 center) {
       vec2 px = uPaintRadius / uResolution;
@@ -134,21 +205,6 @@ const GradeShader = {
         acc += m * w; wsum += w;
       }
       return uncomp(acc / wsum);
-    }
-    // ink lines: depth silhouettes and creases, 0..1
-    float inkLines(vec2 uv, out float zC) {
-      vec2 px = uEdgeWidth / uResolution;
-      zC = viewZ(uv);
-      float zL = viewZ(uv - vec2(px.x, 0.)), zR = viewZ(uv + vec2(px.x, 0.)), zD = viewZ(uv - vec2(0., px.y)), zU = viewZ(uv + vec2(0., px.y));
-      // silhouette: a step in distance, relative to the distance (so it reads the same near and far)
-      float jump = max(max(abs(zL - zC), abs(zR - zC)), max(abs(zD - zC), abs(zU - zC))) / zC;
-      float sil = smoothstep(.035, .09, jump);
-      // crease: second difference of 1/z (zero on planes)
-      float iC = 1. / zC;
-      float lap = (abs(1. / zL + 1. / zR - 2. * iC) + abs(1. / zD + 1. / zU - 2. * iC)) / iC;
-      float crease = smoothstep(.006, .02, lap) * (1. - sil);
-      float fade = 1. - smoothstep(uEdgeFar, uEdgeFar * 2., zC);
-      return max(sil, crease * .55) * fade * step(zC, uFar * .9);
     }
     // paper / canvas tooth: fine fibres + a soft mottled wash, static on screen (the image is painted on it)
     float paper(vec2 frag) {
@@ -188,14 +244,12 @@ const GradeShader = {
     void main() {
       vec4 src = texture2D(tDiffuse, vUv);
       vec3 hdr = src.rgb;
-      float crisp = 1. - smoothstep(.6, .9, src.a);                       // covers, signs, cards, posters (markCrisp): no smoothing
+      // the mask in the scene target's alpha: 1 = painted, .5 = crisp (markCrisp: covers, signs, cards, posters: no smoothing, no crease
+      // lines), .25 = no ink (markNoInk: the characters, which draw their own outline: no smoothing, no line; see applyInk)
+      float crisp = 1. - smoothstep(.6, .9, src.a);
       if (uFxaa > .5) hdr = fxaaLite(vUv, hdr);
       if (uPaint > .001 && crisp < .99) hdr = mix(hdr, kuwahara(vUv, hdr), uPaint * (1. - crisp));
-      if (uEdge > .001) {
-        float zC;
-        float ink = inkLines(vUv, zC) * uEdge;
-        hdr *= mix(vec3(1.), uEdgeTint, ink);
-      }
+      if (uInkDone < .5) hdr = applyInk(hdr, vUv, src.a);               // (medium at rest: already drawn in the TAA resolve)
       vec3 c = grade(hdr);
       if (uSharpen > .001) {
         // luminance-only unsharp mask in a display-like (compressed) domain: 4 extra taps, no colour fringes, no halo on HDR highlights
@@ -231,14 +285,16 @@ const GradeShader = {
 // neighbourhood before blending. When the camera moves, the pass is skipped (zero cost) and the grade's FXAA-lite takes over.
 // Cost while active: one 9-tap resolve + one copy at full resolution (no extra scene pass).
 const TAA_SHADER = {
-  uniforms: { tCurrent: { value: null }, tHistory: { value: null }, uTexel: { value: new THREE.Vector2() }, uWeight: { value: 1 } },
+  uniforms: { tCurrent: { value: null }, tHistory: { value: null }, uTexel: { value: new THREE.Vector2() }, uWeight: { value: 1 }, ...INK_UNIFORMS() },
   vertexShader: /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
   fragmentShader: /* glsl */`
     uniform sampler2D tCurrent, tHistory; uniform vec2 uTexel; uniform float uWeight; varying vec2 vUv;
+    ${INK_GLSL}
     vec3 comp(vec3 c) { return c / (1. + max(c.r, max(c.g, c.b))); }
     vec3 uncomp(vec3 c) { return c / (1. - min(max(c.r, max(c.g, c.b)), .995)); }
     void main() {
       vec4 cur4 = texture2D(tCurrent, vUv);
+      cur4.rgb = applyInk(cur4.rgb, vUv, cur4.a);
       vec3 cur = comp(cur4.rgb);
       if (uWeight > .999) { gl_FragColor = vec4(uncomp(cur), cur4.a); return; }
       vec3 mn = cur, mx = cur;
@@ -266,7 +322,7 @@ function createTAAPass() {
   let a = new THREE.WebGLRenderTarget(2, 2, opts), b = new THREE.WebGLRenderTarget(2, 2, opts);
   const pass = {
     enabled: true, needsSwap: true, clear: false, renderToScreen: false,
-    active: false, weight: 1,
+    active: false, weight: 1, uniforms: resolve.uniforms,
     setSize(w, h) { a.setSize(w, h); b.setSize(w, h); resolve.uniforms.uTexel.value.set(1 / w, 1 / h); pass.reset(); },
     reset() { pass.valid = false; },
     valid: false,
@@ -300,6 +356,22 @@ export function markCrisp(material) {
     shader.fragmentShader = shader.fragmentShader.replace(/}\s*$/, "\tgl_FragColor.a = 0.5;\n}");
   };
   material.customProgramCacheKey = () => (prevKey ? prevKey() : "") + "|crisp";
+  material.needsUpdate = true;
+  return material;
+}
+
+// The no-ink mask (phase 9): meshes flagged `userData.noInk` (the characters, which draw their own outline in #3a2628) write
+// alpha = 0.25 into the scene target: the paint stage neither smooths nor outlines them (postfx grade: noInk). Like markCrisp, opaque
+// materials only (a transparent one's alpha is its coverage).
+export function markNoInk(material) {
+  if (!material || material.userData.noInkMarked || material.transparent) return material;
+  material.userData.noInkMarked = true;
+  const prev = material.onBeforeCompile, prevKey = material.customProgramCacheKey?.bind(material);
+  material.onBeforeCompile = (shader, renderer) => {
+    prev?.call(material, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace(/}\s*$/, "\tgl_FragColor.a = 0.25;\n}");
+  };
+  material.customProgramCacheKey = () => (prevKey ? prevKey() : "") + "|noink";
   material.needsUpdate = true;
   return material;
 }
@@ -381,6 +453,7 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
   const grade = new ShaderPass(GradeShader);
   composer.addPass(grade);
   grade.uniforms.uResolution.value.set(width * pixelRatio, height * pixelRatio);
+  grade.uniforms.uInkRes.value.set(width * pixelRatio, height * pixelRatio);
   grade.uniforms.uAspect.value = width / height;
   grade.uniforms.uSharpen.value = quality.sharpen || 0;
   grade.uniforms.uFxaa.value = quality.fxaa ? 1 : 0;
@@ -397,6 +470,7 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
     u.uPaint.value = paintBase; u.uPaintRadius.value = (paint.radius || 1) * Math.max(1, pixelRatio / 1.5);
     u.uEdge.value = paint.edge || 0; u.uEdgeWidth.value = Math.max(1, pixelRatio * (paint.edgeWidth || .75));
     u.uEdgeFar.value = paint.edgeFar || 9;
+    u.uEdgeThick.value = paint.edgeThick || 2;
   }
   grade.uniforms.uPaper.value = quality.paper || 0;
   grade.uniforms.uPaperScale.value = 1 / Math.max(1, pixelRatio);
@@ -420,6 +494,7 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
       if (paint) {
         grade.uniforms.tDepth.value = sceneDepth;
         grade.uniforms.uNear.value = camera.near; grade.uniforms.uFar.value = camera.far;
+        grade.uniforms.uInvProj.value.copy(camera.projectionMatrixInverse); grade.uniforms.uCamWorld.value.copy(camera.matrixWorld);
         // the depth-of-field pass (high, held record) rewrites the alpha: no smoothing while it runs, so the record in hand stays crisp
         grade.uniforms.uPaint.value = state.dof > .02 ? 0 : paintBase;
         if (paint.edge && !sceneDepth) grade.uniforms.uEdge.value = 0; else if (paint.edge) grade.uniforms.uEdge.value = paint.edge;
@@ -441,6 +516,11 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
       taaPrevQ.copy(taaQ); taaPrevFov = camera.fov; taaPrevP.copy(taaP);
       taaStill = motion < .08 ? taaStill + 1 : 0;
       taa.active = taaStill >= 2;
+      // the ink rides in the TAA resolve while it runs (temporally anti-aliased lines), in the grade otherwise
+      const inkInTaa = taa.active && grade.uniforms.uEdge.value > 0;
+      for (const k of INK_KEYS) taa.uniforms[k].value = grade.uniforms[k].value;
+      if (!inkInTaa) taa.uniforms.uEdge.value = 0;
+      grade.uniforms.uInkDone.value = inkInTaa ? 1 : 0;
       if (taa.active) {
         taaFrames = taa.valid ? taaFrames + 1 : 0;
         taa.weight = Math.max(1 / (taaFrames + 1), .1);
@@ -459,6 +539,7 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
       composer.setPixelRatio(ratio);
       composer.setSize(w, h);
       grade.uniforms.uResolution.value.set(w * ratio, h * ratio);
+      grade.uniforms.uInkRes.value.set(w * ratio, h * ratio);
       if (paint) { grade.uniforms.uPaintRadius.value = (paint.radius || 1) * Math.max(1, ratio / 1.5); grade.uniforms.uEdgeWidth.value = Math.max(1, ratio * (paint.edgeWidth || .75)); }
       grade.uniforms.uPaperScale.value = 1 / Math.max(1, ratio);
       grade.uniforms.uAspect.value = w / h;

@@ -132,8 +132,10 @@ export function animeHair(ctx, o) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// CUSTOMER A: short brown feathered hair, anime cut: a soft volume on top swept back from a parting on his left, a fringe of pointed locks
-// across the forehead (down to the brows, swept to his right), side locks over the temples and the tops of the ears, pointed locks at the nape.
+// CUSTOMER A (phase 9): swept brown 1980s hair in a FEW LARGE CLUMPS (a thin mass under them, not a helmet): from a parting on his left the
+// top sweeps up, back and to his right in broad clumps whose tips lift off the crown (the silhouette breaks); a messy, slightly wind-swept
+// fringe of uneven clumps falls across the forehead to his right (one lifted by the wind, one short wisp at the parting); the sides are
+// brushed back over the ears; uneven clumps at the back and flicked ends at the nape.
 // ---------------------------------------------------------------------------------------------
 export function animeSweptHair(ctx, { base, dark, light, seed = 3 } = {}) {
   const rand = rng(seed);
@@ -144,33 +146,40 @@ export function animeSweptHair(ctx, { base, dark, light, seed = 3 } = {}) {
     const yf = 0.064 - 0.02 * (ax / 0.06) ** 2, ys = 0.016, yb = -0.05 + Math.max(0, ax - 0.045) * 1.2;
     return wf * yf + wb * yb + (1 - wf - wb) * ys;
   };
-  const locks = [];
-  // the fringe: six pointed locks hanging from under the front of the mass over the forehead, swept to his right, tips near the brows
-  for (let i = 0; i < 6; i++) {
-    const a0 = 36 - i * 13.5 + j(2);
-    const tipEl = -3 + (i % 2) * 5 + (i === 0 || i === 5 ? 4 : 0) + j(2);
-    locks.push([[[a0 + 4, 52], [a0, 38], [a0 - 5 - i, 22], [a0 - 10 - i * 1.6, tipEl]], 0.0125 * (0.9 + 0.2 * rand()), 0.0042, { on: "skin", lift: 0.8, flick: 0.0016, tip: 0.03 }]);
-  }
-  // side locks over the temples, in front of the ears, and over the tops of the ears
+  const M = { on: "mass" }, K = { on: "skin" };
+  // (elevations are measured from the skull centre: the front hairline is at about 22 deg, the brows at about -10 deg)
+  const locks = [
+    // the fringe: uneven clumps across the forehead to his right, tips at different heights above the brows
+    [[[42, 50], [32, 36], [20, 22], [9, 9], [2, 3]], 0.019, 0.0046, { ...K, lift: 0.8, flick: 0.002, tip: 0.05 }],
+    [[[24, 54], [10, 40], [-6, 26], [-20, 13], [-29, 7]], 0.019, 0.005, { ...K, lift: 0.85, flick: 0.003, tip: 0.05 }],
+    [[[6, 56], [-10, 42], [-26, 29], [-40, 18]], 0.017, 0.0048, { ...K, lift: 0.9, flick: 0.004, tip: 0.04 }],
+    // the wind-lifted clump: it leaves the forehead and curls up at his right temple
+    [[[-8, 58], [-24, 46], [-40, 37], [-54, 33]], 0.0145, 0.0046, { ...M, lift: 0.7, flick: 0.009, tip: 0.04 }],
+    // a short wisp at the parting
+    [[[50, 46], [48, 32], [45, 20]], 0.0095, 0.0038, { ...K, lift: 0.8, flick: 0.003, tip: 0.06 }],
+    // the top: broad clumps swept up and back from the front hairline, their tips lifting off the crown
+    [[[30, 52], [16, 72], [2, 94], [-8, 114], [-12, 130]], 0.026, 0.0066, { ...M, lift: 0.6, flick: 0.0035, tip: 0.05 }],
+    [[[4, 54], [-16, 70], [-34, 90], [-46, 110]], 0.026, 0.0066, { ...M, lift: 0.65, flick: 0.0045, tip: 0.05 }],
+    [[[-22, 50], [-42, 60], [-60, 76], [-76, 94]], 0.024, 0.0062, { ...M, lift: 0.65, flick: 0.005, tip: 0.05 }],
+    [[[50, 48], [60, 64], [72, 82], [86, 102]], 0.021, 0.0058, { ...M, lift: 0.6, flick: 0.0035, tip: 0.05 }],
+    [[[38, 66], [36, 90], [44, 112], [64, 128]], 0.022, 0.006, { ...M, lift: 0.55, flick: 0.003, tip: 0.05 }]
+  ];
+  // the sides, brushed back over the ears (a lock in front of each ear)
   for (const s of [-1, 1]) {
-    locks.push([[[s * 50, 34], [s * 55, 16], [s * 59, -2], [s * 62, -20]], 0.0115, 0.004, { on: "skin", lift: 0.85, flick: 0.0012, tip: 0.03 }]);
-    locks.push([[[s * 70, 40], [s * 82, 22], [s * 94, 6], [s * 104, -8]], 0.0135, 0.0042, { on: "skin", lift: 0.95, flick: 0.0015, tip: 0.04 }]);
-    locks.push([[[s * 92, 46], [s * 108, 30], [s * 122, 14], [s * 134, -2]], 0.0145, 0.0044, { on: "mass", lift: 0.5, flick: 0.0015, tip: 0.04 }]);
+    locks.push([[[s * 50, 34], [s * 55, 16], [s * 59, -2], [s * 62, -18]], 0.0115, 0.004, { ...K, lift: 0.85, flick: 0.0015, tip: 0.04 }]);
+    locks.push([[[s * 66, 42], [s * 80, 26], [s * 94, 10], [s * 106, -4]], 0.019, 0.0054, { ...K, lift: 0.9, flick: 0.004, tip: 0.05 }]);
+    locks.push([[[s * 88, 52], [s * 106, 36], [s * 122, 18], [s * 136, 0]], 0.022, 0.006, { ...M, lift: 0.6, flick: 0.006, tip: 0.05 }]);
   }
-  // on the mass: big swept locks over the top (from the parting backwards) and layered locks down the back
+  // the back: uneven clumps down the back of the head, flicked ends at the nape
   for (let i = 0; i < 6; i++) {
-    const a0 = -55 + i * 21 + j(3);
-    locks.push([[[a0 + 10, 62], [a0 * 0.95, 82], [a0 * 0.88, 104], [a0 * 0.82, 124 + j(4)]], 0.016, 0.0048, { on: "mass", lift: 0.45, flick: 0.0018 }]);
+    const a0 = 180 + (i - 2.5) * 27 + j(4);
+    locks.push([[[a0, 104], [a0 + j(4), 74], [a0 + j(5), 44], [a0 + j(6), 14], [a0 + j(8), -12 + j(6) - (i % 2) * 8]], 0.022, 0.0058, { ...M, lift: 0.55, flick: 0.004 + (i % 2) * 0.003, tip: 0.05 }]);
   }
-  for (let r = 0; r < 2; r++) for (let i = 0; i < 7; i++) {
-    const a0 = 180 + (i - 3) * 24 + r * 12 + j(3);
-    const e1 = r === 0 ? 14 : -34 + Math.abs(i - 3) * 5;
-    locks.push([[[a0, 110 - r * 32], [a0 + j(4), 86 - r * 40], [a0 + j(5), 60 - r * 46], [a0 + j(6), e1 + j(3)]], 0.0165, 0.005, { on: "mass", lift: 0.5, flick: 0.002, tip: 0.04 }]);
-  }
-  const g = (x, y, z, c, r) => ellipsoid(c[0], c[1], c[2], r[0], r[1], r[2]);
+  for (const a0 of [158, 182, 205]) locks.push([[[a0, 14], [a0 + j(5), -14], [a0 + j(8), -36 + j(4)]], 0.016, 0.005, { ...M, lift: 0.55, flick: 0.006, tip: 0.05 }]);
+  const g = (c, r) => ellipsoid(c[0], c[1], c[2], r[0], r[1], r[2]);
   return animeHair(ctx, {
-    line, thick: 0.0112, thin: 0.004, feather: 0.026, base, dark, light, skinEdge: ctx.head.colorFn([0, 0.06, 0.08]),
-    volumes: [g(0, 0, 0, [0.008, 0.106, 0.024], [0.06, 0.032, 0.07]), g(0, 0, 0, [0.062, 0.045, -0.02], [0.026, 0.04, 0.06]), g(0, 0, 0, [-0.062, 0.045, -0.02], [0.026, 0.04, 0.06])],
+    line, thick: 0.0085, thin: 0.0035, feather: 0.026, base, dark, light, skinEdge: ctx.head.colorFn([0, 0.06, 0.08]),
+    volumes: [g([-0.004, 0.1, 0.018], [0.052, 0.03, 0.062]), g([0.058, 0.046, -0.02], [0.022, 0.036, 0.055]), g([-0.058, 0.046, -0.02], [0.022, 0.036, 0.055])],
     // keep the face and the eyes clear (the fringe stops above the brows, the side locks outside the eye corners)
     cut: (x, y, z) => (z > 0.03 && Math.abs(x) < 0.048 ? 0.017 - y : -1),
     locks

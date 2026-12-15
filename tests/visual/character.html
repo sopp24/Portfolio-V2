@@ -19,6 +19,8 @@
 //                    the old characters. e.g. mat=leather:jacket:c8141e&mat=metal:shoeL,shoeR:d4af37
 //   light=warm       a neutral warm interior rig (tungsten key from above-front, warm bounce, dim cool fill, env 0.3, neutral tone map at
 //                    exposure 0.9): a stand-in for the baked, warm shop lighting, to check the characters under both rigs
+//   light=golden     phase 9: golden late-afternoon rig (a low golden sun from the storefront side, violet sky fill, warm bounce, two warm
+//                    ceiling spots: several overlapping lights, to check the cel shading keeps at most three tones); shadow=0 turns the sun's shadow map off
 //   pose=counter|wave|talk|browse|cd   the exact poses of the shop (src/scene/people.js applyShopkeeperPose / applyCustomerPose):
 //                    counter = the shopkeeper at rest, wave = greeting wave, talk = talking (gestures + jaw), browse = customer A at the crate,
 //                    cd = customer B reaching to the CD shelf.  t=<seconds> freezes the animation clock (repeatable screenshots).
@@ -30,21 +32,32 @@ import { createCharacterMaterial } from "../../src/scene/character-core.js";
 const q = new URLSearchParams(location.search);
 window.__logs = [];
 window.addEventListener("error", (e) => window.__logs.push("ERR " + e.message));
-const day = q.get("light") === "day", warm = q.get("light") === "warm";
+const day = q.get("light") === "day", warm = q.get("light") === "warm", golden = q.get("light") === "golden";
 const canvas = document.getElementById("c");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight, false);
-renderer.toneMapping = day || warm ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = +(q.get("exp") || (day ? 0.8 : warm ? 0.9 : 1));
+renderer.toneMapping = day || warm || golden ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = +(q.get("exp") || (day ? 0.8 : warm ? 0.9 : golden ? 0.85 : 1));
 renderer.shadowMap.enabled = true;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(q.get("bg") ? "#" + q.get("bg") : day ? 0xbcd3e4 : warm ? 0x3a2c22 : 0x202226);
-scene.environment = createEnvironment(renderer); scene.environmentIntensity = +(q.get("env") || (day ? 0.36 : warm ? 0.3 : 0.5));
+scene.background = new THREE.Color(q.get("bg") ? "#" + q.get("bg") : day ? 0xbcd3e4 : warm ? 0x3a2c22 : golden ? 0x5a4636 : 0x202226);
+scene.environment = createEnvironment(renderer); scene.environmentIntensity = +(q.get("env") || (day ? 0.36 : warm ? 0.3 : golden ? 0.32 : 0.5));
 const swatchSpec = q.get("swatch");
 const cam = (q.get("cam") || (swatchSpec ? "0,0.9,2.3" : "0,1.68,.7")).split(",").map(Number), tgt = (q.get("target") || (swatchSpec ? "0,0.55,0" : "0,1.66,0")).split(",").map(Number);
 const camera = new THREE.PerspectiveCamera(+(q.get("fov") || (swatchSpec ? 32 : 28)), innerWidth / innerHeight, .05, 50);
 camera.position.set(...cam); camera.lookAt(...tgt);
-if (warm) {
+if (golden) {
+  // phase 9 golden hour: a low, saturated golden sun through the storefront (front-left, ~22 deg high), a violet sky fill from above, a warm
+  // floor bounce and two warm-white ceiling spots (several overlapping lights: the cel shading must still show at most three tones)
+  const sun = new THREE.DirectionalLight(0xffb45e, +(q.get("key") || 5.5)); sun.position.set(-1.9, 1.35, 2.4); sun.castShadow = q.get("shadow") !== "0";
+  sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+  Object.assign(sun.shadow.camera, { left: -1.4, right: 1.4, top: 2.2, bottom: -0.4, near: 0.5, far: 9 }); sun.shadow.camera.updateProjectionMatrix();
+  const sky = new THREE.DirectionalLight(0xa9a2ff, 0.7); sky.position.set(1.4, 2.6, -0.6);
+  const bounce = new THREE.DirectionalLight(0xffb07a, 0.5); bounce.position.set(0.3, -1.2, 1.5);
+  const s1 = new THREE.SpotLight(0xffd9b0, 9, 9, 0.6, 0.8, 2); s1.position.set(0.6, 3.1, 1.2); s1.target.position.set(0, 1.2, 0);
+  const s2 = new THREE.SpotLight(0xffd9b0, 7, 9, 0.6, 0.8, 2); s2.position.set(-0.9, 3.1, -0.9); s2.target.position.set(0, 1.2, 0);
+  scene.add(sun, sky, bounce, s1, s1.target, s2, s2.target);
+} else if (warm) {
   // warm interior: track spots / pendant lamps (about 3000 K) from above and in front, a warm floor and wood bounce, a dim neutral fill
   const key = new THREE.DirectionalLight(0xffc98f, +(q.get("key") || 4.2)); key.position.set(0.8, 2.6, 2.0); key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02;
@@ -120,6 +133,12 @@ if (swatchSpec) {
   const only = q.get("parts") ? q.get("parts").split(",") : null;
   if (only) for (const [name, mesh] of Object.entries(ch.meshes)) mesh.visible = only.includes(name);
   if (pose === "talk") ch.state.talk = 1;
+  // pose=cd: a stand-in for the CD case customer B takes from the shelf (people.js CD_CASE; the shop draws a textured case), shown while held
+  if (pose === "cd" && ch.bones["hand.R"]) {
+    const cd = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.142, 0.01), new THREE.MeshStandardMaterial({ color: 0xd04a3a, roughness: 0.4 }));
+    cd.position.set(...people.CD_CASE.position); cd.rotation.set(...people.CD_CASE.rotation); cd.visible = false;
+    ch.bones["hand.R"].add(cd); ch.props = { cd };
+  }
   const SKINNY = new Set(["skin", "hair", "shoe", "fur"]);
   for (const spec of q.getAll("mat")) {
     const [name, parts = "*", hex] = spec.split(":");

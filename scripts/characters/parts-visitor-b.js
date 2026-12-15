@@ -44,7 +44,12 @@ export function curlyVolumeHair(ctx, { base, light, dark, root, anime = null }) 
     ellipsoid(0, -0.03, -0.085, 0.13, 0.12, 0.085),                   // the back
     ellipsoidRot(-0.1, -0.085, -0.045, 0.055, 0.06, 0.07, 0, 0, -0.2), // ends above the shoulders
     ellipsoidRot(0.1, -0.085, -0.045, 0.055, 0.06, 0.07, 0, 0, 0.2),
-    ellipsoid(0, -0.09, -0.085, 0.11, 0.06, 0.06)
+    ellipsoid(0, -0.09, -0.085, 0.11, 0.06, 0.06),
+    // phase 9 (A.frame): the curls come forward and lower: a curly fringe over the top of the forehead, fuller temples framing the face
+    ...(A.frame ? [
+      ellipsoid(0, 0.068, 0.05, 0.088, 0.032, 0.046),
+      ellipsoidRot(-0.075, 0.012, 0.028, 0.032, 0.062, 0.042, 0, 0, -0.1), ellipsoidRot(0.075, 0.012, 0.028, 0.032, 0.062, 0.042, 0, 0, 0.1)
+    ] : [])
   );
   const massD = (x, y, z) => smin(vol.d(x, y, z), sk.d(x, y, z) - 0.01, 0.025);
   // curl clusters: one rounded clump per jittered cell. Phase 6: a SMOOTH Voronoi distance (log-sum-exp over the neighbours) and a profile with
@@ -74,8 +79,9 @@ export function curlyVolumeHair(ctx, { base, light, dark, root, anime = null }) 
     const spiral = Math.sin(Math.atan2(az, ax) * 2 + ay * 6 + hash3(id[0], id[1], id[2]) * 6.28);
     return S * ((A.relief ?? 0.47) * ball + 0.03 * spiral * ball);
   };
+  const faceW = A.frame ? 0.064 : 0.068;
   const faceFree = (x, y, z) => Math.min(
-    0.068 + 0.028 * smoothstep(-0.02, -0.11, y) - Math.abs(x) + 0.004 * Math.sin(z * 250 + 3 * Math.sin(y * 40)),
+    faceW + 0.028 * smoothstep(-0.02, -0.11, y) - Math.abs(x) + 0.004 * Math.sin(z * 250 + 3 * Math.sin(y * 40)),
     z + 0.004 + 0.003 * Math.sin(x * 260 + 3 * Math.sin(y * 37)),
     yFront(x) - y);
   const HEM = -0.13;
@@ -92,7 +98,7 @@ export function curlyVolumeHair(ctx, { base, light, dark, root, anime = null }) 
   const roots = scatterRoots(surf, {
     count: A.ringCount ? Math.round(A.ringCount * (hi ? 1 : 0.6)) : hi ? 110 : 44, minDist: A.ringCount ? (hi ? 0.036 : 0.048) : hi ? 0.028 : 0.042, seed: 41, C: [0, 0.02, -0.03],
     sample: (r) => [(r() * 2 - 1) * 180, -70 + r() * 150],
-    accept: ({ p }) => faceFree(p[0], p[1], p[2]) < -0.006 && (Math.abs(p[0]) > 0.085 || p[1] > 0.1 || p[1] < -0.06 || p[2] < -0.1)
+    accept: ({ p }) => faceFree(p[0], p[1], p[2]) < -0.006 && (Math.abs(p[0]) > (A.frame ? 0.075 : 0.085) || p[1] > 0.1 || p[1] < -0.06 || p[2] < -0.1)
   });
   let seed = 51;
   for (const { p, n } of roots) {
@@ -380,11 +386,12 @@ function chestPart(q, ctx) {
   const toChar = (v) => [hc[0] + v[0] * HS, hc[1] + v[1] * HS, hc[2] + v[2] * HS];
   const ax = head.neckAxis;
   const nA = toChar(ax.a), nB = toChar(ax.b);
-  const rA = ax.ra * HS - 0.0012, rB = ax.rb * HS - 0.0012;
+  // phase 9: 1.2 mm inside the head's neck at the bottom (where it takes over), 4 mm at the top: the simplified lo meshes never cross there
+  const rA = ax.ra * HS - 0.004, rB = ax.rb * HS - 0.0012;
   // the column, from below the chest surface to just under the jaw
   const tUp = (1.585 - nB[1]) / (nA[1] - nB[1]), tDn = (1.39 - nB[1]) / (nA[1] - nB[1]);
   const at = (t) => [nB[0] + (nA[0] - nB[0]) * t, nB[1] + (nA[1] - nB[1]) * t, nB[2] + (nA[2] - nB[2]) * t];
-  const column = capsule(at(tDn), at(tUp), rB + (rA - rB) * tDn, rB + (rA - rB) * tUp);
+  const column = capsule(at(tDn), at(tUp), rB + (ax.ra * HS - 0.0012 - rB) * tDn, rB + (rA - rB) * tUp);
   const base = {
     c: S.body.c, r: S.body.r,
     d: (x, y, z) => smax(smax(smax(S.body.d(x, y, z) + 0.0035, necklineY(x) - 0.007 - y, 0.004), y - 1.5, 0.012), Math.abs(x) - 0.118, 0.01)
@@ -404,7 +411,16 @@ function chestPart(q, ctx) {
   };
   return {
     name: "chest", material: "skin", shape, min: [-0.13, 1.28, -0.08], max: [0.13, 1.62, 0.13], h: T(q, 0.0021, 0.0032), tris: T(q, 2400, 900),
-    color: withAO(colorFn, shape, { small: 0.006, large: 0.03, strength: 0.3 }), lockBorder: false,
+    // phase 9: where the neck column crosses the head's neck (y > ~1.38) the colour is EXACTLY the head's neck skin (no flush, no AO): the
+    // crossing of the two meshes left a jagged tone step across the neck in close-ups
+    color: (() => { const ao = withAO(colorFn, shape, { small: 0.006, large: 0.03, strength: 0.3 }); return (p, n) => { const c = ao(p, n), t = smoothstep(1.37, 1.41, p[1]); if (t <= 0) return c; const h = head.neckSkin(local(p)); return [c[0] + (h[0] - c[0]) * t, c[1] + (h[1] - c[1]) * t, c[2] + (h[2] - c[2]) * t]; }; })(), lockBorder: false,
+    // phase 9: the neck column shades with the head's neck normals (head-anime.js neckNormal) where the two meshes cross
+    ...(head.neckNormal ? { normal: (p, n) => {
+      const t = smoothstep(1.375, 1.425, p[1]);
+      if (t <= 0) return n;
+      const r = head.neckNormal(local(p)), m = [n[0] + (r[0] - n[0]) * t, n[1] + (r[1] - n[1]) * t, n[2] + (r[2] - n[2]) * t], l = Math.hypot(m[0], m[1], m[2]) || 1;
+      return [m[0] / l, m[1] / l, m[2] / l];
+    } } : {}),
     // the chest as before; the neck column takes the head part's neck weights (character-builder headWeights: head / neck / chest, power 5)
     weights: (p) => {
       const t = smoothstep(1.42, 1.47, p[1]);

@@ -8,6 +8,8 @@ All filters wrap around, so tileable textures stay tileable. Deterministic (fixe
 
 Inputs and outputs are HxWx3 float arrays in display (sRGB) encoding, 0..1: painters mix in perceptual space.
 """
+import math
+
 import numpy as np
 
 LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
@@ -158,17 +160,27 @@ def soft_posterize(a, levels=5, softness=.3, amount=.3):
 
 def paintify(srgb, *, kuwa=3, kuwa2=0, wobble=0.0, wobble_cells=8, stroke=.06, axis="x", along=3, across=40, tint=.035,
              tint_cells=3, value_var=.05, poster=.25, levels=5, pool=.05, detail=.0, flatten=.0, dab=.0, dab_hue=.0, dab_along=10,
-             dab_across=40, dab2=.0, dab_soft=1, seed=0):
+             dab_across=40, dab2=.0, dab_soft=1, sat=.0, warmcool=.0, bevel=.0, bevel_r=2, stroke2=.0, smear=0, seed=0):
     """The painted look for one albedo (see the module docstring). Every amount can be 0.
     kuwa / kuwa2: Kuwahara radii (two passes = broader patches); wobble: hand wobble in px; stroke: brush-stroke value modulation;
     tint: warm / cool hue drift over `tint_cells` blotches; value_var: broad value blotches; poster: soft value posterisation;
     pool: pigment pooling (darker rims on the patches); detail: how much of the original fine detail comes back (0 = fully painted);
-    flatten: pull every pixel toward the texture's mean colour (simpler, more graphic fields)."""
+    flatten: pull every pixel toward the texture's mean colour (simpler, more graphic fields).
+    Phase 9 ("playable animated film"): sat: saturation boost; warmcool: the lights of the texture lean warm and its darks cool;
+    bevel: a painted edge highlight on the upper-left side of every value edge and a darker crevice on the other side (bevel_r: its
+    width in px); stroke2: soft, visible brush strokes (long thin dabs along `axis`, a second hand over the dabs); smear: drag the
+    paint along `axis` over this many px first (photo grain and knots melt into long, simple strokes)."""
     a = np.clip(srgb.astype(np.float32), 0, 1)
     h, w = a.shape[:2]
     src = a
     if wobble > 0:
         a = warp(a, wobble, wobble_cells, seed + 101)
+    if smear > 0 and axis in ("x", "y"):
+        ax = 1 if axis == "x" else 0
+        acc = a.copy()
+        for k in range(1, smear + 1):
+            acc += np.roll(a, k, ax) + np.roll(a, -k, ax)
+        a = acc / (2 * smear + 1)
     if flatten > 0:
         a = a + (a.reshape(-1, 3).mean(0)[None, None] - a) * flatten
     a = kuwahara(a, kuwa)
@@ -200,6 +212,27 @@ def paintify(srgb, *, kuwa=3, kuwa2=0, wobble=0.0, wobble_cells=8, stroke=.06, a
         for _ in range(dab_soft):
             dv, dh = _blur1(dv), _blur1(dh)
         a = a * (1 + dab * 2 * dv[..., None]) * (1 + dab_hue * 2 * dh[..., None] * np.array([1.0, .3, -1.0], np.float32))
+    if stroke2 > 0:
+        sv, sh = dabs(h, w, seed + 31, max(2, dab_along // 2), dab_across * 3, axis, wobble=.5)
+        sv, sh = _blur1(_blur1(sv)), _blur1(sh)
+        a = a * (1 + stroke2 * 2 * sv[..., None]) * (1 + stroke2 * sh[..., None] * np.array([1.0, .3, -1.0], np.float32))
+    if bevel > 0:
+        lum = (a * LUMA).sum(-1)
+        b = lum
+        for _ in range(bevel_r):
+            b = _blur1(b)
+        d = (np.roll(np.roll(b, bevel_r, 0), bevel_r, 1) - np.roll(np.roll(b, -bevel_r, 0), -bevel_r, 1))   # up-left minus down-right
+        e = np.clip(d * 18, -1, 1)
+        hi = np.clip(-e, 0, 1)[..., None] * np.array([1.0, .96, .86], np.float32)                     # warm highlight
+        lo = np.clip(e, 0, 1)[..., None] * np.array([.86, .86, 1.0], np.float32)                      # cool crevice
+        a = a * (1 + bevel * hi) * (1 - bevel * .8 * lo)
+    if warmcool > 0:
+        lum = (a * LUMA).sum(-1)
+        t = np.clip((lum - lum.mean()) / (lum.std() * 2 + 1e-4), -1, 1)[..., None]
+        a = a * (1 + warmcool * t * np.array([1.0, .2, -1.0], np.float32))
+    if sat > 0:
+        lum = (a * LUMA).sum(-1)[..., None]
+        a = lum + (a - lum) * (1 + sat)
     return np.clip(a, 0, 1)
 
 
@@ -215,50 +248,53 @@ def paint_normal(nrm, k=.35, r=2):
 # Per-texture settings (texture file name -> paintify / paint_normal arguments), tuned at the resolution each file is saved at.
 # Directions follow the texture's grain: "x" = along the image width, "y" = along its height, None = round dabs.
 PRESETS = {
-    # interior
-    "plaster":   dict(kuwa=4, kuwa2=3, axis=None, stroke=0, tint=.06, tint_cells=4, value_var=.06, poster=.12, pool=.02, flatten=.3,
-                      dab=.022, dab_hue=.02, dab_along=24, dab_across=24, dab2=.7, dab_soft=3, seed=1),
-    "floor":     dict(kuwa=3, wobble=2.5, wobble_cells=10, axis=None, stroke=0, tint=.04, value_var=.04, poster=.1, pool=.06, flatten=.1,
-                      dab=.02, dab_hue=.018, dab_across=26, dab2=.6, dab_soft=3, seed=2),
-    "ceiling":   dict(kuwa=2, wobble=1.2, axis=None, stroke=0, tint=.03, value_var=.03, poster=0, pool=.03, flatten=.2,
-                      dab=.015, dab_hue=.012, dab_across=10, dab2=.5, dab_soft=2, seed=3),
-    "wood":      dict(kuwa=4, kuwa2=2, axis="x", stroke=0, tint=.04, value_var=.05, poster=.25, pool=.05, flatten=.3,
-                      dab=.07, dab_hue=.04, dab_along=5, dab_across=34, dab2=.5, seed=4),
-    "wood-dark": dict(kuwa=4, kuwa2=2, axis="y", stroke=0, tint=.04, value_var=.04, poster=.25, pool=.05, flatten=.35,
-                      dab=.08, dab_hue=.04, dab_along=5, dab_across=34, dab2=.5, seed=5),
-    "leather":   dict(kuwa=5, kuwa2=3, axis=None, stroke=0, tint=.04, value_var=.06, poster=.25, pool=.05, flatten=.3,
-                      dab=.06, dab_hue=.04, dab_across=12, dab2=.6, seed=6),
-    "rug":       dict(kuwa=2, wobble=2.0, wobble_cells=12, axis=None, stroke=0, tint=.04, value_var=.05, poster=.1, pool=.06,
-                      dab=.04, dab_hue=.03, dab_across=30, dab2=.5, dab_soft=2, seed=7),
-    "cardboard": dict(kuwa=3, axis="x", stroke=0, tint=.04, value_var=.06, poster=.2, pool=.03, flatten=.3,
-                      dab=.05, dab_hue=.03, dab_along=6, dab_across=20, dab2=.5, seed=8),
-    "pegboard":  dict(kuwa=1, wobble=.8, axis=None, stroke=0, tint=.04, value_var=.06, poster=.15, pool=.04, flatten=.2,
-                      dab=.04, dab_hue=.03, dab_across=12, dab2=.5, dab_soft=2, seed=9),
-    "spines":    dict(kuwa=1, wobble=1.0, axis="y", stroke=0, tint=.03, value_var=.04, poster=.1, pool=.05, dab=.04, dab_hue=.02,
-                      dab_along=6, dab_across=40, seed=10),
-    "stack":     dict(kuwa=1, wobble=1.0, axis="x", stroke=0, tint=.03, value_var=.05, poster=.1, pool=.04, dab=.05, dab_hue=.03,
-                      dab_along=8, dab_across=50, seed=11),
+    # interior (phase 9: flatter fields, broader Kuwahara, visible soft strokes, painted bevels on drawn shapes, warmer lights / cooler darks,
+    # a little more saturation)
+    "plaster":   dict(kuwa=5, kuwa2=4, axis=None, stroke=0, tint=.03, tint_cells=4, value_var=.03, poster=.15, pool=.02, flatten=.6,
+                      dab=.02, dab_hue=.012, dab_along=18, dab_across=18, dab2=.6, dab_soft=2, stroke2=.015, sat=.08, warmcool=.01, seed=1),
+    "floor":     dict(kuwa=4, wobble=3.0, wobble_cells=10, axis=None, stroke=0, tint=.05, value_var=.04, poster=.15, pool=.08, flatten=.2,
+                      dab=.025, dab_hue=.022, dab_across=22, dab2=.6, dab_soft=2, stroke2=.02, bevel=.12, bevel_r=2, sat=.15,
+                      warmcool=.05, seed=2),
+    "ceiling":   dict(kuwa=3, wobble=1.2, axis=None, stroke=0, tint=.04, value_var=.03, poster=0, pool=.03, flatten=.35,
+                      dab=.02, dab_hue=.015, dab_across=10, dab2=.5, dab_soft=2, bevel=.1, sat=.08, seed=3),
+    "wood":      dict(smear=10, kuwa=6, kuwa2=4, axis="x", stroke=0, tint=.05, value_var=.04, poster=.3, pool=.05, flatten=.5,
+                      dab=.06, dab_hue=.05, dab_along=4, dab_across=26, dab2=.4, stroke2=.05, bevel=.1, sat=.14, warmcool=.06, seed=4),
+    "wood-dark": dict(smear=22, kuwa=6, kuwa2=4, axis="y", stroke=0, tint=.05, value_var=.04, poster=.3, pool=.05, flatten=.6,
+                      dab=.06, dab_hue=.05, dab_along=4, dab_across=26, dab2=.4, stroke2=.05, bevel=.08, sat=.1, warmcool=.06, seed=5),
+    "leather":   dict(kuwa=6, kuwa2=4, axis=None, stroke=0, tint=.05, value_var=.05, poster=.3, pool=.05, flatten=.45,
+                      dab=.06, dab_hue=.05, dab_across=10, dab2=.5, stroke2=.03, bevel=.1, sat=.12, warmcool=.06, seed=6),
+    "rug":       dict(kuwa=3, wobble=2.5, wobble_cells=12, axis=None, stroke=0, tint=.05, value_var=.05, poster=.15, pool=.08,
+                      dab=.04, dab_hue=.03, dab_across=26, dab2=.5, dab_soft=2, bevel=.12, sat=.12, warmcool=.04, seed=7),
+    "cardboard": dict(kuwa=4, axis="x", stroke=0, tint=.05, value_var=.05, poster=.25, pool=.03, flatten=.45,
+                      dab=.05, dab_hue=.04, dab_along=5, dab_across=16, dab2=.4, stroke2=.04, sat=.14, warmcool=.05, seed=8),
+    "pegboard":  dict(kuwa=1, wobble=1.0, axis=None, stroke=0, tint=.05, value_var=.05, poster=.2, pool=.04, flatten=.3,
+                      dab=.04, dab_hue=.03, dab_across=12, dab2=.5, dab_soft=2, bevel=.15, bevel_r=1, sat=.12, seed=9),
+    "spines":    dict(kuwa=1, wobble=1.0, axis="y", stroke=0, tint=.03, value_var=.04, poster=.15, pool=.05, dab=.04, dab_hue=.02,
+                      dab_along=6, dab_across=40, bevel=.1, bevel_r=1, sat=.12, seed=10),
+    "stack":     dict(kuwa=1, wobble=1.0, axis="x", stroke=0, tint=.03, value_var=.05, poster=.15, pool=.04, dab=.05, dab_hue=.03,
+                      dab_along=8, dab_across=50, bevel=.1, bevel_r=1, sat=.12, seed=11),
     # outside (exterior.py)
-    "x-brick":   dict(kuwa=3, wobble=1.5, axis="x", stroke=0, tint=.05, value_var=.05, poster=.15, pool=.07, flatten=.35,
-                      dab=.05, dab_hue=.04, dab_along=10, dab_across=30, dab2=.5, seed=21),
-    "x-paint":   dict(kuwa=2, axis="x", stroke=0, tint=.0, value_var=.03, poster=0, pool=0, flatten=.3, dab=.03, dab_along=6,
-                      dab_across=24, dab2=.5, dab_soft=2, seed=22),
-    "x-stone":   dict(kuwa=3, axis=None, stroke=0, tint=.04, value_var=.05, poster=.15, pool=.04, flatten=.4, dab=.03, dab_hue=.02,
-                      dab_across=16, dab2=.5, dab_soft=2, seed=23),
-    "x-pave":    dict(kuwa=3, wobble=1.5, axis=None, stroke=0, tint=.05, value_var=.05, poster=.12, pool=.06, flatten=.35,
-                      dab=.03, dab_hue=.025, dab_across=26, dab2=.5, dab_soft=2, seed=24),
-    "x-asphalt": dict(kuwa=3, kuwa2=2, axis="x", stroke=0, tint=.04, value_var=.06, poster=.1, pool=.02, flatten=.4,
-                      dab=.03, dab_hue=.02, dab_along=8, dab_across=24, dab2=.5, dab_soft=2, seed=25),
-    "x-bark":    dict(kuwa=3, axis="y", stroke=0, tint=.04, value_var=.05, poster=.25, pool=.05, flatten=.3, dab=.06, dab_hue=.03,
-                      dab_along=6, dab_across=24, seed=26),
-    "x-leaves":  dict(kuwa=2, axis=None, stroke=0, tint=.06, value_var=.05, poster=.2, pool=.05, dab=.05, dab_hue=.05,
-                      dab_across=24, dab2=.5, seed=27),
-    "x-awning":  dict(kuwa=2, wobble=1.5, axis="y", stroke=0, tint=.03, value_var=.04, poster=0, pool=.05, flatten=.15,
-                      dab=.03, dab_hue=.02, dab_along=6, dab_across=24, dab_soft=2, seed=28),
-    "x-facades": dict(kuwa=1, wobble=1.2, wobble_cells=24, axis="y", stroke=0, tint=.05, tint_cells=6, value_var=.04, poster=.1,
-                      pool=.06, dab=.04, dab_hue=.03, dab_along=24, dab_across=90, dab_soft=1, seed=29),
-    "street":    dict(kuwa=2, wobble=1.0, axis="y", stroke=0, tint=.04, value_var=.04, poster=.1, pool=.04, dab=.03, dab_hue=.02,
-                      dab_along=10, dab_across=40, seed=30),
+    "x-brick":   dict(kuwa=4, wobble=1.8, axis="x", stroke=0, tint=.06, value_var=.05, poster=.2, pool=.08, flatten=.45,
+                      dab=.05, dab_hue=.04, dab_along=10, dab_across=30, dab2=.5, bevel=.14, sat=.14, warmcool=.05, seed=21),
+    "x-paint":   dict(kuwa=3, axis="x", stroke=0, tint=.0, value_var=.03, poster=0, pool=0, flatten=.4, dab=.035, dab_along=6,
+                      dab_across=24, dab2=.5, dab_soft=2, stroke2=.03, sat=.1, seed=22),
+    "x-stone":   dict(kuwa=4, axis=None, stroke=0, tint=.05, value_var=.05, poster=.2, pool=.04, flatten=.5, dab=.035, dab_hue=.025,
+                      dab_across=16, dab2=.5, dab_soft=2, bevel=.1, sat=.1, warmcool=.05, seed=23),
+    "x-pave":    dict(kuwa=4, wobble=1.8, axis=None, stroke=0, tint=.06, value_var=.05, poster=.15, pool=.07, flatten=.45,
+                      dab=.035, dab_hue=.03, dab_across=24, dab2=.5, dab_soft=2, bevel=.14, sat=.12, warmcool=.05, seed=24),
+    "x-asphalt": dict(kuwa=4, kuwa2=3, axis="x", stroke=0, tint=.05, value_var=.06, poster=.1, pool=.02, flatten=.5,
+                      dab=.035, dab_hue=.025, dab_along=8, dab_across=24, dab2=.5, dab_soft=2, stroke2=.03, sat=.08, seed=25),
+    "x-bark":    dict(smear=6, kuwa=4, axis="y", stroke=0, tint=.05, value_var=.05, poster=.3, pool=.05, flatten=.4, dab=.06, dab_hue=.03,
+                      dab_along=6, dab_across=24, bevel=.12, sat=.1, seed=26),
+    "x-leaves":  dict(kuwa=3, axis=None, stroke=0, tint=.07, value_var=.05, poster=.3, pool=.06, dab=.05, dab_hue=.06,
+                      dab_across=24, dab2=.5, bevel=.15, sat=.18, warmcool=.08, seed=27),
+    "x-awning":  dict(kuwa=3, wobble=1.8, axis="y", stroke=0, tint=.03, value_var=.04, poster=0, pool=.05, flatten=.2,
+                      dab=.03, dab_hue=.02, dab_along=6, dab_across=24, dab_soft=2, stroke2=.03, sat=.12, seed=28),
+    "x-facades": dict(kuwa=2, wobble=1.4, wobble_cells=24, axis="y", stroke=0, tint=.06, tint_cells=6, value_var=.04, poster=.15,
+                      pool=.07, dab=.04, dab_hue=.035, dab_along=24, dab_across=90, dab_soft=1, bevel=.1, bevel_r=1, sat=.12,
+                      warmcool=.05, seed=29),
+    "street":    dict(kuwa=2, wobble=1.0, axis="y", stroke=0, tint=.04, value_var=.04, poster=.15, pool=.04, dab=.03, dab_hue=.02,
+                      dab_along=10, dab_across=40, sat=.1, seed=30),
 }
 # normal maps: painted surfaces keep their broad relief only (slopes x k, micro detail smoothed by a radius-r Kuwahara)
 NORMALS = {"plaster-n": (.35, 2), "floor-n": (.6, 1), "wood-n": (.45, 2), "leather-n": (.4, 3), "rug-n": (.5, 1),
@@ -273,3 +309,164 @@ def apply(name, a):
         k, r = NORMALS[name]
         return paint_normal(a, k, r)
     return a
+
+
+# =================================================================================================== phase 9: the painted sky
+def _blur(a, r):
+    """Separable box blur, three passes (~gaussian), wraps horizontally, clamps vertically. a: HxW or HxWxC."""
+    out = a.astype(np.float32)
+    for _ in range(3):
+        acc = out.copy()
+        for k in range(1, r + 1):
+            acc += np.roll(out, k, 1) + np.roll(out, -k, 1)
+        out = acc / (2 * r + 1)
+        pad = np.concatenate([np.repeat(out[:1], r, 0), out, np.repeat(out[-1:], r, 0)], 0)
+        acc = np.zeros_like(out)
+        for k in range(0, 2 * r + 1):
+            acc += pad[k:k + out.shape[0]]
+        out = acc / (2 * r + 1)
+    return out
+
+
+def _hex(h):
+    return np.array([int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)], np.float32)
+
+
+def painted_sky(W=2048, H=1024, sun_dir=(.30, -.36, -.88), seed=9):
+    """A painted golden-afternoon sky as an equirect panorama (sRGB, HxWx3; u grows to the right of a viewer facing -z, the centre column
+    looks along -z, the top row is the zenith; the lower half is a warm grey hidden behind the buildings). Original, drawn here:
+    a cream-to-blue gradient warmer round the sun, a soft glow, flat strata near the horizon and big cumulus built from billows
+    (a height field of spheres), cel-shaded in three soft tones (warm lit tops, peach half-tones, lavender undersides) with a warm rim
+    where the sun is behind them, then painted (Kuwahara + brush dabs)."""
+    rng = np.random.default_rng(seed)
+    sd = -np.asarray(sun_dir, np.float64)
+    sd /= np.linalg.norm(sd)
+    sun_el = math.asin(sd[1])
+    sun_az = math.atan2(-sd[0], sd[2])                     # 0 = +z (behind a viewer facing -z), +90 deg = -x
+    sun_col = (sun_az / (2 * math.pi) % 1) * W
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    el = (.5 - (yy + .5) / H) * math.pi                     # elevation (rad)
+    az = (xx + .5) / W * 2 * math.pi
+    daz = np.angle(np.exp(1j * (az - sun_az * 1.0)))       # signed azimuth to the sun, -pi..pi
+    near_sun = np.cos(daz) * .5 + .5                        # 1 toward the sun, 0 opposite
+    e = np.clip(el / (math.pi / 2), 0, 1)
+    # ---- gradient (painters mix in display space)
+    hor_sun, hor_far = _hex("#ffe2b0"), _hex("#f1d6cf")      # warm cream / peach toward the sun, pink-lavender cream away from it
+    mid_sun, mid_far = _hex("#f6dcb8"), _hex("#c9d6e8")
+    top = _hex("#6f9bd3")
+    hor = hor_far + (hor_sun - hor_far) * near_sun[..., None] ** 1.5
+    mid = mid_far + (mid_sun - mid_far) * near_sun[..., None] ** 3
+    t1 = _smooth(0, .22, e)[..., None]
+    t2 = _smooth(.12, .75, e)[..., None]
+    sky = hor + (mid - hor) * t1
+    sky = sky + (top - sky) * t2
+    # sun glow (no disc: the window frames would clip it), wide and soft
+    cosang = np.cos(el) * math.cos(sun_el) * np.cos(daz) + np.sin(el) * math.sin(sun_el)
+    ang = np.arccos(np.clip(cosang, -1, 1))
+    glow = np.exp(-(ang / .22) ** 2) * .55 + np.exp(-(ang / .6) ** 2) * .25
+    sky = sky + (_hex("#fff3d6") - sky) * np.clip(glow, 0, 1)[..., None]
+    # ---- flat strata: thin warm streaks near the horizon
+    for _ in range(9):
+        c = rng.random() * W
+        r_el = math.radians(2 + rng.random() * 9)
+        w = W * (.06 + rng.random() * .12)
+        hgt = H * (.004 + rng.random() * .006)
+        row = (.5 - r_el / math.pi) * H
+        dx = (xx - c + W / 2) % W - W / 2
+        m = np.exp(-(dx / w) ** 2 * 2.5) * np.exp(-((yy - row) / hgt) ** 2)
+        m = np.clip(m * 1.6, 0, 1) * (.35 + .4 * rng.random())
+        tone = _hex("#ffd9b8") + (_hex("#e7c6d0") - _hex("#ffd9b8")) * (1 - near_sun)[..., None]
+        sky = sky + (tone - sky) * m[..., None]
+    # ---- cumulus: union of billows -> height field -> normals -> three-tone cel shading
+    cover = np.zeros((H, W), np.float32)
+    shade = np.zeros((H, W, 3), np.float32)
+    deg = W / 360.0
+    clouds = []
+    for i in range(13):
+        tall = i < 5                                                   # a few towering cumulus, then smaller puffs higher up
+        for _ in range(60):
+            c_az = rng.random() * 360
+            c_el = (4 + rng.random() * 10) if tall else (8 + rng.random() * 26)
+            wid = deg * ((26 + rng.random() * 22) if tall else (10 + rng.random() * 14))
+            ok = all(abs(((c_az - a + 180) % 360) - 180) * deg > (wid + w2) * .55 or abs(c_el - e2) > 14 for a, e2, w2 in clouds)
+            near = abs(((c_az - math.degrees(sun_az) + 180) % 360) - 180) < 10 and c_el < 28
+            if ok and not near:
+                break
+        clouds.append((c_az, c_el, wid))
+    for k_c, (c_az, c_el, wid) in enumerate(sorted(clouds, key=lambda c: -c[1])):   # high (far) clouds first, low ones overlap them
+        tall = wid > deg * 25
+        hgt = wid * ((.5 + rng.random() * .25) if tall else (.3 + rng.random() * .15))
+        cx = c_az * deg
+        base = (.5 - math.radians(c_el) / math.pi) * H                  # flat bottom row
+        x0, x1 = int(cx - wid * 1.1) - 4, int(cx + wid * 1.1) + 4
+        y0, y1 = max(0, int(base - hgt * 2.6)), min(H // 2, int(base + 6))
+        if y1 <= y0:
+            continue
+        lx = np.arange(x0, x1, dtype=np.float32)
+        ly = np.arange(y0, y1, dtype=np.float32)
+        X, Y = np.meshgrid(lx, ly)
+        hf = np.zeros_like(X) - 1
+
+        def billow(bx, by, r):
+            nonlocal hf
+            d2 = (X - bx) ** 2 + (Y - by) ** 2
+            hf = np.maximum(hf, np.sqrt(np.maximum(r * r - d2, 0)) - (d2 > r * r) * 1e3)
+        # cauliflower: a few big domes, medium billows sprouting on their upper surface, small ones on those
+        level = []
+        nb = 3 + int(wid / deg / 12)
+        for k in range(nb):
+            u = (k + .2 + rng.random() * .6) / nb * 2 - 1
+            env = math.cos(u * math.pi / 2) ** .8
+            r = hgt * (.32 + .38 * env) * (.85 + .3 * rng.random())
+            level.append((cx + u * wid * .5, base - r * (.25 + .45 * env), r))
+        for gen, (count, size) in enumerate(((2.2, .5), (2.0, .45))):
+            nxt = []
+            for bx, by, r in level:
+                for _ in range(int(count + rng.random() * 2)):
+                    th = math.radians(25 + rng.random() * 130)            # on the upper half of the parent
+                    rr = r * size * (.7 + .5 * rng.random())
+                    nxt.append((bx + math.cos(th) * r * .82, by - math.sin(th) * r * .82, rr))
+            for bb in level:
+                billow(*bb)
+            level = nxt
+        for bb in level:
+            billow(*bb)
+        flat = _smooth(base + 1.5, base - 2.5, Y + (np.sin(X * .05 + c_az) * 1.2))   # the flat, slightly wavy base
+        m = np.clip(hf / 2.5, 0, 1) * flat
+        if m.max() <= 0:
+            continue
+        hs = _blur(np.maximum(hf, 0), 4)
+        gy, gx = np.gradient(hs)
+        n = np.stack([-gx, gy, np.ones_like(gx) * 1.1], -1)            # image x right, y up, z toward the viewer
+        n /= np.linalg.norm(n, axis=-1, keepdims=True)
+        d_az = math.radians(((math.degrees(sun_az) - c_az + 180) % 360) - 180)
+        # the sun in the cloud's frame (x right = growing u, y up, z toward the viewer); u grows away from the sun's azimuth sign
+        L = np.array([-math.sin(d_az) * math.cos(sun_el), math.sin(sun_el) + .35, -math.cos(d_az) * math.cos(sun_el)])
+        L /= np.linalg.norm(L)
+        lit = (n * L).sum(-1)
+        depth_in = np.clip((base - Y) / max(hgt, 1), 0, 1)                # 0 at the base .. 1 at the top
+        lit = lit - .5 * (1 - _smooth(.05, .55, depth_in))                # lavender undersides
+        backlit = _smooth(-.2, -.8, L[2])
+        rim = (1 - n[..., 2]) ** 1.5 * np.clip((n[..., :2] * L[:2]).sum(-1) * 2, 0, 1) * backlit
+        # three soft cel tones
+        c_sh, c_mid, c_lit, c_hi = _hex("#a49cc6"), _hex("#e9bfb6"), _hex("#fff0d8"), _hex("#fff8ec")
+        t_mid = _smooth(-.32, -.18, lit)[..., None]
+        t_lit = _smooth(.18, .32, lit)[..., None]
+        col = c_sh + (c_mid - c_sh) * t_mid
+        col = col + (c_lit - col) * t_lit
+        col = col + (c_hi - col) * np.clip(rim * 1.6, 0, 1)[..., None]
+        haze = .28 * (1 - _smooth(3, 18, c_el))                           # far, low clouds melt into the horizon
+        col = col + (np.array(sky[y0:y1][:, np.arange(x0, x1) % W].mean((0, 1))) - col) * haze
+        cols = np.arange(x0, x1) % W
+        for j, cc in enumerate(cols):
+            a = m[:, j:j + 1]
+            cover[y0:y1, cc] = np.maximum(cover[y0:y1, cc], a[:, 0])
+            shade[y0:y1, cc] = shade[y0:y1, cc] * (1 - a) + col[:, j] * a
+    cover = np.clip(_blur(cover, 1) * 1.15, 0, 1)
+    sky = sky * (1 - cover[..., None]) + np.where(cover[..., None] > 0, shade / np.maximum(cover[..., None], 1e-3) * cover[..., None], 0)
+    sky[H // 2:] = _hex("#9a8f86")
+    sky = np.clip(sky, 0, 1)
+    up = paintify(sky[:H // 2], kuwa=2, axis="x", stroke=0, tint=.025, tint_cells=6, value_var=.015, poster=0, pool=0, dab=.018,
+                  dab_hue=.012, dab_along=40, dab_across=60, dab_soft=2, seed=seed + 40)
+    sky[:H // 2] = up
+    return sky.astype(np.float32)

@@ -35,6 +35,10 @@ flattens the normal maps. `--stage textures` re-runs only this step (~50 s) and 
 textures are loaded at runtime; only the bounce colours in the lightmap would lag until the next full bake). The sky (`exterior.py
 render_sky`) is repainted the same way.
 
+Phase 9 (§11) adds to `paintify`: `smear` (drags the grain along an axis into long strokes before the flatten: wood, bark), `stroke2`
+(long soft dabs), `bevel` / `bevel_r` (a painted edge: warm highlight up-left of every drawn edge, cool crevice on the other side),
+`warmcool` (warm lights / cool darks, relative to the luminance) and `sat`; the presets are flatter (stronger flatten, larger Kuwahara).
+
 Options of `build_shop.py` (after `--`): `--lightmap 2048|1024` (the interior atlas; the exterior one is half of it unless
 `--lightmap-ext N`), `--samples N` (bake samples; the exterior and the volume take 2/3 of it unless `--volume-samples N`),
 `--stage textures|preview|all`, `--preview home,counter,left,right,back,front,intro,street` (Cycles renders of those views into
@@ -68,13 +72,24 @@ through the compositor's Denoise node, forced to the CPU device (a GPU composito
 | Light volume | 124 x 17 x 87 points (6 cm), two sets (+z / -z faces), 64 samples, holes filled, WebP q88 (`light-volume.webp`, 78 KB) |
 | Time | draft 1K / 32 samples ≈ 2.5 min; full 2K / 96 samples: interior bake 747 s, exterior 60 s, volume 58 s, whole build 908 s (≈ 15 min; bake log: `shop.json` → `bake`) |
 
-Lights in the bake: the track spots of `layout.js TRACKS` (warm 2900 K spot lights), the emissive tubes, the target neon, a stand-in for
-the SIDE A sign's glow, the street plane behind the back window (emissive), Blender's physical sky (multiple scattering, no sun disc; its
-strength is set so the sky's mean radiance is ~0.75) and a sun along `lighting.js DAY_SUN` (the runtime sun). The sun is light-linked to
-the outside only: the storefront, the pavement and the street get crisp sun and shadows (awnings, cornice, the tree), the inside gets the
-daylight through the windows (sky + what the sunlit street bounces in) and keeps its own exposure. The facades across the street are
-unlit (pre-shaded) and cast no shadow in the bake (the low sun would put the whole storefront in their shade). Bake-only stand-ins
-(record stacks in every crate column, the hi-fi tower) put the shadows of the runtime objects into the bake without being exported.
+Lights in the bake (phase 9, golden late afternoon): a low golden sun along `lighting.js DAY_SUN` (`SUN_DIR` in `export_layout.mjs`,
+~16° above the horizon, `SUN_COLOR` linear (1, .58, .27) ≈ #ffb46a, `SUN_ENERGY` 28, angle 1.6°), Blender's physical sky (multiple
+scattering, no sun disc; its strength is set so the sky's mean radiance is ~0.75) multiplied by `SKY_TINT` (.62, .66, 1: a violet-blue
+fill), the track spots of `layout.js TRACKS` (warm 2900 K, 55 W: dimmed, the sun leads), the emissive tubes (2.2), the target neon, a
+stand-in for the SIDE A sign's glow and the street plane behind the back window (emissive). The sun is no longer light-linked: it lights
+the outside AND comes in through the storefront (window-and-mullion patches down both aisles, the awnings cut the top of the beams).
+The facades across the street are unlit (pre-shaded, tinted cool: `emissive` (.86, .84, 1)) and are hidden from the render during the
+bake (`hide_render` on the FAR collection, restored before the export): even with `visible_shadow` off they shaded the storefront.
+Bake-only stand-ins (record stacks in every crate column, the hi-fi tower) put the shadows of the runtime objects into the bake without
+being exported. Gains in `shop.json`: lightmap `gain` 1.0 (was 1.7), exterior `gain` .5 (the sun doubled the exterior scale), ceiling
+`lightMapGain` 1.0; the runtime cel ramp (`shop.js PAINT_LIGHT`) does the rest.
+
+The display sky (`tex/sky.jpg`, 2048 x 1024) is painted, not rendered: `paint.painted_sky(W, H, sun_dir)` draws a warm-cream-to-blue
+gradient with the sun's glow, thin strata and 13 cumulus (a height field of sphere billows, three cel tones + a backlit rim, haze near the
+horizon), then paints it like the textures. The physical sky render (`.cache/sky.exr`) is kept only to set the world strength.
+
+Draft caveat: `-- --lightmap 1024 --samples 32` writes only `lightmap-1k.webp`; medium / high load `lightmap-2k.webp`, so to look at a
+draft in the browser copy the 1k file over the 2k one (and re-run the full bake before committing).
 
 ### The outside (`exterior.py`)
 

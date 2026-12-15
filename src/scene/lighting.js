@@ -15,8 +15,10 @@ import * as ART from "./artwork.js";
 // not a lit arcade at dusk (round-1 review: mean luminance .35-.44 -> target >= .50).
 export const DAY_SUN = {
   // direction light TRAVELS (from the windows into the shop): toward +x, downward, toward -z
-  direction: new THREE.Vector3(.50, -.46, -.73).normalize(),   // high enough that the window patches land on the floor in front of the island, never on the project covers
-  color: 0xffbd6a,   // saturated golden: the patches read as warm light against the cool shade, not as pale smudges
+  // phase 9 (golden late afternoon, ART_DIRECTION.md section 11): a low sun (~16 deg) straight through the storefront, so the window
+  // patches stretch down the shop; = export_layout.mjs SUN_DIR (the sun of the bake)
+  direction: new THREE.Vector3(.288, -.276, -.917).normalize(),
+  color: 0xffb46a,   // golden-hour orange: the patches read as warm light against the violet shade
   intensity: 12
 };
 const SUN_DISTANCE = 30;
@@ -182,7 +184,9 @@ export function buildLighting(ctx) {
   const addLit = (...objs) => { if (!baked) scene.add(...objs); };   // fills and bounces the bake replaces stay out of the scene
 
   // ---------------------------------------------------------------- sun (the one hard, warm key light)
-  const sun = new THREE.DirectionalLight(DAY_SUN.color, DAY_SUN.intensity);
+  // phase 9: the low sun meets the storefront-facing verticals (island front, crates) almost head-on; the procedural shop takes less of it
+  const SUN_I = DAY_SUN.intensity * (baked ? 1 : .6);
+  const sun = new THREE.DirectionalLight(DAY_SUN.color, SUN_I);
   const target = new THREE.Object3D();
   target.position.set(0, 0, -.5);
   sun.target = target;
@@ -405,8 +409,9 @@ export function buildLighting(ctx) {
   const shaftPos = [], shaftUv = [], shaftSeed = [], shaftIndex = [];
   const openings = [FRONT.windowA, FRONT.windowB, { x0: FRONT.door.x0, x1: FRONT.door.x1 }];
   const rand = rng(5);
-  const SHAFT_BASE = .46;
-  if (quality.shafts && !baked) {
+  // phase 9: the baked shop gets its sunbeams back (golden late afternoon: medium / high, `quality.bakedShafts`), warmer and softer
+  const SHAFT_BASE = baked ? .3 : .46;
+  if (quality.shafts && (!baked || quality.bakedShafts)) {
     for (const win of openings) {
       const count = Math.max(3, Math.round((win.x1 - win.x0) / .38));
       for (let i = 0; i < count; i++) {
@@ -439,7 +444,7 @@ export function buildLighting(ctx) {
     g.setIndex(shaftIndex);
     const mat = new THREE.ShaderMaterial({
       vertexShader: SHAFT_VERT, fragmentShader: SHAFT_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-      uniforms: { map: { value: shaftTex }, uColor: { value: new THREE.Color(1, .86, .6) }, uIntensity: { value: SHAFT_BASE }, uTime: { value: 0 } }
+      uniforms: { map: { value: shaftTex }, uColor: { value: baked ? new THREE.Color(1, .72, .42) : new THREE.Color(1, .86, .6) }, uIntensity: { value: SHAFT_BASE }, uTime: { value: 0 } }
     });
     const mesh = new THREE.Mesh(g, mat);
     mesh.frustumCulled = false; mesh.renderOrder = 4;
@@ -477,7 +482,7 @@ export function buildLighting(ctx) {
 
   // ---------------------------------------------------------------- state
   const state = { level: 0, target: 0, neon: 0, neonTarget: 0, flicker: 0, hold: 0, inside: baked ? 0 : 1 };
-  const sunLevel = () => DAY_SUN.intensity * (baked ? 1 - state.inside : 1) * (1 - .22 * state.hold);
+  const sunLevel = () => SUN_I * (baked ? 1 - state.inside : 1) * (1 - .22 * state.hold);
   placeBounce(quality);
   const apply = () => {
     const level = state.level;

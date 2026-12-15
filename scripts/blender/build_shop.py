@@ -252,7 +252,7 @@ def tex(name):
 MATERIALS = {
     "plaster":    {"map": "plaster", "normalMap": "plaster-n", "roughness": .92, "normalScale": .55, "color": [1, 1, 1], "lightMapGain": 1.2},
     "floor":      {"map": "floor", "normalMap": "floor-n", "roughnessMap": "floor-r", "roughness": 1, "normalScale": .6, "color": [1, 1, 1], "reflective": True},
-    "ceiling":    {"map": "ceiling", "roughness": .95, "color": [1, 1, 1], "lightMapGain": 1.4},
+    "ceiling":    {"map": "ceiling", "roughness": .95, "color": [1, 1, 1], "lightMapGain": 1.0},
     "wood":       {"map": "wood", "normalMap": "wood-n", "roughness": .62, "normalScale": .5, "color": [1, 1, 1]},
     "wood_dark":  {"map": "wood-dark", "normalMap": "wood-n", "roughness": .5, "normalScale": .45, "color": [1, 1, 1]},
     "leather":    {"map": "leather", "normalMap": "leather-n", "roughness": .48, "normalScale": .7, "color": [1, 1, 1]},
@@ -275,12 +275,15 @@ MATERIALS = {
     "neon_cyan":  {"emissive": [.1, .84, .91], "intensity": 3.4, "neon": True},
     # outside (exterior.py): lightmapped by the exterior atlas; the facades across the street are pre-shaded and unlit (they cast no shadow)
     **EXT.MATERIALS,
-    "x_facades":  {"emissiveMap": "x-facades", "intensity": 1.0, "fog": True},
+    "x_facades":  {"emissiveMap": "x-facades", "emissive": [.86, .84, 1.0], "intensity": 1.0, "fog": True},   # phase 9: backlit by the low sun (cool)
 }
 LIT = [k for k, v in MATERIALS.items() if "emissive" not in v and "emissiveMap" not in v]
 # the day: the runtime sun of lighting.js (DAY_SUN.direction, the direction the light travels), the sun of the bake
 SUN_DIR = np.array(L.get("SUN_DIR", [.50, -.46, -.73]), dtype=np.float64)
 SUN_DIR /= np.linalg.norm(SUN_DIR)
+SUN_ENERGY = 28.0                   # W/m2: a low sun gives little to the floor (sin 16 deg), so it is strong: its patches are several times the spots
+SUN_COLOR = (1.0, .58, .27)         # linear: golden late-afternoon sun (~#ffb46a)
+SKY_TINT = (.62, .66, 1.0)          # the sky's light inside the shop: violet-blue shade (~#6c6fa8 against the warm sun)
 
 
 def make_materials():
@@ -297,7 +300,7 @@ def make_materials():
     # covers and posters bake with a mid, slightly warm albedo (their art is painted at runtime: artwork.js)
     for name, c in (("decor", (.42, .34, .3)), ("poster", (.55, .48, .42))):
         S.principled(name, color=c, rough=.6)
-    S.principled("tube", emission=(1.0, .93, .82), emission_strength=6.0)      # phase 8: more even fill from the bays
+    S.principled("tube", emission=(1.0, .93, .82), emission_strength=2.2)      # phase 9: the tubes are a soft fill, the sun leads
     S.principled("lens", emission=(1.0, .82, .6), emission_strength=30)
     S.principled("street", emission=(1, 1, 1), emission_strength=2.6, albedo=tex("street"))
     S.principled("neon_coral", emission=(1.0, .3, .22), emission_strength=40)
@@ -858,7 +861,7 @@ def build_scene():
     # ------------------------------------------------------------------------- lights (bake): spots, world daylight
     for i, (pos, dirv, sp) in enumerate(spot_lights):
         ld = bpy.data.lights.new(f"spot{i}", "SPOT")
-        ld.energy = 140
+        ld.energy = 55                        # phase 9: the golden sun dominates; the track spots are a warm, dimmer accent
         ld.color = (1.0, .74, .5)
         ld.spot_size = math.radians(50)        # phase 8: wider, softer pools and soft shadow edges (painted light)
         ld.spot_blend = .78
@@ -868,17 +871,17 @@ def build_scene():
         ob.rotation_mode = "QUATERNION"
         ob.rotation_quaternion = Vector(S.to_blender(dirv).tolist()).to_track_quat("-Z", "Y")
         cols["BAKEONLY"].objects.link(ob)
-    # the sun: lights the outside only (light linking), the inside gets the daylight through the windows (sky + what the sunlit street
-    # bounces in); the sky is Blender's physical sky (exterior.py; the world strength is set in main() once the sky is measured)
+    # the sun (phase 9, golden late afternoon): low (~21 deg), golden (#ffb46a-ish) and strong, it comes in through the storefront and
+    # lays long window-and-mullion patches across the floor and the crates; it lights the inside and the outside (no light linking).
+    # The sky world is tinted violet-blue (exterior.sky_world), so whatever the sun misses sits in cool shade.
     ld = bpy.data.lights.new("sun", "SUN")
-    ld.energy = 15.0
-    ld.color = (1.0, .86, .68)
-    ld.angle = math.radians(1.2)
+    ld.energy = SUN_ENERGY
+    ld.color = SUN_COLOR
+    ld.angle = math.radians(1.6)
     sun = bpy.data.objects.new("sun", ld)
     sun.rotation_mode = "QUATERNION"
     sun.rotation_quaternion = Vector(S.to_blender(SUN_DIR).tolist()).to_track_quat("-Z", "Y")
     cols["BAKEONLY"].objects.link(sun)
-    sun.light_linking.receiver_collection = cols["LMX"]
     log("scene:", sum(len(o.data.polygons) for o in lm_objs), "lightmapped polygons in", len(lm_objs), "materials;", len(anchors), "anchors;", len(colliders), "colliders")
     return anchors, colliders
 
@@ -1031,9 +1034,9 @@ def export(anchors, colliders, lm_scale, bake_info, tex_sizes, ext_scale=None, v
         "version": 1,
         "generatedBy": "scripts/blender/build_shop.py",
         "glb": "shop.glb",
-        "lightmap": {"files": {"2048": "lightmap-2k.webp", "1024": "lightmap-1k.webp"}, "scale": round(lm_scale, 5), "gain": 1.7, "encoding": "srgb",
+        "lightmap": {"files": {"2048": "lightmap-2k.webp", "1024": "lightmap-1k.webp"}, "scale": round(lm_scale, 5), "gain": 1.0, "encoding": "srgb",
                      "note": "texel = srgb(irradiance / scale); the runtime multiplies by scale (and pi: three.js divides indirect diffuse by pi); gain = exposure trim of the bake vs the site's grade"},
-        "lightmapExt": {"files": {"1024": "lightmap-ext.webp", "512": "lightmap-ext-512.webp"}, "scale": round(ext_scale or 1, 5), "gain": 1.0,
+        "lightmapExt": {"files": {"1024": "lightmap-ext.webp", "512": "lightmap-ext-512.webp"}, "scale": round(ext_scale or 1, 5), "gain": .5,
                         "note": "the exterior atlas (materials with lightmap: ext): daylight, sun + sky; not dimmed with the shop lights"},
         "volume": volume,
         "sky": {"map": "sky", "worldStrength": round(sky_strength or 0, 4), "sunDir": [round(float(v), 4) for v in SUN_DIR]},
@@ -1111,8 +1114,13 @@ def main():
             return
     bpy.ops.wm.read_factory_settings(use_empty=True)
     anchors, colliders = build_scene()
+    # phase 9: the low golden sun skims over the street, so the facades across it (unlit, pre-shaded) leave the bake altogether: with
+    # visible_shadow off they still shaded the storefront in Cycles. They are shown again for the export.
+    far = list(bpy.data.collections["FAR"].objects)
+    for o in far:
+        o.hide_render = True
     sky_strength = EXT.render_sky(SUN_DIR, os.path.join(TEX, "sky.jpg"), CACHE)
-    bpy.context.scene.world = EXT.sky_world(SUN_DIR, sky_strength)
+    bpy.context.scene.world = EXT.sky_world(SUN_DIR, sky_strength, tint=SKY_TINT)
     log(f"sky: world strength {sky_strength:.3f}")
     if args.preview:
         preview(args.preview.split(","), args.preview_samples)
@@ -1148,6 +1156,8 @@ def main():
     bake_info = {"size": size, "samples": args.samples, "seconds": round(bake_s), "exterior": {"size": ext_size, "seconds": round(bake_x)},
                  "volume": {"seconds": round(bake_v)}, "denoise": "OIDN (compositor, normal guide)", "blender": bpy.app.version_string,
                  "faces": len(obj.data.polygons), "facesExterior": len(ext.data.polygons)}
+    for o in far:
+        o.hide_render = False
     export(anchors, colliders, scale, bake_info, tex_sizes, ext_scale=scale_x, volume=volume, sky_strength=sky_strength)
     log(f"done in {time.time() - t_all:.0f}s")
 

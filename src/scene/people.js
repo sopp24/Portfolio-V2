@@ -12,6 +12,9 @@ const BASE = new URL("../../assets/characters/", import.meta.url).href;
 // (drawn again in the shadow and AO passes). The quality id is passed through so the low tier also gets the cheapest shaders.
 const lodFor = (quality, hero) => (hero && quality.id === "high" ? "hi" : "lo");
 const ease = (t) => t * t * (3 - 2 * t);
+const smooth = THREE.MathUtils.smoothstep;
+// 0 outside [a, b], 1 inside, eased over `fade` seconds at both ends
+const span = (t, a, b, fade) => smooth(t, a, a + fade) * (1 - smooth(t, b - fade, b));
 
 async function load(id, quality, { hero = false } = {}) {
   const lod = lodFor(quality, hero);
@@ -143,6 +146,18 @@ export async function buildCustomers(ctx) {
   sleeve.rotation.set(0.15, 0, 0);
   sleeve.castShadow = true;
   a.bones["hand.R"].add(sleeve);
+  // the CD case the second customer takes from the shelf now and then (phase 9: she turns to the room to look at it)
+  const cdCell = ctx.assets.decor.cells[5] || cell;
+  const cdGeo = new THREE.BoxGeometry(0.125, 0.142, 0.01);
+  const cdUv = cdGeo.attributes.uv;
+  for (let i = 0; i < cdUv.count; i++) cdUv.setXY(i, cdCell.u0 + cdUv.getX(i) * (cdCell.u1 - cdCell.u0), cdCell.v0 + cdUv.getY(i) * (cdCell.v1 - cdCell.v0));
+  const cd = new THREE.Mesh(cdGeo, new THREE.MeshStandardMaterial({ map: ctx.assets.decor.texture, roughness: 0.35 }));
+  cd.name = "customer-cd";
+  cd.position.set(...CD_CASE.position);
+  cd.rotation.set(...CD_CASE.rotation);
+  cd.visible = false;
+  b.bones["hand.R"].add(cd);
+  b.props = { cd };
   ctx.scene.add(a.root, b.root);
   const list = [{ char: a, kind: "browser" }, { char: b, kind: "cd" }];
   return list;
@@ -156,32 +171,49 @@ export function updateCustomers(customers, dt, elapsed) {
   if (B) applyCustomerPose(B.char, "cd", dt, elapsed);
 }
 
-// The customers' poses (bones + face): "browser" = customer A flipping through a crate, "cd" = customer B reaching to the CD shelf.
-// Exported for tests/visual/character.html.
+// Where customer B holds the CD case in her right hand (hand bone space); exported for tests/visual/character.html (pose=cd shows a stand-in).
+export const CD_CASE = { position: [0.0, -0.09, 0.012], rotation: [-1.1, 0, 0] };
+
+// The customers' poses (bones + face): "browser" = customer A flipping through a crate, "cd" = customer B at the CD shelf. Exported for
+// tests/visual/character.html. Phase 9: both mostly face the walls, so now and then they turn towards the room and the visitor sees them
+// in three-quarter view: A straightens up and glances over his left shoulder (every ~17 s, ~4 s); B takes a CD from the shelf, turns to the
+// room to look at it, lifts her eyes to the room, then puts it back (every ~22 s, ~10 s). Positive yaw turns A towards the room (his local
+// +x is the shop's front), negative yaw turns B towards it.
 export function applyCustomerPose(c, kind, dt, elapsed) {
   const b = c.bones;
   if (kind === "browser") {
-    const flip = Math.sin(elapsed * 1.1);
-    b.hips.rotation.set(0, 0, Math.sin(elapsed * 0.4) * 0.01);
-    // Looking down into the bin: most of the bend is in the back. A strong head-bone pitch would part the lips (the jaw follows the head
-    // fully, the upper lip is partly weighted to the neck), so the head itself only tilts a little.
-    b.spine.rotation.set(0.27 + Math.sin(elapsed * 1.1) * 0.015, 0, 0);
-    b.chest.rotation.set(0.17 + Math.sin(elapsed * 1.5) * 0.008, 0, 0);
+    const ph = (elapsed + 5) % 17;
+    const g = ease(span(ph, 11, 15.4, 1.2));                      // the glance
+    const flip = Math.sin(elapsed * 1.1) * (1 - 0.8 * g);
+    b.hips.rotation.set(0, 0.05 * g, Math.sin(elapsed * 0.4) * 0.01);
+    // Looking down into the bin: most of the bend is in the back, the head only tilts a little; for the glance he straightens a little
+    // and turns his shoulders and head towards the room
+    b.spine.rotation.set(0.27 - 0.1 * g + Math.sin(elapsed * 1.1) * 0.015, 0.1 * g, 0);
+    b.chest.rotation.set(0.17 - 0.07 * g + Math.sin(elapsed * 1.5) * 0.008, 0.16 * g, 0);
     b["upperArm.R"].rotation.set(-0.62 - flip * 0.1, 0, 0.08);
     b["foreArm.R"].rotation.set(-0.8 - flip * 0.14, 0, 0);
     b["hand.R"].rotation.set(0.35 + flip * 0.1, 0, 0);
     b["upperArm.L"].rotation.set(-0.58 + flip * 0.08, 0, -0.1);
     b["foreArm.L"].rotation.set(-0.75, 0, 0);
-    c.animateFace(dt, elapsed, { lookAt: null, look: 0, restPitch: 0.2 + Math.sin(elapsed * 0.7) * 0.04, restYaw: Math.sin(elapsed * 0.3) * 0.22 });
+    c.animateFace(dt, elapsed, { lookAt: null, look: 0, restPitch: (0.2 + Math.sin(elapsed * 0.7) * 0.04) * (1 - g) - 0.1 * g, restYaw: Math.sin(elapsed * 0.3) * 0.22 * (1 - g) + 0.8 * g });
     return;
   }
-  b.hips.rotation.set(0, 0, Math.sin(elapsed * 0.35) * 0.012);
-  b.spine.rotation.set(0.04, 0, 0);
-  b.chest.rotation.set(0.02 + Math.sin(elapsed * 1.4 + 1) * 0.008, 0, 0);
-  b["upperArm.R"].rotation.set(-1.25 + Math.sin(elapsed * 0.5) * 0.05, 0, 0.12);
-  b["foreArm.R"].rotation.set(-0.55, 0, 0);
-  b["hand.R"].rotation.set(0.2, 0, 0);
-  b["upperArm.L"].rotation.set(-0.08, 0, -0.12);
-  b["foreArm.L"].rotation.set(-0.35, 0, 0);
-  c.animateFace(dt, elapsed, { lookAt: null, look: 0, restPitch: -0.03 + Math.sin(elapsed * 0.4) * 0.03, restYaw: 0.1 + Math.sin(elapsed * 0.25) * 0.12 });
+  const ph = (elapsed + 3) % 22;
+  const take = ease(span(ph, 9, 19.2, 1.3));                      // the CD in her hand, in front of her
+  const turn = ease(span(ph, 9.5, 18.6, 1.6));                    // her shoulders turned to the room
+  const up = ease(span(ph, 14.4, 17.6, 0.8));                     // she lifts her eyes to the room
+  b.hips.rotation.set(0, -0.13 * turn, Math.sin(elapsed * 0.35) * 0.012);
+  b.spine.rotation.set(0.04 + 0.05 * take * (1 - up), -0.2 * turn, 0);
+  b.chest.rotation.set(0.02 + Math.sin(elapsed * 1.4 + 1) * 0.008, -0.26 * turn, 0);
+  // right arm: reaching to the shelf, or holding the CD case low in front of her chest
+  const reach = Math.sin(elapsed * 0.5) * 0.05 * (1 - take);
+  b["upperArm.R"].rotation.set(-1.25 * (1 - take) - 0.42 * take + reach, 0, 0.12 - 0.3 * take);
+  b["foreArm.R"].rotation.set(-0.55 * (1 - take) - 1.6 * take, 0, 0);
+  b["hand.R"].rotation.set(0.2 * (1 - take) - 0.1 * take, 0, -0.25 * take);
+  b["upperArm.L"].rotation.set(-0.08 - 0.06 * take, 0, -0.12);
+  b["foreArm.L"].rotation.set(-0.35 - 0.25 * take, 0, 0);
+  if (c.props?.cd) c.props.cd.visible = take > 0.55;
+  const restYaw = (0.1 + Math.sin(elapsed * 0.25) * 0.12) * (1 - take) - 0.3 * take * (1 - up) - 0.78 * up;
+  const restPitch = (-0.03 + Math.sin(elapsed * 0.4) * 0.03) * (1 - take) + 0.3 * take * (1 - up) - 0.04 * up;
+  c.animateFace(dt, elapsed, { lookAt: null, look: 0, restPitch, restYaw, headYawLimit: 0.9 });
 }

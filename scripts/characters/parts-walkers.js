@@ -183,15 +183,15 @@ export function walkerDef(o) {
     minError: 0.05,   // every part may be simplified this far (the shared hand builder defaults to 0.01, which ignores the budget)
     // the drawn face (character-toon.js), bold and simple: read from the street
     face: {
-      eye: { inner: [-0.0128, -0.0006], outer: [0.0162, 0.0024], up: 0.0098, upPeak: -0.1, upPow: 0.52, low: 0.007, lowPeak: 0.2, lowPow: 0.9,
-        lashW: 0.0019, flick: 0.0036, iris: [0.0082, 1.15, 0.0005, -0.0006], irisColor: o.iris || [0.4, 0.26, 0.16], irisDark: mulc(o.iris || [0.4, 0.26, 0.16], 0.3),
-        lash: mulc(o.brows || o.hair.color, 0.6), pupil: 0.45, lowerLash: 0.4, crease: 0.0, highlight: 0.34, ...(o.eye || {}) },
+      eye: { inner: [-0.0128, -0.0006], outer: [0.0162, 0.0024], up: 0.0086, upPeak: -0.1, upPow: 0.55, low: 0.006, lowPeak: 0.2, lowPow: 0.9,
+        lashW: 0.0017, flick: 0.0018, iris: [0.0074, 1.1, 0.0005, -0.0006], irisColor: o.iris || [0.4, 0.26, 0.16], irisDark: mulc(o.iris || [0.4, 0.26, 0.16], 0.3),
+        lash: mulc(o.brows || o.hair.color, 0.6), pupil: 0.45, lowerLash: 0.15, crease: 0.0, highlight: 0.3, ...(o.eye || {}) },
       brow: { x0: 0.009, x1: 0.047, dy: 0.0185, arch: 0.003, w0: 0.0024 * (o.browThick ?? 1), w1: 0.0011 * (o.browThick ?? 1), tilt: 0.0014, color: o.brows || mulc(o.hair.color, 0.8) },
       mouth: { w: 0.011, line: 0.0006, color: mulc(o.skin, 0.45), tick: 0 },
       nose: { x: 0.0022, k: 0.0, len: 0.0024 },
       blush: o.blush ? { x: 0.035, y: -0.021, k: o.blush, r: 0.012, color: [0.9, 0.45, 0.4] } : null
     },
-    style: { skin: o.skin, walker: true, toon: { hair: [0.6, 0.06, 0.4, 14] } },
+    style: { skin: o.skin, walker: true, toon: { hair: [0.6, 0.06, 0.25, 9] } },
     hair: (ctx) => [walkerHair(ctx, o.hair)],
     garments: (ctx) => {
       const { q } = ctx;

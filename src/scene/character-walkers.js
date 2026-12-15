@@ -52,6 +52,7 @@ export async function loadWalker(id, { base = BASE, outline = true } = {}) {
   mesh.frustumCulled = false;            // the skinned bounds do not follow the pose; the group is hidden when off the pavement anyway
   mesh.castShadow = false; mesh.receiveShadow = false;
   mesh.raycast = () => {};
+  mesh.userData.noInk = true;            // the environment's post ink pass skips the characters (they carry their own outline)
   root.add(mesh);
   const outlineMesh = outline ? createOutlineMesh(mesh, { px: 1.1, maxW: 0.004, ...(manifest.style?.outline || {}) }) : null;
   if (outlineMesh) root.add(outlineMesh);
@@ -64,6 +65,7 @@ export async function loadWalker(id, { base = BASE, outline = true } = {}) {
   shadow.name = "walker-shadow";
   shadow.renderOrder = 1;
   shadow.raycast = () => {};
+  shadow.userData.noInk = true;
   root.add(shadow);
   /** Orient the shadow in world space for a walker group turned by `ry` about y. */
   function setHeading(ry) { shadow.rotation.y = Math.atan2(-SUN_XZ.y, SUN_XZ.x) - ry; }

@@ -24,30 +24,43 @@ import { BACK_WINDOW, ROOM } from "./layout.js";
 
 const BASE = new URL("../../assets/shop/", import.meta.url);
 
-// Phase 8, painted light: the baked irradiance goes through a painter's ramp before it lights the albedo. Its value is pulled toward a
-// few soft bands (planes of light, like a painted background), the shade turns cool (blue-violet) and the light warm, and the deepest
-// shade is lifted by a cool wash (painted backgrounds have no dead blacks). The hue of the bake (warm spots, cool daylight) is kept.
-// `ref` is the irradiance of a fully lit texel (the lightmap intensity), so the ramp follows the shop-lights dimmer. Shared by the
-// lightmapped materials and the light volume of the records (so the sleeves sit in the same painted light).
+// Painted light (phase 8), cel light (phase 9, "playable animated film", ART_DIRECTION.md section 11): the baked irradiance goes through
+// a painter's ramp before it lights the albedo. Its value (relative to a fully lit texel, `ref` = the lightmap intensity, so the ramp
+// follows the shop-lights dimmer) is compressed (uPaintGamma) and pulled toward three soft bands, like cel animation over a painted
+// background: SHADOW (cool violet-blue), HALF (the track spots' and the bounce's light, neutral-warm) and LIT (the golden sun patches,
+// warm). The band edges are soft smoothsteps (no posterisation banding), and part of the continuous gradient is kept inside each band
+// (uPaintBands < 1). The deepest shade gets a cool wash (no dead blacks). The hue of the bake (golden sun, violet sky fill) is kept.
+// Shared by the lightmapped materials and the light volume of the records, so the sleeves sit in the same painted light.
+const paintSet = ({ cool, half, warm, lift, bands, gamma, t, v, soft }) => ({
+  uPaintCool: { value: new THREE.Color(...cool) }, uPaintHalf: { value: new THREE.Color(...half) }, uPaintWarm: { value: new THREE.Color(...warm) },
+  uPaintLift: { value: lift }, uPaintBands: { value: bands }, uPaintGamma: { value: gamma },
+  uPaintT: { value: new THREE.Vector2(...t) }, uPaintV: { value: new THREE.Vector3(...v) }, uPaintSoft: { value: soft }
+});
 export const PAINT_LIGHT = {
-  interior: { uPaintCool: { value: new THREE.Color(.97, .97, 1.05) }, uPaintWarm: { value: new THREE.Color(1.1, 1.0, .85) }, uPaintLift: { value: .035 }, uPaintBands: { value: .35 }, uPaintGamma: { value: 1.75 } },
-  exterior: { uPaintCool: { value: new THREE.Color(.84, .91, 1.2) }, uPaintWarm: { value: new THREE.Color(1.1, 1.0, .84) }, uPaintLift: { value: .03 }, uPaintBands: { value: .3 }, uPaintGamma: { value: 1.85 } }
+  interior: paintSet({ cool: [.82, .86, 1.22], half: [1.03, 1.0, .96], warm: [1.2, .99, .72], lift: .035, bands: .75, gamma: 1, t: [.07, .16], v: [.15, .27, .66], soft: .025 }),
+  exterior: paintSet({ cool: [.84, .88, 1.2], half: [1.03, 1.0, .96], warm: [1.12, 1.0, .8], lift: .02, bands: .55, gamma: 1, t: [.09, .3], v: [.1, .2, .6], soft: .03 })
 };
 const PAINT_LIGHT_GLSL = /* glsl */`
 uniform vec3 uPaintCool;
+uniform vec3 uPaintHalf;
 uniform vec3 uPaintWarm;
 uniform float uPaintLift;
 uniform float uPaintBands;
 uniform float uPaintGamma;
+uniform vec2 uPaintT;
+uniform vec3 uPaintV;
+uniform float uPaintSoft;
 vec3 paintLight( vec3 irr, float ref ) {
   float L = dot( irr, vec3( 0.2126, 0.7152, 0.0722 ) ) / max( ref, 1e-4 );
-  float s = sqrt( max( L, 0.0 ) );
-  float b = s * 4.0;
-  float q = ( floor( b ) + smoothstep( 0.3, 0.7, fract( b ) ) ) / 4.0;
-  float s2 = mix( s, q, uPaintBands );
-  float L2 = pow( s2, uPaintGamma );           // < 2: the shade opens up (soft, airy painted contrast)
-  vec3 tint = mix( uPaintCool, uPaintWarm, smoothstep( 0.06, 0.5, L2 ) );
-  return irr * ( L2 / max( L, 1e-4 ) ) * tint + uPaintLift * ref * uPaintCool * ( 1.0 - smoothstep( 0.0, 0.25, L2 ) );
+  float s = pow( max( L, 0.0 ), uPaintGamma );                       // compressed value: the shade opens up
+  float kHalf = smoothstep( uPaintT.x - uPaintSoft, uPaintT.x + uPaintSoft, s );
+  float kLit = smoothstep( uPaintT.y - uPaintSoft, uPaintT.y + uPaintSoft, s );
+  // cel bands, each keeping a little of its own gradient (relative to its threshold) so the planes stay painted, not flat stickers
+  float band = mix( mix( uPaintV.x, uPaintV.y, kHalf ), uPaintV.z, kLit );
+  float inBand = s - mix( mix( uPaintT.x * 0.6, ( uPaintT.x + uPaintT.y ) * 0.5, kHalf ), uPaintT.y + 0.2, kLit );
+  float v = mix( s, max( band + inBand * 0.35, 0.0 ), uPaintBands );
+  vec3 tint = mix( mix( uPaintCool, uPaintHalf, kHalf ), uPaintWarm, kLit );
+  return irr * ( v / max( L, 1e-4 ) ) * tint + uPaintLift * ref * uPaintCool * ( 1.0 - smoothstep( 0.0, 0.3, v ) );
 }`;
 // lights_fragment_maps without the IBL diffuse (the bake holds the indirect light), the lightmap through the painted ramp; direct lights
 // keep their specular only
@@ -62,8 +75,10 @@ export function patchBakedMaterial(material, { sunLit = false } = {}) {
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\n" + PAINT_LIGHT_GLSL)
       .replace("#include <lights_fragment_maps>", MAPS_NO_IBL_DIFFUSE)
+      // phase 9 (cel look): no specular glints from the real-time lights on painted surfaces (only a faint sun sheen outside, where the
+      // bake says the sun reaches)
       .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n\treflectedLight.directDiffuse *= 0.0;" +
-        (sunLit ? "\n\treflectedLight.directSpecular *= smoothstep( 0.32, 0.75, dot( lightMapTexel.rgb, vec3( 0.3, 0.59, 0.11 ) ) );" : ""));
+        (sunLit ? "\n\treflectedLight.directSpecular *= 0.35 * smoothstep( 0.32, 0.75, dot( lightMapTexel.rgb, vec3( 0.3, 0.59, 0.11 ) ) );" : "\n\treflectedLight.directSpecular *= 0.0;"));
   };
   material.customProgramCacheKey = () => (sunLit ? "bakedLMsun" : "bakedLM");
   material.userData.baked = true;
@@ -326,7 +341,9 @@ export async function loadBakedShop(ctx, { onProgress = () => {} } = {}) {
         name, color: new THREE.Color(...(def.color || [1, 1, 1])), roughness: def.roughness ?? .8, metalness: def.metalness ?? 0,
         map: atlas ? atlas.texture : def.atlas === "sign" ? fasciaTexture() : textures.get(def.map) || null,
         normalMap: textures.get(def.normalMap) || null, roughnessMap: textures.get(def.roughnessMap) || null,
-        lightMap: ext ? extLightMap : lightMap, lightMapIntensity: ext ? EXT_BASE : LM_BASE, envMapIntensity: def.envMapIntensity ?? (def.reflective ? .9 : .55)
+        lightMap: ext ? extLightMap : lightMap, lightMapIntensity: ext ? EXT_BASE : LM_BASE,
+        // phase 9: painted surfaces barely reflect (a hint of sheen on the sealed floor and the glass only)
+        envMapIntensity: (def.envMapIntensity ?? (def.reflective ? .9 : .55)) * (def.reflective ? .35 : .22)
       });
       if (mat.normalMap) mat.normalScale.setScalar(def.normalScale ?? .6);
       mat.userData.lightMapGain = def.lightMapGain ?? 1;      // per-material trim of the bake (manifest)
