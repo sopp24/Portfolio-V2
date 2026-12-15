@@ -150,6 +150,20 @@ people and outfits, original faces (only the drawing style is borrowed: no chara
 Three passers-by in the same treatment at very low cost (~6-7k triangles, ~100 KB each): bold, simple drawn faces that read from the
 street, chunky anime haircuts (a side parting, a dark bob with a straight-cut fringe, short grey hair), everyday 1980s / 90s clothes in
 plain colours, no logo.
+They walk past in profile and turn through three-quarter drawings (front when coming, back when going), not straight front / back ones.
+
+### 6.5 Talking to the customers (phase 10)
+- The customers can be talked to (E / click / tap). They stop, turn to the visitor (a front "talk" drawing: A relaxed, a hand at his
+  pocket, then an easy open-hand gesture; B lively, hands up, then pointing across the shop, brows up) and talk with the mouth shapes.
+- Their words appear in a **paper speech bubble**: the same cream paper as the cutouts' border, a wobbly dark-brown ink outline
+  (#33211f) and a short tail towards the head, the shop's UI type (600 weight) in dark ink, a small ink arrow when there is more. It
+  unfolds like paper (short, soft overshoot; instant with reduced motion), always faces the camera, stays crisp (no painterly smoothing)
+  and readable at any distance.
+- Tone: friendly, short, a little personality (A a laid-back digger, B enthusiastic). They only talk about the shop, point at real
+  records / apps by their real titles and crates, or suggest the shopkeeper, the SOPP Agents rack, the About shelf, the 2D collection or
+  the text version. Never invented facts about Adam or his work, never real people, artists or brands.
+- The shopkeeper's face stays readable while he works (head only slightly lowered, looking up between sleeves); his talking mouth is
+  drawn bigger, with teeth and a warm lip rim so it reads under the beard.
 
 ## 7. Definition of done (visual)
 
