@@ -125,7 +125,7 @@ export function handParts(def, q) {
 function faceManifest(head, def, HS) {
   const F = def.face || {}, H = head.face;
   return {
-    headC: HEAD_C, HS,
+    headC: HEAD_C.slice(), HS,
     // the surface depth of the eye band and of the mouth (head-local z): the runtime projects the drawn features through them
     eyeZ: H.eyeZ ?? null, mouthZ: H.mouthZ ?? null, project: F.project ?? 0.42,
     eye: { ...(F.eye || {}), c: [H.eyeGap, H.eyeY] },
@@ -142,7 +142,13 @@ export function buildCharacter(def, lod = "hi") {
   // def.bake = { ao, folds }: global bake scales for this character (anime: flatter colours, simpler folds); reset at the end
   const prevBake = { ...BAKE };
   Object.assign(BAKE, def.bake || {});
-  try { return buildCharacterInner(def, lod); } finally { Object.assign(BAKE, prevBake); }
+  // phase 12: def.headPivot (head-local y, metres): a head bigger than 1 (def.headScale) grows about this point instead of the skull centre,
+  // so a larger head keeps its chin where it was (above the collar) and grows upward. Every head-local placement reads HEAD_C, so the
+  // shared centre is shifted for the duration of this build (and recorded in the face manifest), then restored.
+  const hc0 = HEAD_C[1];
+  const pivot = def.headPivot ?? 0;
+  HEAD_C[1] = hc0 + pivot * (1 - (def.headScale ?? 1.1));
+  try { return buildCharacterInner(def, lod); } finally { Object.assign(BAKE, prevBake); HEAD_C[1] = hc0; }
 }
 
 function buildCharacterInner(def, lod) {

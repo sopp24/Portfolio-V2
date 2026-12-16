@@ -8,6 +8,13 @@ import { createCanvas, textureFrom, rng } from "./util.js";
 import { shaftTexture, softDotTexture } from "./textures.js";
 import * as ART from "./artwork.js";
 
+// Additive glows (light shafts, dust, the neon backing) add colour only: the destination alpha is the postfx mask (postfx.js markCrisp:
+// covers and signs under a shaft must stay crisp), so it is kept as is (AdditiveBlending would add the glow's alpha to it).
+const ADD_KEEP_MASK = {
+  blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor,
+  blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor
+};
+
 // Art direction v2 daylight rig (docs/ART_DIRECTION.md §5). One strong warm sun through the windows (hard-ish shadows),
 // a cool lavender sky fill and a cool street bounce for COLOURED shadows, a warm floor bounce, warm practicals, neon that
 // survives the sun. The sun sits low so the window patterns travel deep into the shop (they reach the gondola and the aisle in
@@ -178,7 +185,10 @@ export function buildLighting(ctx) {
   const ENV = baked ? 1 : ENV_BASE;
   // IBL carries the coloured ambient (see environment.js); direct lights add the sun, fills and practicals on top.
   scene.environmentIntensity = ENV;
-  if (baked) scene.fog = new THREE.Fog(HAZE.color, 16, 95);
+  // phase 12: low has no depth texture, so the painted aerial haze of medium / high (postfx.js) rides in the materials' own fog there: a
+  // warm light haze from 2.2 m that reaches ~.2 across the street (no extra pass)
+  if (baked && quality.lowHaze) scene.fog = new THREE.Fog(new THREE.Color(...quality.lowHaze.color), quality.lowHaze.near, quality.lowHaze.far);
+  else if (baked) scene.fog = new THREE.Fog(HAZE.color, 16, 95);
   else if (quality.hazeFog) scene.fog = new THREE.Fog(HAZE.color, HAZE.near, HAZE.far);
   else scene.fog = new THREE.Fog(HAZE.color, 10, 60);
   const addLit = (...objs) => { if (!baked) scene.add(...objs); };   // fills and bounces the bake replaces stay out of the scene
@@ -385,7 +395,7 @@ export function buildLighting(ctx) {
     return c;
   })();
   const lpTex = textureFrom(lpCanvas, { srgb: true, repeat: false, anisotropy: 4 });
-  const lpMat = new THREE.MeshBasicMaterial({ map: lpTex, color: 0x000000, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const lpMat = new THREE.MeshBasicMaterial({ map: lpTex, color: 0x000000, transparent: true, ...ADD_KEEP_MASK, depthWrite: false, side: THREE.DoubleSide, fog: false });
   {
     const quad = (u0, u1, w, h, x, y) => {
       const q = new THREE.PlaneGeometry(w, h); const uv = q.attributes.uv;
@@ -443,7 +453,7 @@ export function buildLighting(ctx) {
     g.setAttribute("aSeed", new THREE.Float32BufferAttribute(shaftSeed, 1));
     g.setIndex(shaftIndex);
     const mat = new THREE.ShaderMaterial({
-      vertexShader: SHAFT_VERT, fragmentShader: SHAFT_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: SHAFT_VERT, fragmentShader: SHAFT_FRAG, transparent: true, depthWrite: false, ...ADD_KEEP_MASK, side: THREE.DoubleSide,
       uniforms: { map: { value: shaftTex }, uColor: { value: baked ? new THREE.Color(1, .72, .42) : new THREE.Color(1, .86, .6) }, uIntensity: { value: SHAFT_BASE }, uTime: { value: 0 } }
     });
     const mesh = new THREE.Mesh(g, mat);
@@ -472,7 +482,7 @@ export function buildLighting(ctx) {
     geo.setAttribute("aPhase", new THREE.BufferAttribute(phases, 1));
     geo.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
     const mat = new THREE.ShaderMaterial({
-      vertexShader: DUST_VERT, fragmentShader: DUST_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: DUST_VERT, fragmentShader: DUST_FRAG, transparent: true, depthWrite: false, ...ADD_KEEP_MASK,
       uniforms: { map: { value: softDotTexture(64) }, uTime: { value: 0 }, uScale: { value: 46 }, uIntensity: { value: .75 } }
     });
     dust = new THREE.Points(geo, mat);

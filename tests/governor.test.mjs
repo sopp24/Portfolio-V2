@@ -9,9 +9,9 @@ const CAP = { high: 2, medium: 1.5, low: 1.25 };
 const WEIGHT = { high: 1.7, medium: 1, low: .62 };
 const VSYNC = 1000 / 60;
 
-function simulate({ tier = "medium", deviceRatio = 1.5, cpuMs = 4, gpuMs, seconds = 120, fixedDeltaMs = null }) {
-  // gpuMs = GPU time of the MEDIUM tier at ratio 1
-  const dev = { tier, ratio: Math.min(deviceRatio, CAP[tier]), floors: 0, tierChanges: 0, ratioChanges: 0 };
+function simulate({ tier = "medium", deviceRatio = 1.5, cpuMs = 4, gpuMs, seconds = 120, fixedDeltaMs = null, effectGpuMs = null, log = null }) {
+  // gpuMs = GPU time of the MEDIUM tier at ratio 1; effectGpuMs = the painting filter's extra GPU time at ratio 1 (null: no effect lever)
+  const dev = { tier, ratio: Math.min(deviceRatio, CAP[tier]), floors: 0, tierChanges: 0, ratioChanges: 0, effect: effectGpuMs != null, effectOffAuto: false, effectChanges: 0 };
   let gov;
   const io = {
     getRatio: () => dev.ratio,
@@ -21,16 +21,23 @@ function simulate({ tier = "medium", deviceRatio = 1.5, cpuMs = 4, gpuMs, second
     stepDown: () => { dev.tier = TIERS[TIERS.indexOf(dev.tier) + 1]; dev.ratio = Math.min(deviceRatio, CAP[dev.tier]); dev.tierChanges++; gov.reset(); },
     onFloor: () => { dev.floors++; }
   };
+  if (effectGpuMs != null) Object.assign(io, {
+    effectOn: () => dev.effect, canDisableEffect: () => dev.effect,
+    disableEffect: () => { dev.effect = false; dev.effectOffAuto = true; dev.effectChanges++; },
+    canEnableEffect: () => !dev.effect && dev.effectOffAuto,
+    enableEffect: () => { dev.effect = true; dev.effectOffAuto = false; dev.effectChanges++; }
+  });
   gov = createGovernor(io);
   let t = 0, frames = 0, onTime = 0;
   const lastHalf = { frames: 0, onTime: 0 };
   while (t < seconds * 1000) {
-    const work = cpuMs + gpuMs * dev.ratio * dev.ratio * WEIGHT[dev.tier];
+    const work = cpuMs + (gpuMs + (dev.effect ? effectGpuMs : 0)) * dev.ratio * dev.ratio * WEIGHT[dev.tier];
     const delta = fixedDeltaMs ?? Math.ceil(work / VSYNC - 1e-9) * VSYNC;
     t += delta; frames++;
     if (delta <= VSYNC + .01) onTime++;
     if (t > seconds * 500) { lastHalf.frames++; if (delta <= VSYNC + .01) lastHalf.onTime++; }
-    gov.sample(delta / 1000);
+    const d = gov.sample(delta / 1000);
+    if (log && d && d !== "ok" && d !== "warmup") log.push(d);
   }
   return { ...dev, frames, onTime: onTime / frames, steady: lastHalf.onTime / lastHalf.frames };
 }
@@ -90,4 +97,44 @@ test("warm-up: the first seconds after a (re)build never change anything", () =>
   const gov = createGovernor({ getRatio: () => ratio, getCap: () => 1.5, setRatio: (x) => { ratio = x; sets++; }, canStepDown: () => true, stepDown: () => { sets++; }, onFloor: () => {} });
   for (let i = 0; i < 20; i++) gov.sample(.1);   // 2 s of 10 fps (shader compile)
   assert.equal(sets, 0);
+});
+
+test("the painting filter is the first lever: a device slow only because of it turns it off and keeps its resolution and tier", () => {
+  // medium at ratio 1.5: 3 + 4 x 2.25 = 12 ms without the filter, 3 + 7 x 2.25 = 18.75 ms with it
+  const log = [];
+  const r = simulate({ tier: "medium", deviceRatio: 1.5, cpuMs: 3, gpuMs: 4, effectGpuMs: 3, seconds: 300, log });
+  assert.equal(log[0], "effect-off", `first decision: ${log[0]}`);
+  assert.equal(r.tier, "medium");
+  assert.equal(r.ratio, 1.5);
+  assert.ok(!log.includes("ratio-down") && !log.includes("tier"), log.join(","));
+  assert.ok(r.effectChanges < 16, `filter toggles in 5 minutes: ${r.effectChanges}`);   // probes back off (20 s .. 160 s)
+  assert.ok(r.steady > .95, `steady on-time frames: ${r.steady}`);
+});
+
+test("a slow device drops the painting filter before the resolution, then lowers the resolution", () => {
+  const log = [];
+  const r = simulate({ tier: "medium", deviceRatio: 1.5, cpuMs: 4, gpuMs: 10, effectGpuMs: 4, log });
+  assert.equal(log[0], "effect-off");
+  assert.ok(log.indexOf("ratio-down") > 0, log.join(","));
+  assert.equal(r.effect, false);
+  assert.equal(r.tier, "medium");
+});
+
+test("a device with headroom keeps the painting filter, and the filter comes back after a slow spell", () => {
+  const fast = simulate({ tier: "medium", deviceRatio: 1.5, cpuMs: 3, gpuMs: 2, effectGpuMs: 1.5, seconds: 60 });
+  assert.equal(fast.effect, true);
+  assert.equal(fast.effectChanges, 0);
+  // a temporary slow spell (a background tab hogging the GPU), then normal frames: the filter is restored
+  let effect = true, off = false, ratio = 1.5;
+  const gov = createGovernor({
+    getRatio: () => ratio, getCap: () => 1.5, setRatio: (x) => { ratio = x; }, canStepDown: () => false, stepDown: () => {}, onFloor: () => {},
+    effectOn: () => effect, canDisableEffect: () => effect, disableEffect: () => { effect = false; off = true; },
+    canEnableEffect: () => off && !effect, enableEffect: () => { effect = true; off = false; }
+  });
+  for (let i = 0; i < 60 * 4; i++) gov.sample(VSYNC / 1000);
+  for (let i = 0; i < 30 * 2; i++) gov.sample(2 * VSYNC / 1000);
+  assert.equal(effect, false);
+  for (let i = 0; i < 60 * 60; i++) gov.sample(VSYNC / 1000);
+  assert.equal(effect, true);
+  assert.equal(ratio, 1.5);
 });

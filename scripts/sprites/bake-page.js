@@ -128,7 +128,8 @@ export async function bakeCharacter(id, { quality = 0.8, preview = false } = {})
   // the low tier's bust: the same atlas at half size (same layout, every cell halved)
   const hiAtlasLow = hiAtlas ? scaled(hiAtlas, 0.5) : null;
   // the low tier is encoded a little harder (its budget is ~500 KB for the whole cast)
-  const lowQuality = Math.max(0.5, quality - 0.2);   // phase 10: -0.2 (was -0.14), room for the talk and 3/4 drawings
+  // phase 10: -0.2 (was -0.14), room for the talk and 3/4 drawings; phase 12: -0.25 (the larger heads and the deeper shadow tone)
+  const lowQuality = Math.max(0.5, quality - (spec.lowQualityDrop ?? 0.25));
   if (hiAtlasLow) out.files[`${id}.hi.low.webp`] = hiAtlasLow.toDataURL("image/webp", lowQuality);
   for (const tier of ["", ".low"]) {
     // the low tier's scale: half size, or the sheet's own `lowScale` (phase 10: the street walkers, only ever seen from afar)

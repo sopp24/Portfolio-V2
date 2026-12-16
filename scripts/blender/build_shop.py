@@ -83,7 +83,7 @@ def make_textures():
     d = S.load_image(ph("plastered_wall", "Diffuse"))
     lum = S.luminance(S.srgb_to_linear(d)); lum /= lum.mean()
     patina = S.fbm(1024, 3, 11, 4)
-    base = S.srgb_to_linear(np.array([0.72, 0.665, 0.575]))       # phase 8: a warmer, lighter cream plaster (painted palette)
+    base = S.srgb_to_linear(np.array([0.8, 0.7, 0.54]))           # phase 12: a warm ochre-cream plaster (a painted background's wall, not grey)
     lin = base[None, None, :] * (lum ** 0.85)[..., None] * (0.78 + 0.42 * patina)[..., None]
     save("plaster", S.linear_to_srgb(lin))
     n = S.load_image(ph("plastered_wall", "nor_gl"))
@@ -135,13 +135,13 @@ def make_textures():
     # ---- ceiling: 0.6 m mineral-fibre tiles in a white T-bar grid (one tile per repeat)
     st = S.load_image(ph("white_stucco", "Diffuse"))
     sl = S.luminance(S.srgb_to_linear(st)); sl /= sl.mean()
-    tile = S.srgb_to_linear(np.array([0.86, 0.85, 0.82]))[None, None] * (0.93 + 0.07 * sl)[..., None]
+    tile = S.srgb_to_linear(np.array([0.88, 0.82, 0.7]))[None, None] * (0.93 + 0.07 * sl)[..., None]      # phase 12: warm cream
     M = 1024
     yy, xx = np.mgrid[0:M, 0:M].astype(np.float32)
     e = np.minimum(np.minimum(xx, M - 1 - xx), np.minimum(yy, M - 1 - yy))
     bar = smooth(19, 17, e)
     gap = smooth(23, 21, e) - bar
-    col = tile * (1 - bar[..., None]) + S.srgb_to_linear(np.array([0.88, 0.86, 0.82]))[None, None] * bar[..., None]
+    col = tile * (1 - bar[..., None]) + S.srgb_to_linear(np.array([0.9, 0.86, 0.78]))[None, None] * bar[..., None]
     col *= (1 - .1 * gap)[..., None]                               # phase 11: a softer grid (painted, not a crisp T-bar)
     save("ceiling", S.resize(S.linear_to_srgb(col), 512), 84, low=False)
 
@@ -327,6 +327,12 @@ def build_scene():
     X = S.Builder()          # outside: lightmapped by the exterior atlas
     XF = S.Builder()         # the facades across the street (unlit)
     rng = np.random.default_rng(31)
+    # phase 12 (docs/ART_DIRECTION.md section 13): soft hand-made forms. The joinery, crates, shelves, counter, frames and the storefront
+    # get rounded edges (bevels of ~0.5-1.5 cm, smooth normals across them: they catch the painted light), and the crates and storage
+    # boxes a tiny hand-built irregularity (own seeded stream: the cover sequence of `rng` is unchanged)
+    B.bevel_mats = {"wood", "wood_dark", "plastic_beige"}
+    X.bevel_mats = {"x_paint", "x_paint_red", "x_frame", "x_stone"}
+    hand = np.random.default_rng(1201)
     x0, x1, zb, zf = ROOM["x0"], ROOM["x1"], ROOM["zBack"], ROOM["zFront"]
     W, D = x1 - x0, zf - zb
     anchors = dict(L["anchors"])
@@ -452,6 +458,7 @@ def build_scene():
 
     def crate(x, y, z, width, depth, front, side, back, mat=WOOD):
         t, fl = CRATE["wall"], CRATE["floor"]
+        B.jitter((x, y, z), yaw=(hand.random() - .5) * .016, offset=((hand.random() - .5) * .004, 0, 0))
         B.box(mat, (width, fl, depth), (x, y + fl / 2, z), grain="x", faces=["py", "pz", "nz", "px", "nx"])
         B.box(mat, (width, front, t), (x, y + front / 2, z + depth / 2 - t / 2), grain="x")
         B.box(mat, (width, back, t), (x, y + back / 2, z - depth / 2 + t / 2), grain="x")
@@ -460,6 +467,7 @@ def build_scene():
         for sx in (-1, 1):
             # profile in the (z, y) plane, extruded along x: rotate the prism so its depth axis is x
             B.prism(mat, prof, t, (x + sx * (width / 2 - t / 2), y, z), rot=(0, -math.pi / 2, 0), grain="z")
+        B.jitter(None)
 
     def stand(xa, xb, za, zb2, top, lower=.12, every=1.2, along="x"):
         lx, lz = xb - xa, zb2 - za
@@ -500,6 +508,7 @@ def build_scene():
             bx, bz = (c, (za + zb2) / 2) if along == "x" else ((xa + xb) / 2, c)
             sx, sz = (w, dd) if along == "x" else (dd, w)
             t = .006
+            B.jitter((bx, y, bz), yaw=(hand.random() - .5) * .09, offset=((hand.random() - .5) * .012, 0, (hand.random() - .5) * .01))
             B.box("cardboard", (sx, h, t), (bx, y + h / 2, bz + sz / 2 - t / 2), faces=["pz", "nz", "py"])
             B.box("cardboard", (sx, h, t), (bx, y + h / 2, bz - sz / 2 + t / 2), faces=["pz", "nz", "py"])
             B.box("cardboard", (t, h, sz - 2 * t), (bx - sx / 2 + t / 2, y + h / 2, bz), faces=["px", "nx", "py"])
@@ -507,6 +516,7 @@ def build_scene():
             top = y + h - .035 - r.random() * .03
             B.quad("stack", [(bx - sx / 2 + t, top, bz + sz / 2 - t), (bx + sx / 2 - t, top, bz + sz / 2 - t), (bx + sx / 2 - t, top, bz - sz / 2 + t), (bx - sx / 2 + t, top, bz - sz / 2 + t)],
                    [(0, 0), (sx * 2, 0), (sx * 2, sz * 2), (0, sz * 2)] if along == "x" else [(0, 0), (sz * 2, 0), (sz * 2, sx * 2), (0, sx * 2)])
+            B.jitter(None)
 
     def stack_proxy(x, floor_y, front_z, depth, width=.31, height=.3):
         P.box("proxy", (width, height, depth), (x, floor_y + height / 2, front_z - depth / 2))
@@ -1182,6 +1192,20 @@ def main():
         return
     bpy.ops.wm.read_factory_settings(use_empty=True)
     anchors, colliders = build_scene()
+    if args.stage in ("scene", "glb"):    # geometry checks: triangles per object; "glb" also unwraps and writes .cache/shop-test.glb
+        for o in sorted(bpy.data.objects, key=lambda o: o.name):
+            if o.type == "MESH":
+                log(f"{o.name}: {sum(len(p.vertices) - 2 for p in o.data.polygons)} tris")
+        if args.stage == "glb":
+            lightmap_uvs(join_lightmapped("LM", "shop_static"))
+            lightmap_uvs(join_lightmapped("LMX", "shop_exterior"), "CONCAVE")
+            for c in ("BAKEONLY", "VOLUME"):
+                for o in list(bpy.data.collections[c].objects):
+                    bpy.data.objects.remove(o)
+            bpy.ops.export_scene.gltf(filepath=os.path.join(CACHE, "shop-test.glb"), export_format="GLB", export_texcoords=True, export_normals=True,
+                                      export_materials="EXPORT", export_image_format="NONE", export_extras=True, export_yup=True, export_apply=True,
+                                      export_lights=False, export_cameras=False, use_selection=False, use_active_scene=True, export_animations=False)
+        return
     # phase 9: the low golden sun skims over the street, so the facades across it (unlit, pre-shaded) leave the bake altogether: with
     # visible_shadow off they still shaded the storefront in Cycles. They are shown again for the export.
     far = list(bpy.data.collections["FAR"].objects)

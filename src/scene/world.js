@@ -597,6 +597,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // --------------------------------------------------------------------------------- loop + governor
   const clock = { last: performance.now(), getDelta() { const now = performance.now(); const d = (now - this.last) / 1000; this.last = now; return d; }, start() { this.last = performance.now(); } };
   let governor = null;   // created below, once setQuality / applySize exist (see governor.js)
+  let paintOffByGovernor = false;   // the painting filter was turned off by the governor (it may bring it back)
   // Room probe (tiers with quality.probe): ONE cube capture of the lit shop from the middle of the island, prefiltered like the daylight
   // environment (same size, so it shares its shader constants), then sampled by the floor along box-projected reflection rays.
   // About seven renders once, after arrival; nothing per frame.
@@ -724,7 +725,14 @@ export async function createWorld({ canvas, projects, categories, applications, 
     setRatio: (next) => { ratio = next; applySize(); emit("quality", { reason: "dpr", ratio, tier: quality.id }); },
     canStepDown: () => !!stepDown(quality),
     stepDown: () => setQuality(stepDown(quality), true),
-    onFloor: ({ ratio: r, frameMs }) => emit("perf-floor", { tier: quality.id, ratio: r, frameMs })
+    onFloor: ({ ratio: r, frameMs }) => emit("perf-floor", { tier: quality.id, ratio: r, frameMs }),
+    // phase 12: the painting filter (postfx.js createPaintPass) is the governor's FIRST lever: off before the resolution or the tier
+    // drops, back (as a probe) only once the resolution is at its cap again
+    effectOn: () => !!postfx.state.paintPass?.enabled,
+    canDisableEffect: () => !!postfx.state.paintPass?.enabled,
+    disableEffect: () => { postfx.state.paintPass.enabled = false; paintOffByGovernor = true; emit("quality", { reason: "effect", tier: quality.id, ratio, paint: false }); },
+    canEnableEffect: () => paintOffByGovernor && !!postfx.state.paintPass && !postfx.state.paintPass.enabled,
+    enableEffect: () => { postfx.state.paintPass.enabled = true; paintOffByGovernor = false; emit("quality", { reason: "effect", tier: quality.id, ratio, paint: true }); }
   });
   function adapt(dt) {
     if (captureMode) return;
@@ -752,6 +760,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     ratio = Math.min(deviceRatio, quality.dprCap);
     postfx.dispose();
     postfx = makePostFX();
+    paintOffByGovernor = false;      // a fresh chain starts with its tier's painting filter on (the governor may turn it off again)
     // a manual step up to high: its extra passes arrive a moment later, then the chain is rebuilt with them
     if (postfx.missingExtras) loadExtraPasses(next).then((ok) => { if (ok && !disposed && quality === next && postfx.missingExtras) { postfx.dispose(); postfx = makePostFX(); applySize(); } });
     lighting.sun.shadow.mapSize.set(quality.shadowMap, quality.shadowMap);
@@ -858,7 +867,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     getColliders: () => (baked ? baked.getColliders() : null),
     getAnchor: (name) => baked?.anchor(name) || null,
     isBaked: () => !!baked,
-    stats() { return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ratio, tier: quality.id, shadowEvery: quality.shadowEvery, budget, cpuMs: profiling ? cpuMs : null }; },
+    stats() { return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ratio, tier: quality.id, shadowEvery: quality.shadowEvery, budget, cpuMs: profiling ? cpuMs : null, paint: postfx.state.paintPass ? (postfx.state.paintPass.enabled ? "on" : paintOffByGovernor ? "off (auto)" : "off") : "not on this tier" }; },
     // the stats overlay: CPU time of the world's frame (two clock reads a frame while on) and the GPU's name (WEBGL_debug_renderer_info)
     setProfiling(v) { profiling = !!v; if (!profiling) cpuMs = null; },
     gpuInfo() {

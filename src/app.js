@@ -16,6 +16,7 @@ import { createDirectory } from "./ui/directory2d.js";
 import { createPerfNotice } from "./ui/perf-notice.js";
 import { renderProjectSheet, renderAbout, renderCv, renderContact, renderPoster } from "./ui/panels.js";
 import { createAudioEngine } from "./audio/engine.js";
+import { listenSounds } from "./audio/sound-bus.js";
 import { createShopkeeperClient, readEndpointFromDocument } from "./ai/client.js";
 import { MUSIC_PROJECTS } from "./data/music.js";
 
@@ -57,6 +58,8 @@ export async function boot() {
 
   // ------------------------------------------------------------------ audio helpers
   const sfx = (name) => { try { audio.sfx(name); } catch { /* never blocks */ } };
+  // phase 12: the scene's own sounds (footsteps, the door bell, the customers' record flips), gain / pan / pitch included
+  listenSounds((name, opts) => audio.sfx(name, opts), { reducedMotion });
   const radio = createRadio({ audio, isTouch });
   async function ensureAudio({ music }) {
     if (!audio.getState().started) await audio.start({ music: !!music });

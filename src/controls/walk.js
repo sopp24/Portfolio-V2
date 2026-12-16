@@ -13,6 +13,8 @@ import {
   WALK, actionForKey, axesFrom, wishVelocity, approachVelocity, approach, headBob, normalizeBoxes, roomBounds, fallbackColliders,
   moveCircle, nearestFree, pathClear, shortestTo, wrapAngle
 } from "./walk-core.js";
+import { createStepper, stepTick, surfaceAt, createDoorBell, doorTick } from "../audio/footsteps.js";
+import { emitSound } from "../audio/sound-bus.js";
 
 const clamp = THREE.MathUtils.clamp;
 const easeInOut = (t) => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -45,6 +47,8 @@ export function createWalkControls({
   let yaw = home.yaw, pitch = home.pitch, targetFov = home.fov;
   let turnVel = 0, pitchVel = 0, yawSpring = 0, pitchSpring = 0;
   let walked = 0, speedRatio = 0, lastAngular = 0;
+  // phase 12: footsteps and the shop bell at the door (footsteps.js; played through the sound bus)
+  const stepper = createStepper(), doorBell = createDoorBell();
   const keys = new Set();
 
   let enabled = false;      // the navigation mode is "walk"
@@ -281,6 +285,11 @@ export function createWalkControls({
         walked += Math.hypot(dx, dz);
       }
       speedRatio = Math.hypot(vel.x, vel.z) / WALK.speed;
+      if (enabled && active) {
+        const step = stepTick(stepper, walked, speedRatio);
+        if (step) emitSound("step-" + surfaceAt(pos.x, pos.z), { gain: step.gain, rate: step.rate, ambient: true });
+        if (doorTick(doorBell, pos.x, pos.z)) emitSound("shop-bell", { gain: 0.9 });
+      }
     }
     const f = camera.fov + (targetFov - camera.fov) * (1 - Math.exp(-6 * d));
     if (Math.abs(f - camera.fov) > .005) { camera.fov = f; camera.updateProjectionMatrix(); }

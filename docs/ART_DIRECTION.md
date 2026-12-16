@@ -130,21 +130,23 @@ people and outfits, original faces (only the drawing style is borrowed: no chara
   colour blocks (a light grey-blue upper sleeve, a strong blue forearm), ribbed crew neck, cuffs and hem; a white shirt collar peeking out;
   light cream / grey woven suspenders (sliders, clips, X back); dark jeans; dark brown shoes.
 - Drawn design (original face): a slim young man, warm brown skin, clean-shaven; calm, soft eyes with warm brown irises; straight, full
-  brows; shoulder-length loose black curls falling from under the cap and framing the face (round curl clusters, bigger and looser
-  towards the ends). A gentle, shy smile at rest; a light, graceful weight shift through the idle loop.
+  brows; short loose black curls under the cap (phase 12, shortened: a tight-to-medium curl mass at the temples and sideburns, round the
+  ears, ending at the bottom of the ears and the nape; a few curls under the brim), each curl with a light crescent on top so the black
+  mass reads as curls across the shop. A gentle, shy smile at rest; a light, graceful weight shift through the idle loop.
 - Keeps all behaviour: counter pose, greeting wave, head / eye tracking, talking (drawn mouth shapes), blink, pick proxies, chat focus.
 
 ### 6.2 Customer A (decor, browsing the crates) — a slim young man
 - Outfit (phase 11, homage to a 1985 film hero's outfit): an oversized two-tone stonewashed denim jacket (a lighter body, darker yoke and
   upper-sleeve panels; stand collar, flap pockets, copper snaps), cuffs rolled over a beige lining with brown polka dots; two small generic
-  pins (a tiny guitar, a round badge); a portable cassette player in the lower pocket with a thin headphone wire up to the collar; a white /
+  pins (a tiny guitar, a round badge); a portable cassette player in the lower pocket (phase 12: larger, light metal, a white edge
+  highlight and a cream cassette label in its window) with a dark headphone wire up to the collar; a white /
   blue check shirt over a dark red tee; light-wash, high-waisted tapered jeans, dark belt; worn white sneakers with a plain red stripe.
 - Drawn design (original face): fair skin with a light blush; open, curious eyes; swept-back, voluminous brown hair (no fringe, a full
   front lifting up and back off the forehead). Boyish and friendly; his signature gesture runs a hand through his hair with a cheeky grin.
 
 ### 6.3 Customer B (decor, at the wall shelves / CD cubes) — a woman
 - Outfit (phase 11, homage to a mid-1980s pop look): the owner's mustard cropped blazer worn open over a white ribbed tank knotted at the
-  waist, a small silver star brooch; light-wash high-waisted jeans, slim tan belt; brown ankle boots; gold hoops.
+  waist, a silver star brooch (phase 12: larger, darker points round a white heart, so it shows on the white top); light-wash high-waisted jeans, slim tan belt; brown ankle boots; gold hoops.
 - Drawn design (original face): warm medium-brown skin with a light blush; warm eyes, a clean upper lash line; huge voluminous
   auburn / copper ringlets. A radiant, laughing smile; her signatures are a hand on her hip and a friendly raised-hand wave.
 
@@ -152,6 +154,15 @@ people and outfits, original faces (only the drawing style is borrowed: no chara
 - Flat cel colour: fewer, broader colours per part; the light itself painted in two tones (lit, and ONE cool shadow tone with a short soft
   step), so the toon's gradients, rims and form shading mostly go. Clean ink with weight variation, hair as drawn masses with a few strand
   lines, simple faces (dark iris, one or two highlights, a small nose line, an expressive mouth, a blush); mouths drawn larger for talking.
+
+### Readable at shop distance (phase 12)
+- Proportions: the three shop characters have a slightly larger head (x 1.12, the Ghibli balance), grown about the chin (`headPivot`) so
+  the chin stays above the collar and the figure gains a little height, with a slimmer neck so the silhouette stays elegant.
+- The smaller the drawing, the bolder the face: the shop frames (240 / 200 px per metre) draw heavier lash lines and brows, slightly larger
+  eyes and irises, a wider, heavier mouth (x ~1.4-1.5 at those sizes, `opts.bold` in illustrate.js); the chat bust (820 px/m) is unchanged.
+- The shadow tone is visible again: still two tones, the shadow ~25 % darker on screen and cool-shifted (linear [0.53, 0.53, 0.69] of the
+  lit tone; it was [0.72, 0.7, 0.84], too close to the lit tone once in sRGB, which read as unshaded).
+- Small signature accessories are a little larger and carry a white highlight (customer A's cassette player, customer B's brooch).
 
 ### 6.4 Street walkers
 Three passers-by in the same treatment at very low cost (~6-7k triangles, ~100 KB each): bold, simple drawn faces that read from the
@@ -436,4 +447,45 @@ What changed, from the most to the least important:
    (medium / high) are unchanged. **Sky**: the per-pixel painted sky of phase 10 now also draws on low (crisp from the street).
 
 Low tier: the painted lightmaps, textures and cutouts, the painted sky; no haze, wobble or smoothing (no depth texture).
-Not done: rounder silhouettes in the geometry (bevels would need a re-bake and more triangles; the painted edges carry it).
+Not done: rounder silhouettes in the geometry (bevels would need a re-bake and more triangles; the painted edges carry it). Done in
+phase 12 (section 13).
+
+## 13. Phase 12: the whole decor as a painted film background, with perspective (environment)
+
+> Status: implemented (December 2026). The owner: "I want the WHOLE decor to be [painted-anime] - as if I were inside a [hand-painted
+> animated] film, but with the possibility of perspective." Every frame should read as a hand-painted background plate that happens to
+> have parallax, not a softened 3D render. Style only, as before: nothing from any film or studio, no real brand, artist or cover.
+
+1. **The painting filter** (`postfx.js createPaintPass`, medium / high): an anisotropic Kuwahara filter with polynomial sector weights
+   (8 sectors), oriented by the image's smoothed colour structure tensor, at half resolution, on the frame the TAA resolve has already
+   stabilised (no shimmer at rest). Two half-resolution passes (tensor, filter); the grade upsamples the result edge-aware (4 taps) and
+   lays it over the decor only. Text, covers and signs (`markCrisp`), the characters (`markNoInk`) and the paper cards keep their own
+   pixels, and their pixels are never painted into the decor around them (their taps are skipped). It replaces the grade's 16-tap
+   Kuwahara. Low keeps the painted textures and lightmaps only (no filter: software GPUs). `quality.paint.akf`.
+   After the lead's review: a small kernel (radius 2 half-res px on medium, 2.4 on high), strong edge preservation (hardness 16,
+   sharpness 10) and a 0.65 mix, so it flattens CG noise into clean patches (gouache, not oil) and keeps window bars, rails, awning
+   stripes and lettering; and the crisp mask now really survives to the grade (the TAA's copy used to reset it to "decor" at rest), so
+   covers, signs, posters and labels are as sharp as with the filter off. The 60 fps governor drops the filter first.
+2. **Ghibli-like palette and values** (`paint_light.py RAMPS`, `quality.js PAINTED_LOOK`): designed colour instead of grey. Light is a clear
+   warm cream / ochre, shade a deep teal blue-green, the deepest corners violet; band edges crisper (clear light shapes against shadow
+   shapes); the grade's saturation and vibrance up (the muted colours gain the most), a teal-violet black level.
+3. **Real roundness** (`shoplib.py bevel_faces`, full re-bake): the joinery, crates, shelves, counter, island, frames, storefront
+   pilasters, sills and cornices have rounded edges (0.5 to 1.5 cm, one or two segments, smooth normals across the round that start
+   from the faces they round, so the edges catch the painted light). Boards (crate panels and dividers, shelves, ledges) and small
+   pieces round only the edges around their top faces (the ones that catch the light: soft hand-planed tops); the upper floors of the
+   facade stay sharp (seen from the street only). The crates and storage boxes get a tiny hand-built irregularity (under half a degree of
+   yaw and a few millimetres for the crates, ~2.5 degrees for the boxes; colliders, anchors and interaction meshes unchanged).
+4. **Painted glints**: window glass (baked `x_glass`; the storefront glass already had its painted sheen) gets a soft diagonal streak in
+   world space instead of a mirror reflection; vinyl faces (records in hand, the turntable) get two soft wedges of light at right angles
+   to the viewer, which stay put while the disc spins (`records.js paintedDiscGlint`); their clearcoat is turned down to a hint.
+5. **Outside**: the brick is a painted brick (a warm terracotta wash with only some bricks drawn, broken mortar strokes, a little soot:
+   `exterior.py`); the plane tree's foliage is lush painted clumps (four greens, lit upper rims); taller, wider cumulus; a distant painted
+   town (two hazy blue-violet layers of roofs, chimneys and rounded tree masses, warmer toward the sun, the haze thickening toward the
+   ground) on the horizon down the street (`sky.js`, in the sky shader: no extra draw, no texture).
+6. **Low tier parity**: the warm aerial haze rides in the materials' fog on low (`quality.lowHaze`, no extra pass).
+7. **Records in the crates**: the light volume's runtime ramp is a gentle one now (`PAINT_LIGHT.volume`: warm light / teal shade over the
+   continuous light, no cel bands), so a sleeve moving in the hand never steps from band to band.
+
+Not done in phase 12 (next candidates): the wood planks are still the painted-photo grain (no brush-stroke planks with darker painted
+gaps, no colour-pencil detail layer); the filter runs on the raw frame while the camera moves (the TAA only resolves at rest), so it
+is calm at rest and slightly livelier in motion; low has no filter (painted textures, painted lightmaps and the haze in the fog only).

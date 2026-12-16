@@ -28,6 +28,18 @@ def rot_matrix(rx=0.0, ry=0.0, rz=0.0):
 
 
 # ------------------------------------------------------------------------------------------------ mesh builder
+def lm_factor(pts):
+    """Lightmap texel-density factor of one face: thin edges (board thickness) and tiny faces take little lightmap space."""
+    P = np.asarray(pts, dtype=np.float64)
+    edges = np.linalg.norm(np.roll(P, -1, 0) - P, axis=1)
+    area = .5 * np.linalg.norm(sum(np.cross(P[i] - P[0], P[i + 1] - P[0]) for i in range(1, len(P) - 1))) if len(P) > 2 else 0
+    if edges.min() < .035:
+        return .35
+    if area < .006:
+        return .55
+    return 1.0
+
+
 class Part:
     """One mesh in three.js coordinates: vertices, polygons, a UV0 per polygon corner."""
 
@@ -36,23 +48,94 @@ class Part:
         self.faces = []        # list of tuples of vertex indices
         self.uvs = []          # list of lists of (u, v), one per face corner
         self.lm = []           # lightmap texel-density factor per face
+        self.normals = []      # per face: None (flat) or one normal per corner (phase 12: rounded bevels, smooth across the bevel)
         self.density = 1.0     # extra density factor for the faces added next (Builder.density: far / hidden surfaces get fewer texels)
+        self.xform = None      # (R, pivot, offset): a small hand-built irregularity applied to the faces added next (Builder.xform)
+
+    def _xf(self, pts):
+        if self.xform is None:
+            return [tuple(map(float, p)) for p in pts]
+        R, piv, off = self.xform
+        return [tuple(map(float, R @ (np.asarray(p, dtype=np.float64) - piv) + piv + off)) for p in pts]
 
     def add_face(self, pts, uvs):
-        # texel density: thin edges (board thickness) and tiny faces take little lightmap space, big surfaces get the texels
-        P = np.asarray(pts, dtype=np.float64)
-        edges = np.linalg.norm(np.roll(P, -1, 0) - P, axis=1)
-        area = .5 * np.linalg.norm(sum(np.cross(P[i] - P[0], P[i + 1] - P[0]) for i in range(1, len(P) - 1))) if len(P) > 2 else 0
-        k = 1.0
-        if edges.min() < .035:
-            k = .35
-        elif area < .006:
-            k = .55
-        self.lm.append(k * self.density)
+        self.lm.append(lm_factor(pts) * self.density)
         base = len(self.verts)
-        self.verts.extend([tuple(map(float, p)) for p in pts])
+        self.verts.extend(self._xf(pts))
         self.faces.append(tuple(range(base, base + len(pts))))
         self.uvs.append([tuple(map(float, t)) for t in uvs])
+        self.normals.append(None)
+
+    def add_mesh(self, verts, faces, uvs, normals, lms):
+        """Faces sharing vertices (a bevelled primitive: welded, so its bevel strips unwrap with the faces they round)."""
+        base = len(self.verts)
+        self.verts.extend(self._xf(verts))
+        R = self.xform[0] if self.xform is not None else None
+        for f, uv, nr, k in zip(faces, uvs, normals, lms):
+            self.faces.append(tuple(base + i for i in f))
+            self.uvs.append([tuple(map(float, t)) for t in uv])
+            self.normals.append(None if nr is None else [tuple(map(float, (R @ np.asarray(n)) if R is not None else n)) for n in nr])
+            self.lm.append(k * self.density)
+
+
+def bevel_faces(faces, r, segments, min_angle=30.0, top_only=False):
+    """Round the sharp edges of one closed (or open) primitive given as polygons (lists of 3D points, three.js metres). Returns
+    (verts, faces, normals per corner or None, source face index per face). Normals: the faces keep their flat normal, the bevel faces get
+    smooth vertex normals that start from the faces they round, so the edges read soft and catch the light like a hand-made form."""
+    bm = bmesh.new()
+    vmap = {}
+    src = bm.faces.layers.int.new("src")
+    for fi, pts in enumerate(faces):
+        vs = []
+        for p in pts:
+            k = tuple(np.round(np.asarray(p, dtype=np.float64), 6))
+            if k not in vmap:
+                vmap[k] = bm.verts.new(k)
+            vs.append(vmap[k])
+        if len(set(vs)) < 3:
+            continue
+        try:
+            f = bm.faces.new(vs)
+        except ValueError:
+            continue
+        f[src] = fi
+    bm.normal_update()
+    edges = [e for e in bm.edges if len(e.link_faces) == 2 and math.degrees(e.calc_face_angle(0.0)) > min_angle
+             and (not top_only or max(f.normal.y for f in e.link_faces) > .7)]
+    new = set()
+    if edges:
+        res = bmesh.ops.bevel(bm, geom=edges, offset=r, offset_type="OFFSET", segments=segments, profile=.5, affect="EDGES", clamp_overlap=True)
+        new = set(res["faces"])
+    bm.normal_update()
+    bm.verts.index_update()
+    orig_n = {}
+    for f in bm.faces:
+        if f not in new:
+            orig_n[f[src]] = np.array(f.normal)
+    keys = list(orig_n)
+    N = np.array([orig_n[k] for k in keys]) if keys else np.zeros((0, 3))
+    vnorm = {}
+    out_f, out_n, out_s = [], [], []
+    for f in bm.faces:
+        out_f.append([v.index for v in f.verts])
+        if f not in new:
+            out_n.append(None)
+            out_s.append(f[src])
+            continue
+        nn = []
+        for v in f.verts:
+            if v.index not in vnorm:
+                lf = [g for g in v.link_faces if g not in new]
+                use = lf or list(v.link_faces)
+                a = sum(np.array(g.normal) * (1.0 if lf else max(g.calc_area(), 1e-9)) for g in use)
+                vnorm[v.index] = a / (np.linalg.norm(a) or 1)
+            nn.append(vnorm[v.index])
+        out_n.append(nn)
+        fn = np.array(f.normal)
+        out_s.append(keys[int(np.argmax(N @ fn))] if len(keys) else 0)
+    verts = [tuple(v.co) for v in bm.verts]
+    bm.free()
+    return verts, out_f, out_n, out_s
 
 
 def box_uv(points, normal, tile, grain="x", offset=(0.0, 0.0)):
@@ -77,12 +160,54 @@ class Builder:
         self.parts = {}          # material -> Part
         self.groups = {}         # material -> lightmap density group name (ceiling, hidden, ...)
         self.density = 1.0       # lightmap texel-density factor applied to every face added while it is set
+        self.bevel_mats = set()  # phase 12: materials whose boxes and prisms get rounded edges (hand-made, soft forms)
+        self.bevel = None        # None: by material; False: off; a float: that radius for everything added while it is set
+        self.xform = None        # (R, pivot, offset) applied to everything added while it is set (see jitter())
+        self.max_radius = .015
 
     def part(self, mat):
         if mat not in self.parts:
             self.parts[mat] = Part()
         self.parts[mat].density = self.density
+        self.parts[mat].xform = self.xform
         return self.parts[mat]
+
+    def jitter(self, pivot, yaw=0.0, lean=0.0, offset=(0.0, 0.0, 0.0)):
+        """A hand-built irregularity (a few degrees, a few millimetres) for what is added until `jitter(None)`."""
+        if pivot is None:
+            self.xform = None
+            return
+        self.xform = (rot_matrix(lean, yaw, 0.0), np.asarray(pivot, dtype=np.float64), np.asarray(offset, dtype=np.float64))
+
+    def _bevel_spec(self, mat, dims):
+        if self.bevel is False or (mat not in self.bevel_mats and not self.bevel):
+            return None
+        d = sorted(float(abs(x)) for x in dims)
+        if d[0] < .012:
+            return None
+        r = self.bevel if isinstance(self.bevel, float) else min(self.max_radius, max(.005, .22 * d[0]))
+        r = min(r, .3 * d[0])
+        thin = d[0] < .03
+        seg = 2 if (d[1] >= .18 and d[2] >= .45 and not thin) else 1   # two segments on the big, near forms (counter top, posts, the sills)
+        # boards (crate panels and dividers, shelves, ledges) and small pieces (rails, slats): only the edges round a top face, which catch
+        # the light and read as soft, hand-planed tops; the rest stays cheap
+        return r, seg, thin or (seg == 1 and d[2] < .9)
+
+    def _add_bevelled(self, mat, polys, spec, tile, grain, uv_offset=(0.0, 0.0)):
+        r, seg, top = spec
+        verts, faces, normals, srcs = bevel_faces(polys, r, seg, top_only=top)
+        V = np.asarray(verts, dtype=np.float64)
+        lm_src = [lm_factor(p) for p in polys]
+        uvs, lms = [], []
+        for f, s_ in zip(faces, srcs):
+            pts = V[f]
+            n = np.cross(pts[1] - pts[0], pts[2] - pts[0])
+            if len(pts) > 3:
+                n = sum(np.cross(pts[i] - pts[0], pts[i + 1] - pts[0]) for i in range(1, len(pts) - 1))
+            n = n / (np.linalg.norm(n) or 1)
+            uvs.append(box_uv(pts, n, tile, grain, uv_offset))
+            lms.append(lm_src[s_] if s_ < len(lm_src) else 1.0)
+        self.part(mat).add_mesh(verts, faces, uvs, normals, lms)
 
     def wall(self, mat, plane, a0, a1, b0, b1, holes=(), tile=1.0, facing=1, grain="x"):
         """A flat wall rectangle with rectangular holes, split into the grid of the hole edges (cells inside a hole are skipped).
@@ -120,6 +245,11 @@ class Builder:
             "nz": ((0, 0, -1), [(hx, -hy, -hz), (-hx, -hy, -hz), (-hx, hy, -hz), (hx, hy, -hz)]),
         }
         keep = defs.keys() if faces == "all" else faces
+        spec = self._bevel_spec(mat, size)
+        if spec:
+            polys = [[R @ np.array(q) + c for q in defs[k][1]] for k in keep]
+            self._add_bevelled(mat, polys, spec, tile, grain, uv_offset)
+            return
         p = self.part(mat)
         for k in keep:
             nrm, corners = defs[k]
@@ -150,6 +280,12 @@ class Builder:
         n = len(prof)
         front = [R @ np.array([q[0], q[1], depth / 2]) + c for q in prof]
         back = [R @ np.array([q[0], q[1], -depth / 2]) + c for q in prof]
+        P_ = np.array(prof)
+        spec = self._bevel_spec(mat, (np.ptp(P_[:, 0]), np.ptp(P_[:, 1]), depth)) if caps else None
+        if spec:
+            polys = [front, back[::-1]] + [[back[i], back[(i + 1) % n], front[(i + 1) % n], front[i]] for i in range(n)]
+            self._add_bevelled(mat, polys, spec, tile, grain)
+            return
         p = self.part(mat)
         if caps:
             wn = R @ np.array([0, 0, 1.0])
@@ -220,6 +356,16 @@ def make_mesh_object(name, part, mat_name, collection, merge=False, lm_factor=1.
     mat = bpy.data.materials.get(mat_name)
     if mat:
         me.materials.append(mat)
+    custom = any(n is not None for n in part.normals)
+    if custom:                     # per-corner normals ride along as an attribute (welding below keeps the corners), set at the end
+        cn = np.zeros((sum(len(f) for f in part.faces), 3), np.float32)
+        i = 0
+        for f, nr in zip(part.faces, part.normals):
+            if nr is not None:
+                cn[i:i + len(f)] = to_blender(np.array(nr))
+            i += len(f)
+        ca = me.attributes.new("cn", "FLOAT_VECTOR", "CORNER")
+        ca.data.foreach_set("vector", cn.ravel())
     me.validate(clean_customdata=False)
     attr = me.attributes.new("lm_scale", "FLOAT", "FACE")
     attr.data.foreach_set("value", (np.array(part.lm, np.float32) * lm_factor) if len(part.lm) == len(me.polygons) else np.full(len(me.polygons), lm_factor, np.float32))
@@ -231,14 +377,36 @@ def make_mesh_object(name, part, mat_name, collection, merge=False, lm_factor=1.
         if merge == "density" and len(dens) == len(bm.faces):     # only between faces of the same lightmap density (scale_uv_islands)
             groups = [list({v for i in np.nonzero(dens == k)[0] for v in bm.faces[int(i)].verts}) for k in np.unique(dens)]
             for vs in groups:
-                bmesh.ops.remove_doubles(bm, verts=vs, dist=1e-5)
+                bmesh.ops.remove_doubles(bm, verts=[v for v in vs if v.is_valid], dist=1e-5)
         else:
             bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
         bm.to_mesh(me)
         bm.free()
+    if custom:
+        set_corner_normals(me)
     obj = bpy.data.objects.new(name, me)
     collection.objects.link(obj)
     return obj
+
+
+def set_corner_normals(me):
+    """Custom split normals from the `cn` corner attribute (zero = the polygon's flat normal), then drop the attribute."""
+    nl = len(me.loops)
+    cn = np.zeros(nl * 3, np.float32)
+    me.attributes["cn"].data.foreach_get("vector", cn)
+    cn = cn.reshape(nl, 3)
+    pn = np.zeros(len(me.polygons) * 3, np.float32)
+    me.polygons.foreach_get("normal", pn)
+    pn = pn.reshape(-1, 3)
+    li = np.zeros(nl, np.int64)
+    for p in me.polygons:
+        li[p.loop_start:p.loop_start + p.loop_total] = p.index
+    flat = np.linalg.norm(cn, axis=1) < .5
+    cn[flat] = pn[li[flat]]
+    cn /= np.linalg.norm(cn, axis=1, keepdims=True) + 1e-9
+    me.attributes.remove(me.attributes["cn"])
+    me.shade_smooth()
+    me.normals_split_custom_set(cn.tolist())
 
 
 # ------------------------------------------------------------------------------------------------ images (numpy, rows top-down, sRGB-encoded values for colour maps)
@@ -436,8 +604,6 @@ def scale_uv_islands(obj, uv_name, face_factor):
         for a in range(len(fs)):
             for b in range(a + 1, len(fs)):
                 fa, fb = fs[a], fs[b]
-                if face_factor[fa.index] == 1 and face_factor[fb.index] == 1:
-                    continue
                 la = [l for l in fa.loops if l.vert in e.verts]
                 lb = [l for l in fb.loops if l.vert in e.verts]
                 if len(la) == 2 and len(lb) == 2:
@@ -445,12 +611,18 @@ def scale_uv_islands(obj, uv_name, face_factor):
                     kb = {l.vert.index: key(l) for l in lb}
                     if ka == kb:
                         parent[find(fa.index)] = find(fb.index)
-    islands = {}
+    # phase 12: a bevelled primitive unwraps as islands that mix its faces and their bevel strips; the island takes the factor of its
+    # largest face (the strips follow the face they round)
+    groups = {}
     for f in bm.faces:
-        if face_factor[f.index] != 1:
-            islands.setdefault(find(f.index), []).append(f)
+        groups.setdefault(find(f.index), []).append(f)
+    islands = {}
+    for root, faces in groups.items():
+        big = max(faces, key=lambda f: f.calc_area())
+        if face_factor[big.index] != 1:
+            islands[root] = faces
     for faces in islands.values():
-        k = face_factor[faces[0].index]
+        k = face_factor[max(faces, key=lambda f: f.calc_area()).index]
         us = np.array([[l[uv].uv.x, l[uv].uv.y] for f in faces for l in f.loops])
         c = (us.min(0) + us.max(0)) / 2
         for f in faces:

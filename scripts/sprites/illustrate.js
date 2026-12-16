@@ -20,6 +20,7 @@ export const PAPER_EDGE = [0.80, 0.74, 0.64];  // the hairline of the paper's th
 
 // ------------------------------------------------------------------------------------------------ small helpers
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const s2l = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
 const l2s = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
@@ -632,7 +633,18 @@ export function createIllustrator(renderer, character, opts = {}) {
     // the head mask (the face drawing is clipped to the head part's visible pixels)
     const headMask = new Float32Array(W * H);
     for (let i = 0; i < W * H; i++) headMask[i] = buf.info1[i * 4 + 2] > 0.5 && buf.info0[i * 4] > 0.5 ? 1 : 0;
-    const faceStyle = { weight: 1, ...faceDefaults, ...(opts.face || {}), ...(o.faceStyle || {}) };
+    const faceStyle0 = { weight: 1, ...faceDefaults, ...(opts.face || {}), ...(o.faceStyle || {}) };
+    // phase 12 (readable at shop distance): the smaller the drawing (ppm), the bolder the face: heavier lash lines and brows, slightly
+    // larger eyes and irises, a heavier, wider mouth. 1 for the chat bust (hiPpm); ~1.3-1.45 for the shop frames. opts.bold = { ref, max }
+    const B = { ref: 480, max: 1.5, ...(opts.bold || {}) };
+    const bold = o.bold ?? clamp(Math.sqrt(B.ref / ppm), 1, B.max);
+    const fsMul = (k, by, def) => (faceStyle0[k] ?? def) * (1 + (bold - 1) * by);
+    const faceStyle = bold > 1.001 ? {
+      ...faceStyle0, bold, weight: fsMul("weight", 1, 1), lashScale: fsMul("lashScale", 0.6, 2.1), browScale: fsMul("browScale", 1.2, 0.9),
+      irisScale: fsMul("irisScale", 0.6, 1.08), eyeUp: fsMul("eyeUp", 0.8, 1.05), eyeLow: fsMul("eyeLow", 0.5, 0.85),
+      mouthW: fsMul("mouthW", 0.5, 0.78), mouthOpenW: fsMul("mouthOpenW", 0.3, 1), mouthWeight: fsMul("mouthWeight", 0.5, 1),
+      lowerLid: Math.min(1, fsMul("lowerLid", 0.6, 0.75))
+    } : faceStyle0;
     const composite = (faceState) => {
       // colour + face layer + ink at the supersampled size
       const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
@@ -764,7 +776,8 @@ function celSnap(lit, alb, snapOf, albBlur, info0, W, H, base = {}) {
     const CL = C.map((c) => c.map(s2l));
     // phase 11 (`flat`): the light itself is painted in two tones as well: the lit side flat, the shadow side ONE cool tone, with a short
     // soft step between them (the toon's gradients, rim and form shading mostly go: a cel painted by hand, not a render)
-    const { flat = 0.85, split = 0.9, soft = 0.06, shadow = [0.72, 0.7, 0.84] } = { ...base, ...(snapOf(gid) || {}) };
+    // phase 12: the shadow tone is deeper and cooler (~25 % darker on screen, blue kept higher), so the drawings read as shaded
+    const { flat = 0.85, split = 0.9, soft = 0.06, shadow = [0.53, 0.53, 0.69] } = { ...base, ...(snapOf(gid) || {}) };
     for (const i of idx) {
       const a = [Math.max(0, alb[i * 4]), Math.max(0, alb[i * 4 + 1]), Math.max(0, alb[i * 4 + 2])];
       const t = CL[near(toS(i))];

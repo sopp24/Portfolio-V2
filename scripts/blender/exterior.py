@@ -50,10 +50,40 @@ def make_textures(save, ph):
     lin, srgb = S.srgb_to_linear, S.linear_to_srgb
     rng = np.random.default_rng(97)
 
-    # brick: the Poly Haven bricks, a little less orange, slight soot toward the top of each tile (weathering)
-    b = lin(S.load_image(ph("large_red_bricks", "Diffuse"))) * np.array([.92, .9, .92])
-    save("x-brick", srgb(b), 80, True)
-    save("x-brick-n", S.resize(S.load_image(ph("large_red_bricks", "nor_gl")), 512), 88, False)
+    # brick (phase 12, a painted background's brick): a warm wash of brick colour with only SOME bricks drawn (lighter or darker patches,
+    # a few broken mortar strokes), like a background painter indicating the bond instead of a photo of every brick. Tile = .9 m:
+    # 4 bricks of 22.5 cm across, 12 courses of 7.5 cm (stretcher bond).
+    N = 1024
+    yy, xx = np.mgrid[0:N, 0:N].astype(np.float32)
+    rngb = np.random.default_rng(41)
+    wash = S.fbm(N, 3, 61, 3)
+    base = lin(np.array([.55, .34, .23]))[None, None] * (.9 + .16 * wash)[..., None]
+    base *= 1 + .06 * (S.fbm(N, 9, 62, 2) - .5)[..., None] * np.array([1.0, .6, .3])      # warm / cool drift within the wash
+    rows, cols = 12, 4
+    ch, cw = N / rows, N / cols
+    row = (yy // ch).astype(int)
+    off = np.where(row % 2 == 1, cw / 2, 0)
+    col = (((xx + off) // cw) % cols).astype(int)
+    fy = (yy % ch) / ch
+    fx = ((xx + off) % cw) / cw
+    drawn = rngb.random((rows, cols)) < .5
+    tone = np.sign(rngb.random((rows, cols)) - .45) * (.12 + .16 * rngb.random((rows, cols)))
+    hue = rngb.random((rows, cols))
+    wob = (S.fbm(N, 24, 63, 2) - .5) * .12                                             # hand-drawn, slightly uneven brick edges
+    inner = _smooth(.0, .09, np.minimum(fy + wob, 1 - fy - wob)) * _smooth(.0, .035, np.minimum(fx + wob * .5, 1 - fx - wob * .5))
+    k = drawn[row, col] * inner
+    tint = np.stack([1 + tone[row, col] * (1 + .4 * hue[row, col]), 1 + tone[row, col] * .9, 1 + tone[row, col] * (.7 - .5 * hue[row, col])], -1)
+    b = base * (1 + (tint - 1) * k[..., None])
+    # mortar: broken light strokes under / beside the drawn bricks only (and a few stray ones), never a full grid
+    brk = S.fbm(N, 16, 64, 2)
+    under = _smooth(.2, .04, fy) * (drawn[row, col] | (rngb.random((rows, cols)) < .15)[row, col]) * _smooth(.42, .6, brk)
+    side = _smooth(.05, .01, np.minimum(fx, 1 - fx)) * drawn[row, col] * _smooth(.48, .64, brk)
+    mort = S.box_blur(np.clip(np.maximum(under, side), 0, 1).astype(np.float32), 2, 2) * .42
+    b = b * (1 - mort[..., None]) + lin(np.array([.78, .68, .56]))[None, None] * mort[..., None]
+    b *= (1 - .1 * _smooth(.55, 1.0, yy / N) * (S.fbm(N, 5, 65, 2) > .5))[..., None]        # a little soot in patches
+    save("x-brick", srgb(b.astype(np.float32)), 82, True)
+    hgt = S.box_blur((k * .6 + (1 - mort) * .4).astype(np.float32), 2, 2)
+    save("x-brick-n", S.resize(S.normal_from_height(hgt, 1.2).astype(np.float32), 512), 88, False)
 
     # paint: near-white satin paint over timber (the runtime colour tints it): faint grain + brush strokes, a few worn specks
     w = S.luminance(lin(S.load_image(ph("wood_table_worn", "Diffuse"))))
@@ -82,24 +112,27 @@ def make_textures(save, ph):
     save("x-bark", S.resize(S.load_image(ph("bark_platanus", "Diffuse")), 512), 84, False)
     save("x-bark-n", S.resize(S.load_image(ph("bark_platanus", "nor_gl")), 256), 88, False)
 
-    # foliage: clumps of leaves (drawn: dark gaps, mid greens, sunlit tips), tileable
+    # foliage (phase 12: lush painted clumps): a sap-green ground, then rounded leaf-clusters dabbed in three greens (deep blue-green,
+    # sap, warm yellow-green), each cluster a scalloped disc with a lighter upper rim; soft and saturated, few dark gaps. Tileable.
     N = 512
-    f = np.zeros((N, N, 3), np.float32) + lin(np.array([.06, .09, .04]))
     yy, xx = np.mgrid[0:N, 0:N].astype(np.float32)
-    for _ in range(2600):
+    greens = [lin(np.array(c)) for c in ((.13, .3, .22), (.26, .46, .2), (.42, .58, .2), (.6, .7, .3))]
+    f = np.zeros((N, N, 3), np.float32) + greens[1] * .8
+    for _ in range(300):
         cx, cy = rng.random() * N, rng.random() * N
-        r = 4 + rng.random() * 7
-        ang = rng.random() * math.pi
+        r = 12 + rng.random() * 18
         dx = (xx - cx + N / 2) % N - N / 2
         dy = (yy - cy + N / 2) % N - N / 2
-        u = dx * math.cos(ang) + dy * math.sin(ang)
-        v = -dx * math.sin(ang) + dy * math.cos(ang)
-        m = (u * u) / (r * r) + (v * v) / (r * r * .28) < 1
-        tone = .55 + .9 * rng.random()
-        col = lin(np.array([.25, .38, .12])) * tone * np.array([1, 1 + .1 * rng.random(), 1])
-        f[m] = col
-    f *= (.85 + .3 * S.fbm(N, 4, 13, 3))[..., None]
-    save("x-leaves", srgb(f), 82, False)
+        ang = np.arctan2(dy, dx)
+        rr = np.sqrt(dx * dx + dy * dy) / (r * (1 + .12 * np.sin(ang * (5 + int(rng.integers(0, 3))) + rng.random() * 6)))
+        m = rr < 1
+        t = rng.random()
+        c0 = greens[0] if t < .14 else greens[1] if t < .66 else greens[2]
+        rim = np.clip((-dy / r) * .5 + .5, 0, 1) * _smooth(.55, 1.0, rr)                       # the lit upper edge of the clump
+        cc = c0[None, None] * (1 - .25 * _smooth(.2, 1.0, rr))[..., None] + (greens[3] - c0)[None, None] * (rim * .55)[..., None]
+        f[m] = cc[m]
+    f *= (.9 + .2 * S.fbm(N, 4, 13, 3))[..., None]
+    save("x-leaves", srgb(f), 84, False)
 
     # awning canvas: wide bottle-green and cream stripes, woven texture, sun-faded toward the outer edge (v = 1)
     A = 512
@@ -307,6 +340,7 @@ def build(X, XF, L, anchors):
         else:
             X.box("x_frame", (a1 - a0, .05, .06), ((a0 + a1) / 2, b0 + (b1 - b0) * .7, zo - rd + .02))
             X.box("x_frame", (.05, b1 - b0, .06), ((a0 + a1) / 2, (b0 + b1) / 2, zo - rd + .02))
+    X.bevel = False                                                    # phase 12: no bevels up there (seen from the street only)
     for (a0, a1, b0, b1) in upper:                                     # upper floors: recessed windows, white frames, stone sills
         rd = .2
         X.density = .4
@@ -324,6 +358,7 @@ def build(X, XF, L, anchors):
         X.box("x_iron", (a1 - a0 + .1, .025, .025), ((a0 + a1) / 2, b0 + .95, zo + .05))   # guard rail (garde-corps)
         for xr in np.linspace(a0 - .03, a1 + .03, 9):
             X.box("x_iron", (.012, .95, .012), (xr, b0 + .475, zo + .05))
+    X.bevel = None
     X.density = .5
     X.box("x_stone", (21.0, .22, .3), (0, 4.1, zo + .1), tile=1, faces=["pz", "py", "ny"])           # string course over the ground floor
     X.box("x_stone", (21.0, .3, .4), (0, 11.2 - .15, zo + .15), tile=1, faces=["pz", "py", "ny"])    # cornice under the roof
