@@ -29,11 +29,11 @@ character and tier (`assets/sprites/characters/<id>.json|.webp`, `<id>.low.*` at
 | Sheet | Views (mirrored for the other side) | Drawings |
 | --- | --- | --- |
 | `shopkeeper` | front, 3/4, back | idle (3, breathing; talk mouths a/i/u/e/o + blink), wave (2), talk (2), sort a stack (2) + look up between two sleeves (`sortup`), wipe a record (2), put a record on the deck (2); hi bust for idle / wave / talk |
-| `visitor-a`, `visitor-b` | 3/4 front, 3/4 back (+ front for talk) | walk cycle (6), stand (2, breathing), look up at the shelves, glance round, nod, dig through a crate (3), pull a record out, read its back (the sleeve turned round), talk to the visitor (2, front, mouths + blink) |
+| `visitor-a`, `visitor-b` | 3/4 front, 3/4 back (+ front for talk) | walk cycle (6), stand (2, breathing), look up at the shelves, glance round, nod, dig through a crate (3), pull a record out, read its back (the sleeve turned round), talk to the visitor (2, front, mouths + blink; A: hand at pocket / hand through his hair, B: hand on hip / waving) |
 | `walker-a/b/c` | side (8 walk), 3/4 front and 3/4 back (6 walk each) | the street passers-by (150 px/m, 60 px/m on low) |
 
-Payload (phase 10 bake): **1.14 MB** for medium / high (of which the 126 KB chat bust is lazy), **489 KB** on low (budget 1.2 MB / 500 KB,
-enforced by `tests/cutout.test.mjs`; the low tier is encoded at webp quality 0.6 and the walkers' low sheets at 0.4 scale to make room). The default page no longer downloads `assets/characters/` (5.6 MB, only
+Payload (phase 11 bake): **1.16 MB** for medium / high (of which the 123 KB chat bust is lazy), **497 KB** on low (budget 1.2 MB / 500 KB,
+enforced by `tests/cutout.test.mjs`; the low tier is encoded at webp quality 0.6 and the walkers' low sheets at 0.4 scale to make room).
 with `?chars=3d` or if a sheet fails to load).
 
 **Runtime (`src/scene/cutout.js`, pure logic in `cutout-logic.js`).** One alpha-tested quad per character: a cylindrical billboard in the
@@ -98,6 +98,29 @@ the back views. The walkers turn through 3/4 drawings instead of straight front 
 
 Look at them with `tests/visual/cutout.html` (`id`, `pose`, `loop`, `yaw`, `spin`, `lineup=1`, `low=1`, and `map=1&speed=4&player=x,z`:
 the living shop from above with the graph, the spots and both customers).
+
+## Homage cast and painted drawing (phase 11)
+
+The owner chose a **clear homage** to three 1980s looks. Everything recognisable that is not a face is pushed (outfits, hair, accessories,
+silhouettes, signature poses, palettes); the faces stay original drawn designs in the spirit of each look (skin tone, hair, expression,
+age), never the real people's features; no names anywhere; no logos; no studio character copied (docs/ART_DIRECTION.md section 6).
+* **Shopkeeper** (`defs/shopkeeper.js`, `parts-shopkeeper.js`, `parts-anime.js`): the cap worn tilted (`capPart(ctx, { tilt })` rolls the
+  sculpt and its colours; the hair under it is cut a little higher, `capLift`); shoulder-length loose curls (`animeCapCurls(ctx, { long })`:
+  a two-layer curtain of round curl clusters round the sides and the back, flaring over the jaw, opening in front of the face; built with
+  `hairPart(..., { far: true })`, which keeps locks that hang more than 5 cm away from the scalp shell); clean-shaven; the sweater in
+  navy / slate / grey / cream bands with thin gold pinstripes and colour-blocked sleeves; cream / grey suspenders; dark jeans. The idle
+  loop carries a light weight shift (`sway` in frames.js). Hair budget 26k / 9k triangles (hi / lo).
+* **Customer A** (`defs/visitor-a.js`, `parts-visitor-a.js`): a two-tone stonewash jacket (darker yoke and sleeve panels), a beige
+  polka-dot cuff lining, a tiny guitar pin next to the round badge, a cassette player in the lower right pocket with a thin wire to the
+  collar (all in the `snaps` part), a 16 mm white / blue check in the shirt's vertex colours, light-wash tapered jeans, swept-back hair.
+  `talk1` runs a hand through his hair with a grin.
+* **Customer B** (`defs/visitor-b.js`, `parts-visitor-b.js`): auburn / copper ringlets, a ribbed tank knotted above the belt, a silver
+  star brooch (`brooch` part), more open hands (`curl` 0.42: no fists). `talk0`: laughing, a hand on her hip; `talk1`: the same with a
+  friendly wave. The jeans and belt are pushed out 12 / 16 mm in the drawing (`illustrate.inflate`): a clean waistline in every back view.
+* **Drawing** (`scripts/sprites/illustrate.js`): the cel snap now paints the light in two tones as well (`flat` 0.85: lit, or ONE cool
+  shadow tone [0.72, 0.7, 0.84] with a short soft step round a lit / albedo ratio of 0.9), and the vertex colours are posterised harder (k 4
+  for cloth, 2 for skin, 3 for hair, 8 for the knit's bands): flat paint instead of render gradients. Mouth shapes are bigger for everyone
+  (`mouthOpen`, `mouthOpenW`, `mouthW`, `mouthWeight` in the sheets' face styles).
 
 ## Why this pipeline
 

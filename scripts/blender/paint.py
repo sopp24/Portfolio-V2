@@ -250,13 +250,14 @@ def paint_normal(nrm, k=.35, r=2):
 PRESETS = {
     # interior (phase 9: flatter fields, broader Kuwahara, visible soft strokes, painted bevels on drawn shapes, warmer lights / cooler darks,
     # a little more saturation)
-    "plaster":   dict(kuwa=5, kuwa2=4, axis=None, stroke=0, tint=.03, tint_cells=4, value_var=.03, poster=.15, pool=.02, flatten=.6,
-                      dab=.02, dab_hue=.012, dab_along=18, dab_across=18, dab2=.6, dab_soft=2, stroke2=.015, sat=.08, warmcool=.01, seed=1),
-    "floor":     dict(kuwa=4, wobble=3.0, wobble_cells=10, axis=None, stroke=0, tint=.05, value_var=.04, poster=.15, pool=.08, flatten=.2,
-                      dab=.025, dab_hue=.022, dab_across=22, dab2=.6, dab_soft=2, stroke2=.02, bevel=.12, bevel_r=2, sat=.15,
-                      warmcool=.05, seed=2),
-    "ceiling":   dict(kuwa=3, wobble=1.2, axis=None, stroke=0, tint=.04, value_var=.03, poster=0, pool=.03, flatten=.35,
-                      dab=.02, dab_hue=.015, dab_across=10, dab2=.5, dab_soft=2, bevel=.1, sat=.08, seed=3),
+    # phase 11 (pure painted background): plaster in soft mottled washes, the floor's motif hand-drawn and softer, a matt painted ceiling
+    "plaster":   dict(kuwa=5, kuwa2=4, axis=None, stroke=0, tint=.06, tint_cells=3, value_var=.06, poster=.12, pool=.02, flatten=.65,
+                      dab=.014, dab_hue=.012, dab_along=12, dab_across=12, dab2=.6, dab_soft=3, stroke2=.02, sat=.06, warmcool=.02, seed=1),
+    "floor":     dict(kuwa=4, kuwa2=3, wobble=4.0, wobble_cells=10, axis=None, stroke=0, tint=.06, value_var=.05, poster=.1, pool=.06,
+                      flatten=.3, dab=.035, dab_hue=.03, dab_across=18, dab2=.6, dab_soft=3, stroke2=.03, bevel=.06, bevel_r=2, sat=.1,
+                      warmcool=.04, seed=2),
+    "ceiling":   dict(kuwa=4, wobble=2.0, axis=None, stroke=0, tint=.05, value_var=.05, poster=0, pool=.02, flatten=.45,
+                      dab=.03, dab_hue=.02, dab_across=8, dab2=.5, dab_soft=3, stroke2=.02, bevel=.05, sat=.06, seed=3),
     "wood":      dict(smear=10, kuwa=6, kuwa2=4, axis="x", stroke=0, tint=.05, value_var=.04, poster=.3, pool=.05, flatten=.5,
                       dab=.06, dab_hue=.05, dab_along=4, dab_across=26, dab2=.4, stroke2=.05, bevel=.1, sat=.14, warmcool=.06, seed=4),
     "wood-dark": dict(smear=22, kuwa=6, kuwa2=4, axis="y", stroke=0, tint=.05, value_var=.04, poster=.3, pool=.05, flatten=.6,

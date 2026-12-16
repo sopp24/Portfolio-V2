@@ -145,21 +145,23 @@ function customerPose(c, p, view, THREE, side) {
       const g = p.g ?? 0, lively = p.lively;
       stance(b, lively ? -1 : 1, 0);
       if (lively) {
-        // B, enthusiastic: hands together in front (0), then pointing something out across the shop (1)
-        if (g) {
-          b.chest.rotation.y = -0.1 * side;
-          setArm(b, "R", [-1.05, 0, -0.62], [-0.12, 0, 0], [0.0, 0, -0.1]);
-          setArm(b, "L", [0.02, 0, 0.1], [-0.35, 0, 0], [-0.1, 0, 0]);
-        } else {
-          setArm(b, "R", [-0.38, 0, -0.1], [-1.25, 0, 0], [0.1, 0, 0.2]);
-          setArm(b, "L", [-0.38, 0, 0.1], [-1.25, 0, 0], [0.1, 0, -0.2]);
-        }
-        head(c, THREE, view, { look: 0.95, yaw: g ? -0.12 * side : 0, pitch: -0.05, smile: 0.6 });
+        // B, enthusiastic (phase 11): laughing with a hand on her hip (0), then a friendly wave, the other hand still on the hip (1)
+        setArm(b, "R", [0.22, 0, -0.85], [-0.15, 0, 1.45], [0.1, 0, 0.35]);
+        if (g) setArm(b, "L", [-0.25, 0, 1.25], [-0.2, 0, 1.5], [0.0, 0, 0.25]);
+        else setArm(b, "L", [0.04, 0, 0.12], [-0.3, 0, 0], [-0.1, 0, 0]);
+        b.chest.rotation.z += 0.04;
+        head(c, THREE, view, { look: 0.95, yaw: g ? 0.08 : -0.06, pitch: -0.08, smile: 1 });
       } else {
-        // A, laid-back: weight on one leg, a hand at his pocket (0), then an easy open-hand gesture at waist height (1)
-        setArm(b, "R", [0.06, 0, -0.04], [-0.55, 0, 0], [-0.2, 0, 0]);
-        if (g) setArm(b, "L", [-0.42, 0, 0.22], [-1.0, 0, 0], [-0.4, 0, 0.35]);
-        head(c, THREE, view, { look: 0.95, yaw: 0.04, pitch: 0.02, smile: 0.4 });
+        // A, laid-back: weight on one leg, a hand at his pocket (0), then (phase 11) running a hand through his hair with a cheeky grin (1)
+        if (g) {
+          setArm(b, "R", [-0.35, 0, -2.05], [-0.25, 0, -1.85], [0.2, 0, -0.5]);
+          setArm(b, "L", [0.06, 0, 0.06], [-0.55, 0, 0], [-0.2, 0, 0]);
+          b.chest.rotation.z -= 0.03;
+          head(c, THREE, view, { look: 0.95, yaw: -0.06, pitch: 0.06, smile: 0.9 });
+        } else {
+          setArm(b, "R", [0.06, 0, -0.04], [-0.55, 0, 0], [-0.2, 0, 0]);
+          head(c, THREE, view, { look: 0.95, yaw: 0.04, pitch: 0.02, smile: 0.4 });
+        }
       }
       showProps(c, []);
       return;
@@ -222,8 +224,8 @@ function customerSheet({ side, ppm = 200, face, colours, lively = false, inflate
       { pose: { name: "pull", kind: "pull" }, views: V, variants: BLINK, face: { lids: 0.35, smile: 0.3 } },
       { pose: { name: "read", kind: "read" }, views: V, variants: BLINK, face: { lids: 0.45, smile: 0.1 } },
       // phase 10: talking to the visitor (front view only: the customer turns to face whoever talks to them), with the mouth shapes
-      { pose: { name: "talk0", kind: "talk", g: 0, lively, loop: "talk" }, views: [0], variants: TALK_VARIANTS, face: { smile: lively ? 0.55 : 0.35, brow: lively ? 0.35 : 0 } },
-      { pose: { name: "talk1", kind: "talk", g: 1, lively, loop: "talk" }, views: [0], variants: TALK_VARIANTS, face: { smile: lively ? 0.6 : 0.4, brow: lively ? 0.55 : 0.15 } },
+      { pose: { name: "talk0", kind: "talk", g: 0, lively, loop: "talk" }, views: [0], variants: TALK_VARIANTS, face: { smile: lively ? 0.9 : 0.4, brow: lively ? 0.45 : 0 } },
+      { pose: { name: "talk1", kind: "talk", g: 1, lively, loop: "talk" }, views: [0], variants: TALK_VARIANTS, face: { smile: lively ? 0.9 : 0.75, brow: lively ? 0.6 : 0.3 } },
       ...extraFrames
     ],
     apply(c, pose, view, THREE) { customerPose(c, pose, view, THREE, side); }
@@ -287,14 +289,14 @@ export const CAST = {
     lod: "hi", ppm: 240, ss: 3, hiPpm: 820, side: -1, views: [0, -45, 180],
     // the chat bust: a height band (metres) drawn at hiPpm for the poses seen in the chat (front view only: the chat camera sees him from the front)
     bustY: [1.1, 2.1],
-    illustrate: { face: { blush: 0.2, blushColor: [0.86, 0.34, 0.3], lashScale: 2.2, flick: 0.0014, crease: 0, browScale: 1.15, eyeUp: 1.3, eyeLow: 1.05, irisScale: 1.3, irisAspect: 1.22, mouthLine: [0.1, 0.04, 0.04], mouthWeight: 1.5, lipTick: [0.62, 0.38, 0.3], iris: [0.1, 0.055, 0.04], irisLo: [0.32, 0.18, 0.1],
+    illustrate: { face: { blush: 0.2, blushColor: [0.86, 0.34, 0.3], lashScale: 2.2, flick: 0.0014, crease: 0, browScale: 1.15, eyeUp: 1.3, eyeLow: 1.05, irisScale: 1.3, irisAspect: 1.22, mouthLine: [0.1, 0.04, 0.04], mouthWeight: 1.9, lipTick: [0.62, 0.38, 0.3], iris: [0.1, 0.055, 0.04], irisLo: [0.32, 0.18, 0.1],
       // phase 10: talking shapes that read under the beard: taller and wider, teeth showing, a lighter inside, a warm lip rim
-      mouthOpen: 2.1, mouthOpenW: 1.4, teethAll: true, mouthIn: [0.52, 0.2, 0.18], tongue: [0.88, 0.5, 0.46], lipRim: [0.5, 0.29, 0.22], lipRimAlpha: 0.85, lipRimW: 0.0024 } },
+      mouthOpen: 2.0, mouthOpenW: 1.35, mouthW: 0.95, teethAll: true, mouthIn: [0.52, 0.2, 0.18], tongue: [0.88, 0.5, 0.46], lipRim: [0.5, 0.29, 0.22], lipRimAlpha: 0.85, lipRimW: 0.0024 } },
     props: (THREE) => [{ mesh: discProp(THREE), bone: "hand.L" }],
     frames: [
-      { pose: { name: "idle0", kind: "idle", t: T_BREATH[0], loop: "idle" }, views: [0, -45, 180], face: { smile: 0.25 }, variants: TALK_VARIANTS, hi: [0] },
-      { pose: { name: "idle1", kind: "idle", t: T_BREATH[1], loop: "idle" }, views: [0, -45], face: { smile: 0.25 }, variants: BLINK },
-      { pose: { name: "idle2", kind: "idle", t: T_BREATH[2], loop: "idle" }, views: [0, -45], face: { smile: 0.25 }, variants: BLINK },
+      { pose: { name: "idle0", kind: "idle", t: T_BREATH[0], sway: -1, loop: "idle" }, views: [0, -45, 180], face: { smile: 0.5 }, variants: TALK_VARIANTS, hi: [0] },
+      { pose: { name: "idle1", kind: "idle", t: T_BREATH[1], sway: 0, loop: "idle" }, views: [0, -45], face: { smile: 0.5 }, variants: BLINK },
+      { pose: { name: "idle2", kind: "idle", t: T_BREATH[2], sway: 1, loop: "idle" }, views: [0, -45], face: { smile: 0.5 }, variants: BLINK },
       { pose: { name: "wave0", kind: "wave", t: 0.3, w: -1, loop: "wave" }, views: [0, -45], face: { smile: 1, brow: 0.6 }, variants: BLINK, hi: [0] },
       { pose: { name: "wave1", kind: "wave", t: 0.3, w: 1, loop: "wave" }, views: [0, -45], face: { smile: 1, brow: 0.6 }, variants: BLINK, hi: [0] },
       { pose: { name: "talk0", kind: "talk", t: 0.45, loop: "talk" }, views: [0, -45], face: { smile: 0.3 }, variants: TALK_VARIANTS, hi: [0] },
@@ -309,6 +311,14 @@ export const CAST = {
       applyShopkeeperPose(c, pose.t, { greeting: pose.kind === "wave" ? 1 : 0, talking: pose.kind === "talk" ? 1 : 0 });
       if (["sort", "wipe", "deck"].includes(pose.kind)) { keeperChores(c, pose, view, THREE); return; }
       showProps(c, []);
+      if (pose.sway) {
+        // phase 11: a light, graceful weight shift through the idle loop (the hips swing over one leg, the shoulders answer)
+        const b = c.bones, w = pose.sway;
+        b.hips.rotation.z += 0.05 * w; b.hips.rotation.y += 0.04 * w;
+        b["upLeg.L"].rotation.z -= 0.045 * w; b["upLeg.R"].rotation.z -= 0.045 * w;
+        b[w > 0 ? "lowLeg.R" : "lowLeg.L"].rotation.x += 0.1; b[w > 0 ? "upLeg.R" : "upLeg.L"].rotation.x -= 0.05;
+        b.spine.rotation.z -= 0.035 * w; b.chest.rotation.z -= 0.02 * w;
+      }
       if (pose.kind === "wave") {
         // a drawn "hello": the hand up by the head, waving from the elbow (the 3D wave holds the arm out level, which reads stiff on paper)
         const b = c.bones;
@@ -324,16 +334,16 @@ export const CAST = {
   // nodding, digging through a crate, pulling a record out and reading its back
   "visitor-a": customerSheet({
     side: 1,
-    face: { eyeUp: 1.32, eyeLow: 1.02, irisScale: 1.32, irisAspect: 1.24, lashScale: 2.0, browScale: 1.2 },
+    face: { eyeUp: 1.32, eyeLow: 1.02, irisScale: 1.32, irisAspect: 1.24, lashScale: 2.0, browScale: 1.2, mouthOpen: 1.6, mouthOpenW: 1.25, mouthW: 0.9, teethAll: true, mouthWeight: 1.5 },
     colours: ["#e0552f", "#f6e7c8", "#2a1f2e"]
   }),
   "visitor-b": customerSheet({
     side: -1,
-    face: { eyeUp: 1.32, eyeLow: 1.02, irisScale: 1.32, irisAspect: 1.24, lashScale: 2.2, crease: 0.35, browScale: 1.0, mouthLine: [0.45, 0.16, 0.14] },
+    face: { eyeUp: 1.32, eyeLow: 1.02, irisScale: 1.32, irisAspect: 1.24, lashScale: 2.2, crease: 0.35, browScale: 1.0, mouthLine: [0.45, 0.16, 0.14], mouthOpen: 1.65, mouthOpenW: 1.3, mouthW: 0.9, teethAll: true, mouthWeight: 1.5 },
     colours: ["#3d6fb0", "#f2c94c", "#f6efe0"],
     lively: true,
     // phase 10: her high-waisted jeans (and belt) win over the cropped blazer where they meet: a clean waistline in the back views
-    inflate: { jeans: 0.007, belt: 0.012, buckle: 0.012 }
+    inflate: { jeans: 0.012, belt: 0.016, buckle: 0.016 }
   }),
   "walker-a": walkerSheet("walker-a"),
   "walker-b": walkerSheet("walker-b"),

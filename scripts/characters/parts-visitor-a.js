@@ -1,5 +1,5 @@
 // Parts of customer A (scripts/characters/defs/visitor-a.js), phase-5 cast: short feathered brown hair, a boxy stone-washed denim jacket
-// (stand collar, chest flap pockets, sleeves rolled back over a pale dotted lining, two generic pins), a pale blue / white check shirt over a
+// (stand collar, chest flap pockets, sleeves rolled back over a dotted lining, two generic pins; phase 11: two-tone, a cassette player), a pale blue / white check shirt over a
 // dark red tee, high-waisted straight jeans with a dark belt, white leather low-top sneakers with a plain red side panel (no logo).
 // Everything is an SDF sculpt in character space (metres, feet at y = 0, facing +z, the character's LEFT is +x), baked by bake.mjs.
 // Shared helpers (sdf.js, parts.js, rig.js, util.js) are imported read-only; everything specific to this character lives here.
@@ -286,7 +286,8 @@ const armSleeve = (s, r) => armSleeveG(s, r);
 // button, two lower flap pockets, panel seams, a waistband with side tabs, top-stitching in warm thread, buttons on the placket, sleeves
 // rolled back over the forearm (the cuffs are separate parts, cuffParts). Material denim.
 // ---------------------------------------------------------------------------------------------
-export const DENIM_C = { base: [0.27, 0.38, 0.55], fade: [0.55, 0.66, 0.82], deep: [0.17, 0.25, 0.42], thread: [0.84, 0.66, 0.4] };
+// phase 11: an oversized two-tone stonewash: a lighter body, darker yoke and sleeve patches (`patch`)
+export const DENIM_C = { base: [0.36, 0.48, 0.66], fade: [0.6, 0.7, 0.85], deep: [0.2, 0.29, 0.46], thread: [0.84, 0.66, 0.4], patch: [0.17, 0.24, 0.4] };
 const DENIM_HEM = 1.0;
 const denimOpen = (y) => 0.05 + clamp((y - 1.0) * 0.07, 0, 0.034); // half-width of the open front
 // pockets in the (x, y) front plane: rounded rectangles [cx, cy, half-w, half-h]; flaps are the top part
@@ -380,6 +381,11 @@ export function denimParts(q) {
     const f0 = fa[x > 0 ? 0 : 1](p);
     if (sleeveMask > 0.5 && f0.along > -0.1) c = tint(c, deep, smoothstep(-0.1, -0.03, f0.along) * 0.6);
     if (y < 1.046) c = tint(c, deep, 0.12);
+    // phase 11: the darker panels: the yoke (front, above the pointed seam; the back above the shoulder blades) and a patch on each upper
+    // sleeve, with a soft edge (a stitched-on panel of a darker wash)
+    const yokeM = z > 0.02 ? smoothstep(-0.002, 0.003, y - yokeY(ax) - 0.004) * (1 - smoothstep(0.17, 0.2, ax)) : smoothstep(1.36, 1.37, y) * (1 - smoothstep(0.17, 0.2, ax));
+    const sleeveM = sleeveMask * smoothstep(1.17, 1.18, y) * (1 - smoothstep(1.36, 1.37, y));
+    c = tint(c, DENIM_C.patch, Math.max(yokeM, sleeveM) * 0.75);
     return c;
   };
   const AO = withAO(color, shape, { small: 0.014, large: 0.06, strength: 0.55, occluders: capsule([0, 1.4, -0.012], [0, 1.66, -0.012], 0.04, 0.045) });
@@ -425,6 +431,9 @@ export function shirtParts(q, denim) {
   const color = (p) => {
     const [x, y, z] = p;
     let c = white.slice();
+    // phase 11: a white / blue check in the vertex colours as well (16 mm, big enough to survive the drawing at room distance)
+    const cx = frac((x + 0.004) / 0.016) < 0.5 ? 1 : 0, cy = frac(y / 0.016) < 0.5 ? 1 : 0;
+    c = tint(c, SHIRT_C.blue, (cx + cy) * 0.33);
     if (z > 0.04 && y < 1.43) {
       const by2 = frac((y - 1.12) / 0.075);
       c = tint(c, [0.99, 0.99, 0.97], (1 - smoothstep(0.0028, 0.0042, Math.hypot(x, Math.min(by2, 1 - by2) * 0.075))) * 0.9);
@@ -448,7 +457,8 @@ export function shirtParts(q, denim) {
 // ROLLED-BACK CUFFS: a pale cotton lining with a small dot print (the `lining` runtime material draws the dots: a vertex-colour print aliased at
 // this density) under a narrow denim roll, and the forearm skin inside them.
 // ---------------------------------------------------------------------------------------------
-export const CUFF_C = { cream: [0.93, 0.89, 0.82], fold: [0.3, 0.41, 0.6] };
+// phase 11: a beige lining with brown polka dots
+export const CUFF_C = { cream: [0.86, 0.77, 0.61], dot: [0.4, 0.25, 0.15], fold: [0.2, 0.28, 0.45] };
 export function cuffParts(q, skin) {
   const parts = [];
   const hiDetail = q.small.h < 0.0026;
@@ -468,6 +478,9 @@ export function cuffParts(q, skin) {
     const color = (p) => {
       const al = along(p);
       let c = mulc(CUFF_C.cream, 0.97 + 0.05 * fbm(p[0], p[1], p[2], 45));
+      // polka dots: a 12 mm lattice, 3 mm dots
+      const L = 0.012, dd = Math.hypot(frac(p[0] / L) - 0.5, frac(p[1] / L + 0.5 * Math.floor(p[0] / L)) - 0.5, frac(p[2] / L) - 0.5) * L;
+      c = tint(c, CUFF_C.dot, 1 - smoothstep(0.0028, 0.0036, dd));
       c = tint(c, CUFF_C.fold, 1 - smoothstep(-0.087, -0.079, al));   // the denim roll at the top of the cuff
       return mulc(c, 1 - 0.1 * (1 - smoothstep(-0.024, -0.01, al)));
     };
@@ -487,11 +500,12 @@ export function cuffParts(q, skin) {
 // ---------------------------------------------------------------------------------------------
 // HIGH-WAISTED STRAIGHT JEANS (garments.js) + a dark brown belt and a plain silver buckle
 // ---------------------------------------------------------------------------------------------
-export const JEANS_C = { base: [0.36, 0.49, 0.7], fade: [0.6, 0.72, 0.88], deep: [0.22, 0.32, 0.52], thread: [0.86, 0.66, 0.38] };
+// phase 11: light-wash, tapered to the ankle
+export const JEANS_C = { base: [0.5, 0.62, 0.8], fade: [0.74, 0.82, 0.93], deep: [0.34, 0.45, 0.66], thread: [0.86, 0.66, 0.38] };
 export function jeansPartsA(q, occluders) {
   return jeansParts(q, {
     colors: JEANS_C, waist: { a: 0.147, b: 0.108, top: 1.13, belt: 1.108 }, hem: 0.072, hole: 0.047, holeZ: 0.0, occluders,
-    legs: { hip: 0.093, thigh: 0.088, knee: 0.062, calf: 0.061, ankle: 0.058 }, belt: { color: [0.2, 0.12, 0.07] }, buckle: [0.78, 0.76, 0.72], budget: [10000, 4000]
+    legs: { hip: 0.095, thigh: 0.088, knee: 0.06, calf: 0.056, ankle: 0.049 }, belt: { color: [0.2, 0.12, 0.07] }, buckle: [0.78, 0.76, 0.72], budget: [10000, 4000]
   });
 }
 
@@ -562,30 +576,59 @@ export function trimParts(q, denimShape) {
     doms.push(dome(denimShape, LOW_FLAP(s)[0], LOW_FLAP(s)[1] - 0.006, 0.0058, 0.0034)); colors.push(COPPER);
     doms.push(dome(denimShape, s * 0.13, 1.025, 0.0055, 0.0032)); colors.push(COPPER);
   }
-  // the round badge: a shallow disc; the star: five points around a centre, lying on the surface
+  // the round badge: a shallow disc; phase 11: a tiny guitar pin (a generic shape: two rounded body lobes, a neck, a head), lying on the surface
   const badge = dome(denimShape, 0.086, 1.392, 0.011, 0.0032, 0.2);
   doms.push(badge); colors.push("badge");
-  const st = dome(denimShape, 0.118, 1.418, 0.0001, 0.0001);
-  const starD = fromFn((x, y, z) => {
+  const st = dome(denimShape, 0.122, 1.412, 0.0001, 0.0001);
+  const guitarD = fromFn((x, y, z) => {
     const v = sub3([x, y, z], st.p);
-    const u = v[0] * st.ax[0] + v[1] * st.ax[1] + v[2] * st.ax[2], w = v[0] * st.ay[0] + v[1] * st.ay[1] + v[2] * st.ay[2], h = v[0] * st.n[0] + v[1] * st.n[1] + v[2] * st.n[2];
-    const a = Math.atan2(w, u), r = Math.hypot(u, w);
-    const k = Math.abs(((a / (2 * Math.PI / 5)) % 1 + 1) % 1 - 0.5) * 2;   // 1 on a point, 0 between
-    const R = 0.0042 + 0.0048 * Math.pow(k, 1.6);
-    return smax(r - R, Math.abs(h - 0.0012) - 0.0012, 0.0006);
-  }, st.p, 0.012);
-  doms.push({ shape: starD, p: st.p }); colors.push([0.86, 0.68, 0.3]);
+    let u = v[0] * st.ax[0] + v[1] * st.ax[1] + v[2] * st.ax[2], w = v[0] * st.ay[0] + v[1] * st.ay[1] + v[2] * st.ay[2];
+    const h = v[0] * st.n[0] + v[1] * st.n[1] + v[2] * st.n[2];
+    // tilted 35 degrees
+    const ca = Math.cos(0.6), sa = Math.sin(0.6);
+    [u, w] = [u * ca - w * sa, u * sa + w * ca];
+    const body = Math.min(Math.hypot(u, w + 0.004) - 0.0048, Math.hypot(u, w - 0.0012) - 0.0036);
+    const neck = Math.max(Math.abs(u) - 0.0009, Math.abs(w - 0.0075) - 0.0055);
+    const headD = Math.max(Math.abs(u) - 0.0016, Math.abs(w - 0.0142) - 0.0017);
+    return smax(Math.min(body, neck, headD), Math.abs(h - 0.0011) - 0.0011, 0.0005);
+  }, st.p, 0.02);
+  doms.push({ shape: guitarD, p: st.p }); colors.push("guitar");
+  // phase 11: a portable cassette player in the lower right pocket (its top out of the pocket, a generic shape: no brand), and a thin
+  // headphone wire running up the jacket to the collar
+  const pl = dome(denimShape, -0.104, 1.085, 0.0001, 0.0001);
+  const player = fromFn((x, y, z) => {
+    const v = sub3([x, y, z], pl.p);
+    const u = v[0] * pl.ax[0] + v[1] * pl.ax[1] + v[2] * pl.ax[2], w = v[0] * pl.ay[0] + v[1] * pl.ay[1] + v[2] * pl.ay[2];
+    const h = v[0] * pl.n[0] + v[1] * pl.n[1] + v[2] * pl.n[2];
+    const qx = Math.abs(u) - 0.036, qy = Math.abs(w) - 0.05, qz = Math.abs(h - 0.009) - 0.012;
+    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - 0.003;
+  }, pl.p, 0.08);
+  doms.push({ shape: player, p: pl.p, player: pl }); colors.push("player");
+  const wirePts = [[-0.096, 1.142], [-0.088, 1.2], [-0.078, 1.28], [-0.07, 1.36], [-0.064, 1.43], [-0.058, 1.49]].map(([x, y]) => { const d = dome(denimShape, x, y, 0.0001, 0.0001); return add3(d.p, scale3(d.n, 0.0045)); });
+  const wire = union(0.002, ...wirePts.slice(1).map((b, i) => capsule(wirePts[i], b, 0.0019, 0.0019)));
+  doms.push({ shape: wire, p: wirePts[2] }); colors.push([0.12, 0.12, 0.13]);
   const shape = union(0.0008, ...doms.map((d) => d.shape));
-  const bounds = boundsFrom(doms.map((d) => d.p), 0.02);
+  const bounds = boundsFrom([...doms.map((d) => d.p), add3(pl.p, [0, -0.06, 0]), add3(pl.p, [0, 0.06, 0])], 0.05);
   const color = (p) => {
     let best = Infinity, ci = 0;
     doms.forEach((d, i) => { const v = d.shape.d(p[0], p[1], p[2]); if (v < best) { best = v; ci = i; } });
+    if (colors[ci] === "guitar") {
+      const v = sub3(p, st.p), w = v[0] * st.ay[0] + v[1] * st.ay[1] + v[2] * st.ay[2];
+      return w > 0.006 ? [0.3, 0.2, 0.14] : [0.78, 0.2, 0.14];   // a red body, a brown neck
+    }
+    if (colors[ci] === "player") {
+      const v = sub3(p, pl.p), u = v[0] * pl.ax[0] + v[1] * pl.ax[1] + v[2] * pl.ax[2], w = v[0] * pl.ay[0] + v[1] * pl.ay[1] + v[2] * pl.ay[2];
+      const h = v[0] * pl.n[0] + v[1] * pl.n[1] + v[2] * pl.n[2];
+      if (h > 0.018 && Math.abs(u) < 0.026 && w > -0.012 && w < 0.03) return [0.16, 0.16, 0.18];   // the cassette window
+      if (w > 0.046) return Math.abs(u) < 0.03 ? [0.72, 0.36, 0.16] : [0.3, 0.3, 0.32];             // the keys along the top
+      return [0.7, 0.71, 0.73];                                                                         // brushed metal body
+    }
     if (colors[ci] !== "badge") return colors[ci];
     const r = Math.hypot(p[0] - badge.p[0], p[1] - badge.p[1]);
     return r < 0.0045 ? [0.9, 0.88, 0.82] : r < 0.0085 ? [0.12, 0.3, 0.62] : [0.74, 0.72, 0.68];   // white centre, blue enamel ring, metal rim
   };
   return [{
-    name: "snaps", material: "metal", shape, ...bounds, h: T(q, 0.001, 0.0015), tris: T(q, 2800, 900), error: 0.06,
+    name: "snaps", material: "metal", shape, ...bounds, h: T(q, 0.001, 0.0015), tris: T(q, 4200, 1300), error: 0.06,
     color: withAO(color, shape, { small: 0.003, large: 0.01, strength: 0.35 }), weights: bodyWeights(["chest", "spine", "hips"]), lockBorder: false
   }];
 }

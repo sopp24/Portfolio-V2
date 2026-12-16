@@ -73,11 +73,13 @@ The cast keeps its people and outfits (phase 5, from the owner's outfit referenc
 `images/{35, 27, 30}.jpg`) and is redrawn as **anime characters** that belong in the soft, painted shop of §10: clean shapes, drawn faces,
 soft cel shading, a thin coloured outline. Target: a polished anime film / game look, appealing and professional, never cute-for-its-own-sake.
 
-**Likeness rule (hard).** The references show or imitate real, famous people. We take **only** clothing, materials, colours, silhouette and
-the generic hair type. Every face is an **original** anime design (its own proportions, eye shapes, brows, mouth; no reference face is
-matched), nobody is named or identified anywhere (code, docs, commit text), no character is meant to be recognisable as a real person, and
-no existing anime character is copied. No real brand logos or marks (the sneakers carry a plain red side panel, the pins are a round badge
-and a star).
+**Likeness rule (hard; phase 11: "clear homage").** The references show or imitate real, famous people. Since phase 11 the owner wants
+the cast to read as a clear **homage** to three 1980s looks (a music-video outfit, a film hero's outfit, a pop singer's photo), so we push
+everything that is NOT a face: outfits, hair, accessories, silhouettes, signature poses, colour palettes. Every face stays an **original**
+drawn design "in the spirit" of the look (skin tone, hair, expression, age) but never the real person's features (no reference face is
+matched); nobody is named anywhere (site, code, comments, docs, commit text, reports); no studio's character is copied; no real brand
+logos or marks (the sneakers carry a plain red stripe, the pins are a generic tiny guitar and a round badge, the cassette player and the
+star brooch are generic shapes).
 
 **Phase 9: cels of a hand-painted animated feature, golden late afternoon (`docs/CHARACTERS.md` "Film cel pass").** The shop is now a
 playable hand-painted film (soft painted feature look, golden low sun through the storefront); the characters are its cels:
@@ -123,28 +125,33 @@ people and outfits, original faces (only the drawing style is borrowed: no chara
 - Clothes: the phase-5 sculpts with flatter colours (baked AO scaled down) and simpler folds; prints (gingham, dots), stripes and patterns kept.
 
 ### 6.1 The shopkeeper (the shop's AI host, behind the counter; framed close in the chat)
-- Outfit unchanged: blue wool flat cap (eight panels, covered button, short brim); chunky striped knit sweater (navy, mid-blue, grey-blue and
-  cream stripes, blue sleeves striped on the upper arm, ribbed crew neck, cuffs and hem) tucked into high-waisted jeans; white shirt collar;
-  patterned suspenders (sliders, clips, X back); dark brown shoes.
-- Anime design (original): deep-brown skin; calm, friendly eyes with warm brown irises; straight, full brows; a tidy short beard drawn as
-  one clean shape (a band along the jaw edge, a full chin, short sideburns, a thin moustache); short black curls under the cap as round
-  curl clusters, a few fat curls under the brim. He smiles a little at rest and fully while greeting.
+- Outfit (phase 11, homage to a 1983 music-video look): blue wool flat cap (eight panels, covered button, short brim) worn slightly
+  tilted; chunky knit sweater in broad horizontal bands of navy, slate blue, grey and cream with thin gold pinstripes, the sleeves in big
+  colour blocks (a light grey-blue upper sleeve, a strong blue forearm), ribbed crew neck, cuffs and hem; a white shirt collar peeking out;
+  light cream / grey woven suspenders (sliders, clips, X back); dark jeans; dark brown shoes.
+- Drawn design (original face): a slim young man, warm brown skin, clean-shaven; calm, soft eyes with warm brown irises; straight, full
+  brows; shoulder-length loose black curls falling from under the cap and framing the face (round curl clusters, bigger and looser
+  towards the ends). A gentle, shy smile at rest; a light, graceful weight shift through the idle loop.
 - Keeps all behaviour: counter pose, greeting wave, head / eye tracking, talking (drawn mouth shapes), blink, pick proxies, chat focus.
 
 ### 6.2 Customer A (decor, browsing the crates) — a slim young man
-- Outfit unchanged: boxy stone-washed denim jacket (stand collar, yoke, flap pockets, buttons), cuffs rolled over a pale dotted lining, two
-  generic pins; pale blue / white check shirt over a dark red tee; high-waisted straight jeans, dark belt; white sneakers, plain red band.
-- Anime design (original): fair skin with a light blush; open, curious eyes with hazel-green irises; softly arched brows; swept brown 1980s
-  hair in a few large clumps (no helmet): from a parting on his left the top sweeps up, back and to his right, the tips lifting off the
-  crown; a messy, slightly wind-swept fringe across the forehead (one clump lifted at his right temple); sides brushed back over the ears;
-  flicked ends at the nape.
+- Outfit (phase 11, homage to a 1985 film hero's outfit): an oversized two-tone stonewashed denim jacket (a lighter body, darker yoke and
+  upper-sleeve panels; stand collar, flap pockets, copper snaps), cuffs rolled over a beige lining with brown polka dots; two small generic
+  pins (a tiny guitar, a round badge); a portable cassette player in the lower pocket with a thin headphone wire up to the collar; a white /
+  blue check shirt over a dark red tee; light-wash, high-waisted tapered jeans, dark belt; worn white sneakers with a plain red stripe.
+- Drawn design (original face): fair skin with a light blush; open, curious eyes; swept-back, voluminous brown hair (no fringe, a full
+  front lifting up and back off the forehead). Boyish and friendly; his signature gesture runs a hand through his hair with a cheeky grin.
 
 ### 6.3 Customer B (decor, at the wall shelves / CD cubes) — a woman
-- Outfit unchanged: mustard-yellow cropped blazer (notched lapels, one button, flap pockets, sleeves pushed up) over a white tank;
-  light-blue high-waisted jeans, slim tan belt; brown ankle boots; small gold hoops.
-- Anime design (original): warm medium-brown skin with a light blush; warm eyes with dark-brown irises, a clean upper lash line with a small
-  lifted flick; softly arched brows; big curly honey-brown hair as large round curl clusters with plump ringlets at the outline, darker
-  roots, brought forward and lower so the curls frame the face (a curly fringe over the top of the forehead, fuller temples).
+- Outfit (phase 11, homage to a mid-1980s pop look): the owner's mustard cropped blazer worn open over a white ribbed tank knotted at the
+  waist, a small silver star brooch; light-wash high-waisted jeans, slim tan belt; brown ankle boots; gold hoops.
+- Drawn design (original face): warm medium-brown skin with a light blush; warm eyes, a clean upper lash line; huge voluminous
+  auburn / copper ringlets. A radiant, laughing smile; her signatures are a hand on her hip and a friendly raised-hand wave.
+
+### Drawing the cast (phase 11: more painted, less rendered)
+- Flat cel colour: fewer, broader colours per part; the light itself painted in two tones (lit, and ONE cool shadow tone with a short soft
+  step), so the toon's gradients, rims and form shading mostly go. Clean ink with weight variation, hair as drawn masses with a few strand
+  lines, simple faces (dark iris, one or two highlights, a small nose line, an expressive mouth, a blush); mouths drawn larger for talking.
 
 ### 6.4 Street walkers
 Three passers-by in the same treatment at very low cost (~6-7k triangles, ~100 KB each): bold, simple drawn faces that read from the
@@ -154,7 +161,7 @@ They walk past in profile and turn through three-quarter drawings (front when co
 
 ### 6.5 Talking to the customers (phase 10)
 - The customers can be talked to (E / click / tap). They stop, turn to the visitor (a front "talk" drawing: A relaxed, a hand at his
-  pocket, then an easy open-hand gesture; B lively, hands up, then pointing across the shop, brows up) and talk with the mouth shapes.
+  pocket, then a hand run through his hair with a grin; B lively, laughing with a hand on her hip, then waving) and talk with the mouth shapes.
 - Their words appear in a **paper speech bubble**: the same cream paper as the cutouts' border, a wobbly dark-brown ink outline
   (#33211f) and a short tail towards the head, the shop's UI type (600 weight) in dark ink, a small ink arrow when there is more. It
   unfolds like paper (short, soft overshoot; instant with reduced motion), always faces the camera, stays crisp (no painterly smoothing)
@@ -385,3 +392,48 @@ What makes it, from the most to the least important:
 Low tier: painted textures, the cel bands (part of the material shader), the sky, the paper cutouts (half-size atlas) and the grade; no edge
 pass, no smoothing, no beams or dust. Rules kept: no real album cover, artist, brand, logo or person; all artwork original; covers, signs
 and text crisp (the cutouts sit clear of the covers and the fascia lettering); `src/data/*` unchanged.
+
+## 12. Phase 11: pure painted background, light 3D (environment)
+
+> Status: implemented (December 2026). The owner asked to "rework the decor: pure painted-anime background with light 3D" and chose: **keep
+> free walking, but the whole decor reads as a hand-painted background painting**: light and shadow painted into the surfaces, softened
+> forms, details painted rather than modelled, the 3D only felt when you move. Style only: no character, creature, building, prop, frame
+> or logo of any film or studio; no real brand, artist or cover.
+
+What changed, from the most to the least important:
+
+1. **Painted light, offline** (`scripts/blender/paint_light.py`, `build_shop.py --stage paint`). The denoised bake is repainted in the
+   atlas with the scene's geometry at hand (every texel knows its world position, normal and grain direction, rasterized from the
+   exported GLB), so every pattern is computed in world space and runs seamlessly across UV islands:
+   - **tonal masses**: a little plain smoothing (bake noise), then an edge-aware smoothing inside each planar face: the insides of the
+     masses even out, their shapes stay;
+   - **the painter's ramp** of phase 9 (shadow / half / lit bands with tints) is folded in, its band edges wobbling in world space (hand
+     drawn, not iso-lines). Shade is cool but not lilac (the bake's violet sky fill is kept at 60 %), half tones warm-neutral, sun warm;
+   - **brush marks**: soft dabs along each surface's grain (broad 38 x 13 cm strokes on walls, floor and ceiling, small ones on the
+     furniture), each stroke a little warmer or cooler, plus a slow warm / cool drift;
+   - **painted bounce**: a coarse voxel splat of the sun patches, blurred: a warm glow on whatever stands next to them;
+   - **atmosphere**: warm light near the storefront, the room's junctions (wall / wall, wall / floor, wall / ceiling) darker and cooler,
+     the back of the shop and the ceiling a step darker (the ceiling now sits in shadow, as painters leave it);
+   - **painted wear**: soft mottled washes on the plaster, a grimy warm band where the walls meet the floor (its top edge wavers), dirt
+     along the floor's edges and sparse scuffs;
+   - **painted edges**: a warm highlight along every convex hard edge of the furniture and joinery (crates, stands, shelves, beams,
+     storefront frames, sills, brick reveals), broken by noise like a dry brush: no geometry, no extra draw.
+   The runtime only multiplies the painted atlas (`shop.json lightmap.painted.headroom`): the per-pixel cel ramp of the lightmapped
+   materials is gone (the records' light volume keeps the runtime ramp with the same values). Same for the exterior atlas.
+2. **Painted surfaces** (`build_shop.py make_textures`, `paint.py PRESETS`): the circle-tile floor no longer dominates (a dusty rose-brown
+   motif close in value to warm cement, soft painted edges, worn through where feet pass, each tile a slightly different hand-mixed tone,
+   less photo grain, matt); plaster in soft mottled washes (fewer faceted dabs); the ceiling grid painted soft instead of a crisp T-bar.
+3. **Soften the 3D** (runtime): painted metal (metalness x .4 on the baked materials, glass unchanged), the floor matt (only a faint
+   sheen), the fluorescent tubes a warm painted glow (2.3 instead of 3.2) instead of hard white strips. Post (`postfx.js`, medium / high,
+   needs the depth texture): **painted aerial perspective** (the back of the shop and the far street melt into a warm light haze;
+   `quality.paint.haze`) and a **hand wobble** (`paint.wobble`, 1.3 px): the decor is sampled through a small offset field anchored in the
+   world, so long straight CG edges waver like brush lines, stable while walking; text, covers, signs, neon lettering, characters and paper
+   cards are never displaced (mask). Smoothing (Kuwahara) and paper tooth are a little stronger.
+4. **Painted extras** (paper cutouts, `decor_sprites.py` + `greenery.js`): storage boxes and a rolled poster on the staff-picks unit,
+   hand-written notes taped to the CD shelf's end (squiggles, never letters), cuttings rooting in a jar on the counter, a striped cushion
+   on the street bench. The baked shop's six procedural 3D potted plants (glossy lathe pots and leaf quads) are painted paper plants now
+   (the 3D ones come back only if the atlas fails); nothing new stands on the floor (the aisles stay walkable). Sunbeams and dust motes
+   (medium / high) are unchanged. **Sky**: the per-pixel painted sky of phase 10 now also draws on low (crisp from the street).
+
+Low tier: the painted lightmaps, textures and cutouts, the painted sky; no haze, wobble or smoothing (no depth texture).
+Not done: rounder silhouettes in the geometry (bevels would need a re-bake and more triangles; the painted edges carry it).

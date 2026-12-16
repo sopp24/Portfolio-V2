@@ -218,7 +218,9 @@ export function createIllustrator(renderer, character, opts = {}) {
       mesh.geometry.computeBoundingSphere();
     }
     if (opts.posterise !== false) {
-      const po = (opts.posterise && opts.posterise[part.name]) || (part.material === "skin" ? { k: 3, merge: 0.09 } : part.material === "hair" ? { k: 3, merge: 0.08 } : { k: 5, merge: 0.075 });
+      // phase 11: flatter paint (fewer, broader colours per part; the knit keeps its bands)
+      const po = (opts.posterise && opts.posterise[part.name]) || (part.material === "skin" ? { k: 2, merge: 0.1 } : part.material === "hair" ? { k: 3, merge: 0.1 }
+        : part.material === "knit" ? { k: 8, merge: 0.06 } : { k: 4, merge: 0.1 });
       posterise(mesh.geometry, po);
     }
   }
@@ -760,13 +762,18 @@ function celSnap(lit, alb, snapOf, albBlur, info0, W, H, base = {}) {
       }
     }
     const CL = C.map((c) => c.map(s2l));
+    // phase 11 (`flat`): the light itself is painted in two tones as well: the lit side flat, the shadow side ONE cool tone, with a short
+    // soft step between them (the toon's gradients, rim and form shading mostly go: a cel painted by hand, not a render)
+    const { flat = 0.85, split = 0.9, soft = 0.06, shadow = [0.72, 0.7, 0.84] } = { ...base, ...(snapOf(gid) || {}) };
     for (const i of idx) {
       const a = [Math.max(0, alb[i * 4]), Math.max(0, alb[i * 4 + 1]), Math.max(0, alb[i * 4 + 2])];
       const t = CL[near(toS(i))];
       const la = 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2], ll = 0.2126 * lit[i * 4] + 0.7152 * lit[i * 4 + 1] + 0.0722 * lit[i * 4 + 2];
       const lr = la > 1e-4 ? ll / la : 1;
+      const sun = smooth(split - soft, split + soft, lr);
       for (let ch = 0; ch < 3; ch++) {
-        const r = a[ch] > 0.01 ? Math.max(0, lit[i * 4 + ch]) / a[ch] : lr;
+        let r = a[ch] > 0.01 ? Math.max(0, lit[i * 4 + ch]) / a[ch] : lr;
+        r = r + ((shadow[ch] + (1 - shadow[ch]) * sun) - r) * flat;
         out[i * 4 + ch] = Math.round(255 * l2s(Math.min(1, t[ch] * Math.min(1.6, r))));
       }
       out[i * 4 + 3] = 255;

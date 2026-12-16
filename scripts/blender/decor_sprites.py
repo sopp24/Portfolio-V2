@@ -496,6 +496,95 @@ def f_succulent(rng):
     return c
 
 
+# ---- phase 11: painted clutter (life of the shop): boxes, notes, cuttings, a cushion. Writing is suggested by squiggles, never letters.
+def scribble(c, x, y, w, rng, col="#3b3550", width=2.0):
+    """A line of 'handwriting': a wavy stroke with small loops, no letters."""
+    pts, t = [], 0.0
+    while t < w:
+        loop = rng.random() < .35
+        amp = 3 + rng.random() * 4
+        for k in range(6):
+            a = k / 6 * math.pi * 2
+            pts.append((x + t + (math.cos(a) * 3 if loop else k * 1.2), y - abs(math.sin(a)) * amp * (1 if loop else .5) + rng.normal(0, .6)))
+        t += 8 + rng.random() * 6
+        if rng.random() < .18:                     # a word gap
+            c.line(pts, hx(col), width); pts = []; t += 7
+    if len(pts) > 1:
+        c.line(pts, hx(col), width)
+
+
+def box(c, x, y, w, h, top, rng, base="#c99a62", lit="#e3b97f", dark="#8f6a42"):
+    """A cardboard box seen a little from above: front face, top face (lit), flaps, tape, a marker label."""
+    c.rect(x, y, x + w, y + h, jit(base, rng, 6))
+    c.poly([(x, y), (x + w, y), (x + w - top * .25, y - top), (x + top * .25, y - top)], jit(lit, rng, 6))
+    c.poly([(x + w * .48, y), (x + w * .52, y), (x + w * .51, y - top), (x + w * .49, y - top)], hx("#b9a37f"))      # tape on the lid
+    c.rect(x + w * .47, y, x + w * .53, y + h * .3, hx("#bda882"))
+    c.rect(x + w - 7, y, x + w, y + h, hx(dark))                                                                    # shade side
+    c.rect(x, y + h - 5, x + w, y + h, hx(dark))
+    lx, ly = x + w * .14, y + h * .45
+    c.rect(lx - 4, ly - 14, lx + w * .42, ly + 12, hx("#f3ead3"))                                                  # a paper label
+    scribble(c, lx, ly, w * .34, rng, "#2f3550", 2.2)
+
+
+def f_boxes(rng):                  # storage boxes stacked on a unit, with a rolled poster
+    c = Card(300, 330)
+    box(c, 14, 196, 230, 124, 34, rng)
+    box(c, 50, 92, 170, 96, 28, rng, "#c08e5a", "#ddb07a", "#875f3b")
+    c.poly([(238, 320), (262, 320), (292, 40), (272, 36)], hx("#e0d8c4"))                                           # rolled poster leaning
+    c.poly([(238, 320), (246, 320), (279, 38), (272, 36)], hx("#f6efdd"))
+    c.ell(282, 38, 11, 5, hx("#c8bea6"))
+    return c
+
+
+def f_notes(rng):                  # hand-written notes and a receipt, taped / pinned
+    c = Card(270, 210)
+    slips = [(20, 18, 110, 92, -4, "#f7f0da"), (122, 10, 112, 80, 5, "#f8e7a8"), (40, 100, 100, 96, 3, "#f4d8d0"), (150, 96, 96, 104, -3, "#e6efdc")]
+    for x, y, w, h, deg, col in slips:
+        a = math.radians(deg); cx, cy = x + w / 2, y + h / 2
+        corners = [rot(px - cx, py - cy, a) for px, py in ((x, y), (x + w, y), (x + w, y + h), (x, y + h))]
+        c.poly([(cx + px + 3, cy + py + 4) for px, py in corners], hx("#cbbf9f"))                                      # soft drop
+        c.poly([(cx + px, cy + py) for px, py in corners], jit(col, rng, 5))
+        for k in range(int(h // 22)):
+            ox, oy = rot(-w / 2 + 10, -h / 2 + 22 + k * 20, a)
+            scribble(c, cx + ox, cy + oy, w * (.55 + .3 * rng.random()), rng, "#3a3a5a", 1.8)
+        tx, ty = rot(0, -h / 2, a)
+        c.rect(cx + tx - 16, cy + ty - 6, cx + tx + 16, cy + ty + 5, hx("#e8e2cc"))                                  # tape
+    c.ell(196, 104, 5, 5, hx("#d9503f"))                                                                            # a pin
+    return c
+
+
+def f_cuttings(rng):               # plant cuttings rooting in a glass jar
+    c = Card(150, 240)
+    c.rect(38, 128, 112, 226, hx("#d9e8e2"))                                                                        # the jar (pale glass)
+    c.rect(38, 160, 112, 226, hx("#b4d5d2"))                                                                        # water
+    c.rect(34, 120, 116, 130, hx("#e3ece6"))
+    for k in range(4):
+        x0 = 75 + (k - 1.5) * 9
+        tip = (x0 + rng.normal(0, 22), 20 + rng.random() * 40)
+        stem = curve((x0, 214), (x0 + rng.normal(0, 8), 130), tip, 12)
+        c.line(stem, hx("#5d7d3c"), 2.4)
+        for j in range(3, len(stem) - 4, 3):
+            ang = (-1) ** j * (.6 + rng.random() * .5) - math.pi / 2
+            leaf(c, stem[j][0], stem[j][1], 26 + rng.random() * 10, 12, ang, "#4f8a43", "#94c25a", "#2f5a34", rng)
+        leaf(c, tip[0], tip[1], 22, 10, -math.pi / 2 + rng.normal(0, .4), "#4f8a43", "#94c25a", "#2f5a34", rng)
+    c.rect(42, 134, 49, 220, hx("#f4f8f4"))                                                                         # glint
+    return c
+
+
+def f_cushion(rng):                # a plump striped cushion for the bench
+    c = Card(330, 104)
+    c.ell(165, 56, 160, 44, hx("#c7604a"))
+    for k in range(-5, 6):                                                                                           # painted stripes
+        x = 165 + k * 28
+        hh = 41 * math.sqrt(max(0.0, 1 - ((x - 165) / 158) ** 2))
+        c.poly([(x - 6, 56 - hh), (x + 6, 56 - hh), (x + 4, 56 + hh), (x - 8, 56 + hh)], hx("#e9c98f"))
+    c.ell(165, 40, 140, 18, hx("#d77a62"))                                                                         # the soft top light
+    c.ell(165, 84, 150, 14, hx("#9e4636"))
+    for x in (95, 165, 235):
+        c.ell(x, 56, 4, 4, hx("#7b3428"))
+    return c
+
+
 def f_blob(rng):                   # soft contact shadow (alpha only, no paper edge)
     return None
 
@@ -508,6 +597,7 @@ FRAMES = [
     ("geranium", f_geranium, "bottom"), ("daisies", f_daisies, "bottom"), ("succulent", f_succulent, "bottom"), ("tuft", f_tuft, "bottom"),
     ("bird", f_bird, "bottom"), ("butterfly", f_butterfly, "center"), ("butterfly2", lambda r: f_butterfly(r, "#8fc3f0", "#fdf3c4"), "center"),
     ("blob", f_blob, "center"),
+    ("boxes", f_boxes, "bottom"), ("notes", f_notes, "center"), ("cuttings", f_cuttings, "bottom"), ("cushion", f_cushion, "bottom"),
 ]
 
 

@@ -42,7 +42,19 @@ function insideCards() {
     // on top of the CD shelf and the staff-picks unit, on the counter
     { frame: "leafy", position: [3.5, 2.12, -2.6], height: .52, yaw: Y(-90), mode: "turn", turn: .6, sway: .015, shadow: "drop", shadowOffset: [.04, -.03, -.06], tint: SHADE_IN },
     { frame: "snake", position: [2.05, 2.2, -5.3], height: .55, yaw: 0, mode: "turn", turn: .6, sway: .01, shadow: "drop", shadowOffset: [.05, -.03, -.08], tint: SHADE_IN },
-    { frame: "succulent", position: [1.48, 1.02, -3.42], height: .2, yaw: Y(10), mode: "turn", turn: .6, sway: 0, shadow: "ground", tint: SHADE_IN }
+    { frame: "succulent", position: [1.48, 1.02, -3.42], height: .2, yaw: Y(10), mode: "turn", turn: .6, sway: 0, shadow: "ground", tint: SHADE_IN },
+    // phase 11: the potted plants of the baked shop are painted too (they were procedural 3D pots and leaf quads; world.js keeps those as
+    // the fallback if this atlas fails): the lounge corner and the back wall, the door corner by the floor lamp, beside the counter
+    { frame: "leafy", position: [-3.38, 0, -5.12], height: 1.0, yaw: Y(35), mode: "turn", turn: .55, sway: .02, shadow: "ground", tint: SHADE_IN },
+    { frame: "snake", position: [-1.2, 0, -5.2], height: .95, yaw: 0, mode: "turn", turn: .55, sway: .015, shadow: "ground", tint: SHADE_IN, flip: true },
+    { frame: "leafy", position: [-3.3, 0, 4.4], height: 1.0, yaw: Y(90), mode: "turn", turn: .55, sway: .02, shadow: "ground", tint: SUNLIT_IN, flip: true },
+    { frame: "leafy", position: [ROOM.x0 + .25, 1.57, -4.85], height: .34, yaw: Y(90), mode: "turn", turn: .6, sway: .012, shadow: "drop", shadowOffset: [.04, -.03, -.05], tint: SHADE_IN },
+    { frame: "snake", position: [3.45, 0, -4.7], height: 1.2, yaw: Y(-60), mode: "turn", turn: .55, sway: .015, shadow: "ground", tint: SHADE_IN },
+    // phase 11: the shop's painted clutter (life, not props: nothing here is interactive): cuttings rooting in a jar on the counter,
+    // storage boxes and a rolled poster on the staff-picks unit (nothing new on the floor: the aisles stay walkable), hand-written notes taped to the CD shelf's end
+    { frame: "cuttings", position: [1.76, 1.02, -3.5], height: .26, yaw: Y(-8), mode: "turn", turn: .6, sway: .004, shadow: "ground", shadowSize: [.16, .07], tint: SHADE_IN },
+    { frame: "boxes", position: [3.22, 2.2, -5.27], height: .62, yaw: 0, mode: "turn", turn: .5, sway: 0, shadow: "drop", shadowOffset: [.05, -.03, -.06], tint: SHADE_IN },
+    { frame: "notes", position: [3.52, 1.32, -2.135], height: .26, yaw: 0, sway: 0, shadowOffset: [.02, -.02, -.008], tint: SHADE_IN }
   ];
 }
 
@@ -69,6 +81,10 @@ function outsideCards() {
     { frame: "daisies", position: [3.72, 0, zo + .3], height: .42, yaw: 0, mode: "turn", sway: .04, speed: 1.4, shadow: "ground", tint: SUN_OUT },
     // the bench and flowers under the plane tree, near the kerb
     { frame: "bench", position: [-3.75, 0, kerb - .7], height: .78, yaw: 0, mode: "turn", turn: .7, sway: 0, shadow: "ground", shadowSize: [1.35, .45], tint: SUN_OUT },
+    // phase 11: the two planters either side of the door (painted; were 3D zinc pots)
+    { frame: "leafy", position: [-.28, 0, zo + .44], height: 1.05, yaw: 0, mode: "turn", turn: .6, sway: .02, shadow: "ground", tint: SUN_OUT },
+    { frame: "leafy", position: [1.72, 0, zo + .44], height: 1.05, yaw: 0, mode: "turn", turn: .6, sway: .02, shadow: "ground", tint: SUN_OUT, flip: true },
+    { frame: "cushion", position: [-3.48, .4, kerb - .66], height: .14, yaw: 0, mode: "turn", turn: .7, sway: 0, shadow: "none", tint: SUN_OUT },
     { frame: "daisies", position: [-5.0, 0, kerb - .2], height: .38, yaw: Y(20), cross: true, sway: .04, speed: 1.3, shadow: "ground", tint: SUN_OUT },
     { frame: "tuft", position: [-5.85, 0, kerb - .5], height: .3, yaw: Y(-30), cross: true, sway: .05, speed: 1.5, shadow: "none", tint: SUN_OUT },
     { frame: "tuft", position: [-4.95, 0, kerb - 1.25], height: .26, yaw: Y(40), cross: true, sway: .05, speed: 1.5, shadow: "none", tint: SUN_OUT, flip: true },

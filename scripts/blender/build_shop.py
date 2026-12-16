@@ -1,6 +1,6 @@
 """SIDE A RECORDS: builds the static shop in Blender, bakes its lighting into a lightmap atlas and exports it for the site.
 
-    <venv>/bin/python scripts/blender/build_shop.py [--stage all|textures|scene|bake|export|preview] [--lightmap 2048] [--samples 160]
+    <venv>/bin/python scripts/blender/build_shop.py [--stage all|textures|paint|preview] [--lightmap 2048] [--samples 160]
 
 See scripts/blender/README.md (venv, one-command build with `npm run bake:shop`). Inputs: scripts/blender/.cache/layout.json
 (node scripts/blender/export_layout.mjs) and the Poly Haven textures (python3 scripts/blender/fetch_textures.py). Outputs in assets/shop/:
@@ -26,6 +26,7 @@ import shoplib as S  # noqa: E402
 import exterior as EXT  # noqa: E402
 import paint as PAINT  # noqa: E402
 import volume as VOL  # noqa: E402
+import paint_light as PLIGHT  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 CACHE = os.path.join(HERE, ".cache")
@@ -92,7 +93,7 @@ def make_textures():
     N, T = 1024, 512
     yy, xx = np.mgrid[0:N, 0:N].astype(np.float32)
     u = (xx % T) / T - .5; v = (yy % T) / T - .5
-    aa = 1.5 / T
+    aa = 3.5 / T                                                   # phase 11: a soft, painted edge (was 1.5 px)
     d0 = np.sqrt(u * u + v * v)
     dc = np.sqrt((np.abs(u) - .5) ** 2 + (np.abs(v) - .5) ** 2)
 
@@ -108,19 +109,22 @@ def make_textures():
     cement = S.load_image(ph("plastered_wall_04", "Diffuse"))
     cl = S.luminance(S.srgb_to_linear(cement)); cl = (cl - cl.mean()) / (cl.std() + 1e-6)
     wear = S.fbm(N, 6, 23, 4)
-    c_base = S.srgb_to_linear(np.array([0.71, 0.66, 0.57]))
-    c_ink = S.srgb_to_linear(np.array([0.31, 0.275, 0.27]))
-    c_ink2 = S.srgb_to_linear(np.array([0.50, 0.46, 0.42]))
-    c_grout = S.srgb_to_linear(np.array([0.50, 0.48, 0.44]))
-    tone = np.where((xx // T + yy // T) % 2 == 0, 1.0, .965)[..., None]
-    ink_w = ink * (1 - .28 * smooth(.55, .85, wear))                 # worn ink where feet pass
+    # phase 11 (painted background): the motif no longer dominates the room: a dusty rose-brown ink close in value to the warm cement,
+    # worn through where feet pass, each tile a slightly different hand-mixed tone, less photographic grain
+    c_base = S.srgb_to_linear(np.array([0.74, 0.68, 0.58]))
+    c_ink = S.srgb_to_linear(np.array([0.57, 0.46, 0.41]))
+    c_ink2 = S.srgb_to_linear(np.array([0.66, 0.6, 0.52]))
+    c_grout = S.srgb_to_linear(np.array([0.6, 0.56, 0.5]))
+    tj = np.random.default_rng(31).random((N // T, N // T, 3)).astype(np.float32) - .5
+    tone = (1 + np.array([.05, .035, .02], np.float32) * tj[(yy // T).astype(int), (xx // T).astype(int)] * 2)
+    ink_w = ink * (1 - .5 * smooth(.45, .8, wear))                   # worn ink where feet pass
     col = c_base[None, None] * (1 - ink_w[..., None]) + c_ink[None, None] * ink_w[..., None]
-    col = col * (1 - ink2[..., None]) + c_ink2[None, None] * ink2[..., None]
-    col = col * (1 + .09 * np.clip(cl, -2.5, 2.5))[..., None] * tone
+    col = col * (1 - ink2[..., None] * (1 - .35 * smooth(.5, .85, wear))[..., None]) + c_ink2[None, None] * (ink2 * (1 - .35 * smooth(.5, .85, wear)))[..., None]
+    col = col * (1 + .045 * np.clip(cl, -2.5, 2.5))[..., None] * tone
     col = col * (1 - grout[..., None]) + c_grout[None, None] * grout[..., None]
     save("floor", S.linear_to_srgb(col), 86)
     r = S.load_image(ph("smooth_concrete_floor", "Rough"))[..., 0]
-    rr = .26 + .26 * (r - r.min()) / (np.ptp(r) + 1e-6)
+    rr = .48 + .24 * (r - r.min()) / (np.ptp(r) + 1e-6)          # phase 11: a matt painted floor (only a faint sheen)
     rr = rr * (1 - grout) + .85 * grout
     save("floor-r", np.repeat(S.resize(rr[..., None], 512)[..., :1], 3, 2), 88, low=False)
     hgt = -grout * 1.0
@@ -137,8 +141,8 @@ def make_textures():
     e = np.minimum(np.minimum(xx, M - 1 - xx), np.minimum(yy, M - 1 - yy))
     bar = smooth(19, 17, e)
     gap = smooth(23, 21, e) - bar
-    col = tile * (1 - bar[..., None]) + S.srgb_to_linear(np.array([0.93, 0.93, 0.92]))[None, None] * bar[..., None]
-    col *= (1 - .35 * gap)[..., None]
+    col = tile * (1 - bar[..., None]) + S.srgb_to_linear(np.array([0.88, 0.86, 0.82]))[None, None] * bar[..., None]
+    col *= (1 - .1 * gap)[..., None]                               # phase 11: a softer grid (painted, not a crisp T-bar)
     save("ceiling", S.resize(S.linear_to_srgb(col), 512), 84, low=False)
 
     # ---- woods: worn stained wood (crates, stands, counter), dark-stained timber (beams, trims)
@@ -268,8 +272,8 @@ MATERIALS = {
     "decor":      {"atlas": "decor", "roughness": .55, "color": [1, 1, 1]},
     "poster":     {"atlas": "poster", "roughness": .7, "color": [1, 1, 1]},
     # unlit / emissive (no lightmap)
-    "tube":       {"emissive": [1.0, .96, .9], "intensity": 3.2},
-    "lens":       {"emissive": [1.0, .82, .6], "intensity": 4.0},
+    "tube":       {"emissive": [1.0, .93, .82], "intensity": 2.3},      # phase 11: a warm painted glow, not a hard white CG strip
+    "lens":       {"emissive": [1.0, .82, .6], "intensity": 3.0},
     "street":     {"emissiveMap": "street", "intensity": 1.35},
     "neon_coral": {"emissive": [1.0, .36, .29], "intensity": 3.2, "neon": True},
     "neon_cyan":  {"emissive": [.1, .84, .91], "intensity": 3.4, "neon": True},
@@ -1036,6 +1040,49 @@ def encode_lightmap(lm_rgb, alpha):
     return enc[::-1], scale        # rows top-down for saving
 
 
+def _denoised(tag):
+    """The cached denoised bake (rows bottom-up, as Blender stores images): `.npy` when present, else the EXR (converted once)."""
+    npy = os.path.join(CACHE, tag + "-denoised.npy")
+    if os.path.exists(npy):
+        return np.load(npy).astype(np.float32)
+    img = bpy.data.images.load(os.path.join(CACHE, tag + "-denoised.exr"), check_existing=False)
+    a = np.array(img.pixels[:], np.float32).reshape(img.size[1], img.size[0], img.channels)[..., :3]
+    np.save(npy, a.astype(np.float16))
+    return a
+
+
+def paint_lights(scale=None, scale_x=None):
+    """Phase 11 (docs/ART_DIRECTION.md section 12): the painted light. Repaints the cached denoised bakes (interior + exterior atlases) with
+    paint_light.py, using the exported raw GLB for the geometry, writes the shipped lightmaps and records their headroom in shop.json
+    (`lightmap.painted`, `lightmapExt.painted`); the runtime then skips its cel ramp. `--stage paint` runs only this (~1.5 min)."""
+    t0 = time.time()
+    path = os.path.join(OUT, "shop.json")
+    man = json.load(open(path))
+    scale = scale or man["lightmap"]["scale"]
+    scale_x = scale_x or man["lightmapExt"]["scale"]
+    glb = PLIGHT.read_glb(os.path.join(CACHE, "shop-raw.glb"))
+    for mesh, tag, kind, sc, key, files, q in (
+            ("shop_static", "lightmap", "interior", scale, "lightmap", (("2048", "lightmap-2k.webp"), ("1024", "lightmap-1k.webp")), 92),
+            ("shop_exterior", "lightmap-ext", "exterior", scale_x, "lightmapExt", (("1024", "lightmap-ext.webp"), ("512", "lightmap-ext-512.webp")), 90)):
+        E = _denoised(tag)[::-1] / sc
+        size = E.shape[0]
+        tri = PLIGHT.triangles(glb[mesh])
+        tid, bary = PLIGHT.rasterize(tri, size)
+        out = PLIGHT.paint_light(E, tri, tid, bary, kind=kind, room=ROOM if kind == "interior" else None, log=log)
+        K = float(max(1.0, np.percentile(out[tid >= 0].max(1), 99.8)))
+        enc = S.linear_to_srgb(np.clip(out / K, 0, 1))
+        for px, name in files:
+            if int(px) > size and key == "lightmap":
+                continue
+            S.save_image(enc if int(px) == size else S.resize(enc, int(px)), os.path.join(OUT, name), q)
+        man[key]["painted"] = {"headroom": round(K, 4), "note": "texel = painted light / (scale * headroom): paint_light.py folded the painter's ramp in"}
+        log(f"painted {kind} light: {size}px, headroom {K:.3f}")
+    man["materials"] = MATERIALS
+    with open(path, "w") as f:
+        json.dump(man, f, indent=1)
+    log(f"paint lights: {time.time() - t0:.0f}s")
+
+
 # =================================================================================================== 4. export
 def export(anchors, colliders, lm_scale, bake_info, tex_sizes, ext_scale=None, volume=None, sky_strength=None):
     sc = bpy.context.scene
@@ -1130,6 +1177,9 @@ def main():
         log(f"textures: {len(tex_sizes)} files, {sum(tex_sizes.values()) / 1024:.0f} KB, {time.time() - t0:.0f}s")
         if args.stage == "textures":
             return
+    if args.stage == "paint":
+        paint_lights()
+        return
     bpy.ops.wm.read_factory_settings(use_empty=True)
     anchors, colliders = build_scene()
     # phase 9: the low golden sun skims over the street, so the facades across it (unlit, pre-shaded) leave the bake altogether: with
@@ -1163,13 +1213,10 @@ def main():
     denx = denoise(lmx, nrmx, "lightmap-ext")
     log(f"denoise: {time.time() - t0:.0f}s")
     np.save(os.path.join(CACHE, "lightmap-denoised.npy"), den.astype(np.float16))
-    enc, scale = encode_lightmap(den, lm[..., 3])
-    S.save_image(enc, os.path.join(OUT, "lightmap-2k.webp" if size >= 2048 else "lightmap-1k.webp"), 92)
-    if size >= 2048:
-        S.save_image(S.resize(enc, 1024), os.path.join(OUT, "lightmap-1k.webp"), 92)
-    encx, scale_x = encode_lightmap(denx, lmx[..., 3])
-    S.save_image(encx if ext_size == 1024 else S.resize(encx, 1024), os.path.join(OUT, "lightmap-ext.webp"), 90)
-    S.save_image(S.resize(encx, 512), os.path.join(OUT, "lightmap-ext-512.webp"), 90)
+    np.save(os.path.join(CACHE, "lightmap-ext-denoised.npy"), denx.astype(np.float16))
+    # the scales of the encoding (the shipped atlases are written by paint_lights after the export: phase 11)
+    _, scale = encode_lightmap(den, lm[..., 3])
+    _, scale_x = encode_lightmap(denx, lmx[..., 3])
     volume = VOL.encode(vinfo, VOL.to_grid(vinfo, vraw), scale, os.path.join(OUT, "light-volume.webp"))
     bake_info = {"size": size, "samples": args.samples, "seconds": round(bake_s), "exterior": {"size": ext_size, "seconds": round(bake_x)},
                  "volume": {"seconds": round(bake_v)}, "denoise": "OIDN (compositor, normal guide)", "blender": bpy.app.version_string,
@@ -1177,6 +1224,7 @@ def main():
     for o in far:
         o.hide_render = False
     export(anchors, colliders, scale, bake_info, tex_sizes, ext_scale=scale_x, volume=volume, sky_strength=sky_strength)
+    paint_lights(scale, scale_x)
     log(f"done in {time.time() - t_all:.0f}s")
 
 

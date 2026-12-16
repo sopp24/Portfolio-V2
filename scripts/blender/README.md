@@ -39,9 +39,18 @@ Phase 9 (§11) adds to `paintify`: `smear` (drags the grain along an axis into l
 (long soft dabs), `bevel` / `bevel_r` (a painted edge: warm highlight up-left of every drawn edge, cool crevice on the other side),
 `warmcool` (warm lights / cool darks, relative to the luminance) and `sat`; the presets are flatter (stronger flatten, larger Kuwahara).
 
+Phase 11 (§12, "pure painted background"): the shipped lightmaps are **painted** offline by `paint_light.py` (pure numpy): the
+denoised bake is repainted in the atlas with the geometry of the exported raw GLB (every texel's world position, normal and grain
+direction, rasterized from `TEXCOORD_1`), so every pattern is in world space and seamless across islands: edge-aware tonal masses, the
+painter's ramp with hand-drawn band edges (folded in from the runtime), brush dabs along the grain, painted bounce (a voxel splat of the
+sun patches), warm storefront light, darker and cooler junctions, wear (plaster mottling, grime at the skirting, floor dirt and scuffs) and
+warm highlights on every convex hard edge of the furniture and joinery. The texels are stored / `headroom` (`shop.json lightmap.painted`);
+the runtime only multiplies. `--stage paint` repaints the cached bake (`.cache/lightmap-denoised.npy`, `lightmap-ext-denoised.npy` or
+`.exr`, `shop-raw.glb`) in under a minute; the full build calls it after the export. The light volume keeps its runtime ramp.
+
 Options of `build_shop.py` (after `--`): `--lightmap 2048|1024` (the interior atlas; the exterior one is half of it unless
 `--lightmap-ext N`), `--samples N` (bake samples; the exterior and the volume take 2/3 of it unless `--volume-samples N`),
-`--stage textures|preview|all`, `--preview home,counter,left,right,back,front,intro,street` (Cycles renders of those views into
+`--stage textures|paint|preview|all`, `--preview home,counter,left,right,back,front,intro,street` (Cycles renders of those views into
 `.cache/preview-*.png`, for look development).
 
 The build is deterministic: fixed seeds for every random choice and for Cycles; same inputs, same outputs (up to the denoiser's float noise).

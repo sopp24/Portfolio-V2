@@ -1,4 +1,5 @@
-// Parts of the shopkeeper (scripts/characters/defs/shopkeeper.js), phase-5 cast: a blue wool flat cap with a short brim, short black curls
+// Parts of the shopkeeper (scripts/characters/defs/shopkeeper.js; phase 11: banded sweater with gold pinstripes, colour-blocked sleeves, a
+// tilted cap, dark jeans), phase-5 cast: a blue wool flat cap with a short brim, short black curls
 // showing under it (a few loose curls on the forehead), a chunky striped knit sweater (navy, mid-blue, grey-blue and cream stripes, blue
 // sleeves with stripes, ribbed crew neck, cuffs and hem), a white shirt collar at the neck, patterned suspenders with metal clips and
 // sliders, high-waisted jeans, dark brown shoes.
@@ -124,7 +125,8 @@ export function curlyHair(ctx, opt = {}) {
 // button, a band hugging the head over the hair, and a short stiff brim that dips slightly. Material: wool (cloth with a fuzzy sheen).
 // ---------------------------------------------------------------------------------------------
 const CAP_C = { base: [0.2, 0.31, 0.5], dark: [0.12, 0.19, 0.33], light: [0.3, 0.42, 0.62] };
-export function capPart(ctx) {
+// opt.tilt: worn tilted (phase 11): rolled towards the character's right by `tilt` radians about the skull centre, and a touch back
+export function capPart(ctx, opt = {}) {
   const { head, q } = ctx;
   const sk = head.raw;
   const hi = q.hair.h < 0.0022;
@@ -154,10 +156,14 @@ export function capPart(ctx) {
     return d;
   }, [0, 0.09, 0.0], 0.2);
   const button = ellipsoid(top[0], top[1] - 0.001, top[2], 0.0075, 0.0038, 0.0075);
-  const shape = union(0.0045, union(0.002, body, button), brim);
+  const straight = union(0.0045, union(0.002, body, button), brim);
+  const ca = Math.cos(opt.tilt || 0), sa = Math.sin(opt.tilt || 0), PIV = 0.02, BACK = (opt.tilt ? 0.004 : 0);
+  // a point of the tilted cap -> the same point on the straight cap (inverse roll about the z axis through [0, PIV, 0])
+  const untilt = (x, y, z) => { const yy = y - PIV; return [x * ca + yy * sa, -x * sa + yy * ca + PIV, z + BACK]; };
+  const shape = opt.tilt ? fromFn((x, y, z) => straight.d(...untilt(x, y, z)), straight.c, straight.r + 0.02) : straight;
   const world = ctx.place(shape);
   const colorFn = (p) => {
-    const [x, y, z] = ctx.local(p);
+    const [x, y, z] = untilt(...ctx.local(p));
     const n = fbm(x + 3.1, y, z, 60);
     let c = tintC(CAP_C.base, n > 0.5 ? CAP_C.light : CAP_C.dark, Math.abs(n - 0.5) * 0.9);   // heathered wool
     c = mulc(c, 0.95 + 0.1 * noise3(x * 400, y * 400, z * 400));
@@ -264,19 +270,23 @@ function axisFrame(a, b) {
 // ---------------------------------------------------------------------------------------------
 export const KNIT = {
   navy: [0.075, 0.095, 0.18], navy2: [0.11, 0.14, 0.24], blue: [0.14, 0.26, 0.56], blue2: [0.2, 0.33, 0.62],
-  grey: [0.33, 0.39, 0.5], grey2: [0.46, 0.52, 0.61], cream: [0.84, 0.8, 0.7], rib: [0.08, 0.1, 0.19]
+  grey: [0.33, 0.39, 0.5], grey2: [0.46, 0.52, 0.61], cream: [0.84, 0.8, 0.7], rib: [0.08, 0.1, 0.19],
+  // phase 11: slate blue and a thin gold pinstripe between some bands
+  slate: [0.24, 0.32, 0.47], slate2: [0.3, 0.38, 0.53], silver: [0.62, 0.65, 0.7], gold: [0.8, 0.62, 0.26], gold2: [0.66, 0.5, 0.2]
 };
-// torso stripes, top to bottom: [y from, y to, colour A, colour B (heather), heather amount]
+// torso bands, top to bottom: [y from, y to, colour A, colour B (heather), heather amount]. Phase 11: broad horizontal bands of navy, slate
+// blue, grey and cream, thin gold pinstripes between some of them
 const TORSO_STRIPES = [
-  [1.425, 9, "grey2", "grey", 0.5], [1.408, 1.425, "cream", "grey2", 0.25], [1.372, 1.408, "navy", "navy2", 0.3], [1.364, 1.372, "grey", "grey2", 0.3],
-  [1.33, 1.364, "navy", "navy2", 0.3], [1.321, 1.33, "cream", "cream", 0.1], [1.288, 1.321, "grey", "blue2", 0.4], [1.252, 1.288, "navy", "navy2", 0.35],
-  [1.243, 1.252, "grey2", "grey", 0.3], [1.2, 1.243, "navy", "navy2", 0.3], [1.191, 1.2, "cream", "grey2", 0.2], [1.16, 1.191, "blue", "blue2", 0.35], [-9, 1.16, "navy", "navy2", 0.3]
+  [1.425, 9, "grey", "grey2", 0.45], [1.417, 1.425, "gold", "gold2", 0.3], [1.372, 1.417, "navy", "navy2", 0.3], [1.364, 1.372, "cream", "cream", 0.1],
+  [1.322, 1.364, "slate", "slate2", 0.35], [1.315, 1.322, "gold", "gold2", 0.3], [1.27, 1.315, "cream", "silver", 0.25], [1.263, 1.27, "gold", "gold2", 0.3],
+  [1.222, 1.263, "navy", "navy2", 0.3], [1.214, 1.222, "grey2", "grey", 0.3], [1.172, 1.214, "slate", "slate2", 0.35], [1.165, 1.172, "gold", "gold2", 0.3],
+  [-9, 1.165, "navy", "navy2", 0.3]
 ];
-// sleeve stripes by distance from the shoulder point along the arm (metres): the upper arm striped like the yoke, the forearm plain blue
+// sleeves by distance from the shoulder point along the arm (metres). Phase 11: big colour blocks: the shoulder in the yoke's grey, a light
+// grey-blue upper sleeve, a strong blue forearm, divided by a gold and a cream pinstripe
 const SLEEVE_STRIPES = [
-  [-9, 0.05, "grey2", "grey", 0.5], [0.05, 0.062, "cream", "grey2", 0.25], [0.062, 0.1, "navy", "navy2", 0.3], [0.1, 0.11, "grey", "grey2", 0.3],
-  [0.11, 0.15, "blue", "blue2", 0.35], [0.15, 0.158, "cream", "cream", 0.1], [0.158, 0.2, "grey", "blue2", 0.45], [0.2, 0.27, "blue", "blue2", 0.35],
-  [0.27, 0.278, "cream", "grey2", 0.2], [0.278, 0.29, "grey", "grey2", 0.3], [0.29, 9, "blue", "blue2", 0.35]
+  [-9, 0.07, "grey", "grey2", 0.45], [0.07, 0.077, "gold", "gold2", 0.3], [0.077, 0.165, "grey2", "silver", 0.3],
+  [0.165, 0.172, "cream", "cream", 0.1], [0.172, 9, "blue", "blue2", 0.3]
 ];
 const stripeAt = (list, v) => { for (const s of list) if (v >= s[0] && v < s[1]) return s; return list[list.length - 1]; };
 const CUFF_L = 0.055; // rib cuff length
@@ -483,7 +493,8 @@ export function suspenderParts(q, S, jeansShape) {
   const shape = fromFn(shapeD, [0, 1.3, 0], 0.4);
   // woven webbing: off-white with a fine grey herringbone (the `webbing` runtime material carries the weave), dark edge lines and a grey centre
   // stripe running ALONG the strap (lengthwise colour bands keep the simplifier's triangle count low)
-  const LIGHT = [0.8, 0.77, 0.7], MID = [0.42, 0.41, 0.41], DARK = [0.12, 0.12, 0.13];
+  // phase 11: a light cream / grey weave (grey centre stripe, soft grey edge lines)
+  const LIGHT = [0.86, 0.82, 0.72], MID = [0.56, 0.55, 0.53], DARK = [0.36, 0.36, 0.37];
   const hiQ = isHi(q);
   const color = (p) => {
     let best = null;
@@ -535,7 +546,8 @@ export function suspenderParts(q, S, jeansShape) {
 // ---------------------------------------------------------------------------------------------
 // LEGS: high-waisted mid-blue jeans gripping the sweater, dark socks, dark brown leather shoes
 // ---------------------------------------------------------------------------------------------
-const SHOP_JEANS = { base: [0.21, 0.3, 0.47], fade: [0.42, 0.53, 0.7], deep: [0.13, 0.19, 0.32], thread: [0.8, 0.62, 0.36] };
+// phase 11: dark jeans
+const SHOP_JEANS = { base: [0.12, 0.16, 0.27], fade: [0.24, 0.3, 0.43], deep: [0.07, 0.09, 0.16], thread: [0.7, 0.55, 0.34] };
 export function legParts(q) {
   const J = jeansParts(q, {
     colors: SHOP_JEANS, waist: { a: 0.155, b: 0.114, top: 1.128, belt: 1.108 }, hem: 0.062, hole: 0.042, holeZ: 0.005, wash: 0.75,

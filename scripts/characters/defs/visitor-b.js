@@ -1,14 +1,15 @@
-// Customer B (decor, browsing the wall shelves / CD cubes) — phase-8 cast, ANIME style (docs/ART_DIRECTION.md section 6.3): a woman.
-// Outfit from the owner's reference renders: a mustard-yellow cropped blazer (sleeves pushed up) over a white tank, light-blue high-waisted jeans,
-// brown boots, big voluminous curly honey-brown hair. The references are used ONLY for the clothes, colours, silhouette and the generic hair
-// type: the face is an original anime design (head-anime.js + the drawn features below), no real person is depicted or meant to be
-// recognisable, and no existing anime character is copied.
+// Customer B (decor, browsing the wall shelves / CD cubes) — docs/ART_DIRECTION.md section 6.3: a woman.
+// Phase 11: an homage to a mid-1980s pop look, carried ONLY by the clothes, the hair, the accessories, the silhouette, the colours and the
+// signature poses: huge auburn / copper ringlets, a white ribbed tank knotted at the waist with a small silver star brooch, the owner's
+// mustard cropped blazer worn open, light-wash jeans, hoop earrings; a radiant laugh, a hand on her hip, a friendly wave. The face is an
+// original drawn design (head-anime.js + the features below): no real person's features are portrayed, and no name is used anywhere.
 import { buildHeadAnime } from "../head-anime.js";
 import { curlyVolumeHair, garments } from "../parts-visitor-b.js";
 
 const SKIN = [0.66, 0.45, 0.33];
 // honey-brown curls: a warm light-brown base, honey highlights, darker roots and crevices
-const HAIR = { base: [0.6, 0.39, 0.2], light: [0.8, 0.58, 0.33], dark: [0.36, 0.21, 0.1], root: [0.3, 0.17, 0.08] };
+// phase 11: auburn / copper ringlets
+const HAIR = { base: [0.62, 0.29, 0.14], light: [0.84, 0.47, 0.24], dark: [0.36, 0.14, 0.07], root: [0.28, 0.1, 0.05] };
 function hair(ctx) { return curlyVolumeHair(ctx, { ...HAIR, anime: { cell: 0.028, relief: 0.52, ringR: 0.0075, ringCount: 70, ringLen: 1.15, front: 0.05, flat: 0.45, frame: true } }); }
 
 export default {
@@ -18,7 +19,7 @@ export default {
   headBuilder: buildHeadAnime,
   headAO: 0.08,
   bake: { ao: 0.35, folds: 0.5 },
-  hands: { real: true, size: 0.9, width: 0.9, curl: 0.7, spread: 0.9, thumbOut: 0.2, palm: [0.8, 0.62, 0.52], nail: [0.78, 0.56, 0.5], knuckle: [0.58, 0.38, 0.28] },
+  hands: { real: true, size: 0.9, width: 0.9, curl: 0.42, spread: 1.0, thumbOut: 0.25, palm: [0.8, 0.62, 0.52], nail: [0.78, 0.56, 0.5], knuckle: [0.58, 0.38, 0.28] },
   // budgets: lo <= 650 KB / ~35k tris (the shop always loads lo for the customers); hi is kept for the harness
   lods: {
     hi: { head: { h: 0.0014, tris: 12000 }, hair: { h: 0.0022, tris: 22000 }, hand: { h: 0.0021, tris: 3000 } },
