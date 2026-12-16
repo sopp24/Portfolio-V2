@@ -12,7 +12,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const outDir = path.join(root, "assets/sprites/characters");
 const args = process.argv.slice(2);
 const opt = (name, def = null) => { const i = args.indexOf("--" + name); return i >= 0 ? args[i + 1] : def; };
-const ALL = ["shopkeeper", "visitor-a", "visitor-b", "walker-a", "walker-b", "walker-c"];
+const ALL = ["shopkeeper", "visitor-a", "visitor-b", "walker-a", "walker-b", "walker-c", "walkin-a"];
 const only = opt("only") ? opt("only").split(",") : ALL;
 const quality = Number(opt("quality", "0.8"));
 const outId = opt("out-suffix", "");     // e.g. "-wip": writes <id>-wip.* (a trial bake that the runtime does not load)

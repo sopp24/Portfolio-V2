@@ -67,14 +67,84 @@ def smooth(e0, e1, x):
 
 
 # =================================================================================================== 1. textures
+def _streaks(h, w, seed, along=96, across=2):
+    """Long soft brush streaks along x (0..1, mean ~.5): noise stretched along the grain."""
+    rng = np.random.default_rng(seed)
+    n = rng.random((h, max(4, -(-w // along)))).astype(np.float32)
+    a = np.repeat(n, along, 1)[:, :w]
+    a = np.roll(a, int(rng.integers(0, along)), 1)
+    for ax, r in ((1, along // 2), (0, across)):
+        acc = a.copy()
+        for k in range(1, r + 1):
+            acc += np.roll(a, k, ax) + np.roll(a, -k, ax)
+        a = acc / (2 * r + 1)
+    return (a - a.min()) / (np.ptp(a) + 1e-6)
+
+
+def painted_boards(srgb, *, boards=8, seed=0, gap=4.0, dark=.5, joints=.6, streak=.1, checks=0):
+    """Phase 13: boards drawn over a painted wood texture (sRGB, grain along x, tiles in both directions). Gaps between boards are hand-
+    drawn darker lines of varying width and pressure (with a lighter lip on one side, the painted bevel), each board gets its own tone and
+    hue, some boards an end joint; long brush streaks run along the grain; `checks` thin dry cracks for the heavy timber."""
+    a = np.clip(srgb.astype(np.float32), 0, 1).copy()
+    h, w = a.shape[:2]
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    widths = rng.uniform(.75, 1.25, boards)
+    edges = np.cumsum(widths) / widths.sum() * h                     # the board boundaries (the last one = h = 0: tiles)
+    wob = (S.fbm(w, 6, seed + 1, 3)[0] - .5) * 3.0                   # the hand's wobble along a gap (px), one row of a noise field
+    pres = .55 + .45 * S.fbm(w, 9, seed + 2, 3)[1]                    # brush pressure along a gap
+    wid = gap * (.7 + .6 * S.fbm(w, 5, seed + 3, 2)[2])               # gap width along x
+    yb = (yy - wob[None, :]) % h
+    board = np.searchsorted(edges, yb, side="right") % boards
+    line = np.zeros((h, w), np.float32); lip = np.zeros((h, w), np.float32)
+    for k, e in enumerate(edges):
+        d = (yb - (e % h) + h / 2) % h - h / 2                         # signed distance to this gap (px), wraps
+        p = np.roll(pres, int(k * 97))[None, :]
+        line = np.maximum(line, _sm(wid[None, :] * .5 + 1.2, wid[None, :] * .5 - .6, np.abs(d)) * p)
+        lip = np.maximum(lip, _sm(wid[None, :] * .5 + 4, wid[None, :] * .5 + 1, d) * (d > 0) * p)
+    # end joints: a short vertical gap across a board, at a random x per board
+    for b in range(boards):
+        if rng.random() > joints:
+            continue
+        jx = rng.uniform(0, w)
+        lo, hi = (edges[b - 1] % h if b else 0.0), edges[b] % h or h
+        dx = np.abs((xx - jx + w / 2) % w - w / 2)
+        inb = (yb >= lo) & (yb < hi)
+        line = np.maximum(line, _sm(gap * .6 + 1, gap * .6 - .5, dx) * inb * .85)
+    tone = rng.uniform(-1, 1, boards).astype(np.float32)
+    hue = rng.uniform(-1, 1, boards).astype(np.float32)
+    a *= (1 + .13 * tone[board])[..., None] * (1 + .035 * hue[board][..., None] * np.array([1.0, .2, -1.0], np.float32))
+    st = _streaks(h, w, seed + 4) - .5
+    st2 = _streaks(h, w, seed + 5, along=40, across=1) - .5
+    a *= (1 + streak * (st + .6 * st2))[..., None]
+    if checks:
+        for _ in range(checks):                                        # dry cracks: thin, tapered, along the grain
+            cx, cy, ln = rng.uniform(0, w), rng.uniform(0, h), rng.uniform(.08, .22) * w
+            t = np.clip(((xx - cx) % w) / ln, 0, 1) * (((xx - cx) % w) < ln)
+            taper = np.sin(np.pi * t)
+            dy = np.abs((yy - cy - 3 * np.sin(t * 5) + h / 2) % h - h / 2)
+            line = np.maximum(line, _sm(1.4 * taper + .3, .2, dy) * taper * .7)
+    shade = np.array([.62, .58, .66], np.float32)                     # the gap: the wood's colour, darker and a little cooler
+    a = a * (1 - dark * line[..., None] * (1 - shade)) * (1 - dark * .6 * line)[..., None]
+    a = a * (1 + .1 * lip)[..., None]
+    return np.clip(a, 0, 1)
+
+
+def _sm(e0, e1, x):
+    t = np.clip((x - e0) / (e1 - e0), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
 def make_textures():
     """Compose the shipped textures (assets/shop/tex/). Albedo maps are sRGB JPEG, normal maps OpenGL convention."""
     os.makedirs(TEX, exist_ok=True)
     rng = np.random.default_rng(7)
     sizes = {}
 
-    def save(name, a, q=84, low=True):
+    def save(name, a, q=84, low=True, post=None):
         a = PAINT.apply(name, a)          # phase 8: every albedo is painted (paint.py), normal maps keep only their broad relief
+        if post is not None:
+            a = post(a)                   # phase 13: drawn over the painting (plank gaps, brush streaks: they must stay crisp)
         sizes[name] = S.save_image(a, os.path.join(TEX, name + ".jpg"), q)
         if low and a.shape[0] > 512:      # the low tier loads the 512 px versions
             sizes[name + "-512"] = S.save_image(S.resize(a, 512, int(512 * a.shape[0] / a.shape[1])), os.path.join(TEX, name + "-512.jpg"), q)
@@ -146,14 +216,18 @@ def make_textures():
     save("ceiling", S.resize(S.linear_to_srgb(col), 512), 84, low=False)
 
     # ---- woods: worn stained wood (crates, stands, counter), dark-stained timber (beams, trims)
+    # phase 13: the wood is drawn as a background painter does it: boards with darker painted gaps between them (a lighter lip on one
+    # side), each board its own tone, an end joint here and there, and long brush streaks along the grain (drawn over the painted texture,
+    # see painted_boards). 1 m per repeat: 8 boards of ~12.5 cm (crates, counter, shelves), 4 wide planks for the dark timber.
     w = S.load_image(ph("wood_table_worn", "Diffuse"))
     wl = S.srgb_to_linear(w) * np.array([1.2, 1.0, .82]) * 1.2      # phase 8: warm honey (painted palette)
-    save("wood", S.linear_to_srgb(wl))
+    save("wood", S.linear_to_srgb(wl), post=lambda a: painted_boards(a, boards=8, seed=31, gap=9, dark=.72, joints=.7, streak=.16))
     save("wood-n", S.resize(S.load_image(ph("wood_table_worn", "nor_gl")), 512), 90, low=False)
     wd = S.srgb_to_linear(S.load_image(ph("wood_table_001", "Diffuse")))
+    wd = np.ascontiguousarray(np.rot90(wd))                      # phase 13: its grain along u, like the boards it covers (was across them)
     g = S.luminance(wd)[..., None]
     wd = (wd * .8 + g * .2) * np.array([1.2, .84, .58])          # phase 8: milk-chocolate timber, not near-black
-    save("wood-dark", S.linear_to_srgb(wd))
+    save("wood-dark", S.linear_to_srgb(wd), post=lambda a: painted_boards(a, boards=4, seed=32, gap=8, dark=.62, joints=.35, streak=.16, checks=14))
 
     # ---- leather sofa
     le = S.srgb_to_linear(S.load_image(ph("fabric_leather_02", "Diffuse"))) * .78
@@ -1078,7 +1152,7 @@ def paint_lights(scale=None, scale_x=None):
         size = E.shape[0]
         tri = PLIGHT.triangles(glb[mesh])
         tid, bary = PLIGHT.rasterize(tri, size)
-        out = PLIGHT.paint_light(E, tri, tid, bary, kind=kind, room=ROOM if kind == "interior" else None, log=log)
+        out = PLIGHT.paint_light(E, tri, tid, bary, kind=kind, room={**ROOM, "counter": L["COUNTER"]} if kind == "interior" else None, log=log)
         K = float(max(1.0, np.percentile(out[tid >= 0].max(1), 99.8)))
         enc = S.linear_to_srgb(np.clip(out / K, 0, 1))
         for px, name in files:

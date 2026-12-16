@@ -57,8 +57,11 @@ def make_textures(save, ph):
     yy, xx = np.mgrid[0:N, 0:N].astype(np.float32)
     rngb = np.random.default_rng(41)
     wash = S.fbm(N, 3, 61, 3)
-    base = lin(np.array([.55, .34, .23]))[None, None] * (.9 + .16 * wash)[..., None]
+    # phase 13: a browner terracotta (the warm grade turned the old one salmon), with broad brown / burnt patches in the wash
+    base = lin(np.array([.45, .3, .25]))[None, None] * (.84 + .26 * wash)[..., None]
     base *= 1 + .06 * (S.fbm(N, 9, 62, 2) - .5)[..., None] * np.array([1.0, .6, .3])      # warm / cool drift within the wash
+    burnt = _smooth(.5, .75, S.fbm(N, 5, 66, 3))[..., None]
+    base *= 1 - burnt * (1 - np.array([.72, .68, .76]))                                   # brown-violet burnt patches
     rows, cols = 12, 4
     ch, cw = N / rows, N / cols
     row = (yy // ch).astype(int)
@@ -66,13 +69,17 @@ def make_textures(save, ph):
     col = (((xx + off) // cw) % cols).astype(int)
     fy = (yy % ch) / ch
     fx = ((xx + off) % cw) / cw
-    drawn = rngb.random((rows, cols)) < .5
+    drawn = rngb.random((rows, cols)) < .6
     tone = np.sign(rngb.random((rows, cols)) - .45) * (.12 + .16 * rngb.random((rows, cols)))
     hue = rngb.random((rows, cols))
     wob = (S.fbm(N, 24, 63, 2) - .5) * .12                                             # hand-drawn, slightly uneven brick edges
     inner = _smooth(.0, .09, np.minimum(fy + wob, 1 - fy - wob)) * _smooth(.0, .035, np.minimum(fx + wob * .5, 1 - fx - wob * .5))
     k = drawn[row, col] * inner
     tint = np.stack([1 + tone[row, col] * (1 + .4 * hue[row, col]), 1 + tone[row, col] * .9, 1 + tone[row, col] * (.7 - .5 * hue[row, col])], -1)
+    # phase 13: the drawn bricks in a small palette of brick colours (brown, ochre, burnt purple-brown, red) instead of one hue
+    pal = np.array([[.8, .76, .8], [1.12, 1.06, .9], [.66, .58, .7], [1.06, .84, .78]], np.float32)
+    kind = rngb.integers(0, 4, (rows, cols))
+    tint = tint * pal[kind[row, col]]
     b = base * (1 + (tint - 1) * k[..., None])
     # mortar: broken light strokes under / beside the drawn bricks only (and a few stray ones), never a full grid
     brk = S.fbm(N, 16, 64, 2)

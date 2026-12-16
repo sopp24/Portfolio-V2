@@ -10,9 +10,12 @@
 //   * a hi-res bust (the shopkeeper's chat close-up) replaces the upper part of the drawing when the camera is close;
 //   * the scene's light only as a gentle tint (warmer on the sun side): the drawn colours stay as drawn;
 //   * pulled a little towards the camera in depth (`pull`, same projection): a turned card never dips into the shelf behind it;
-//   * alpha-tested (no blending): it writes depth, and the postfx mask "no ink, no smoothing" (alpha 0.25) like the decor's paper cards.
+//   * alpha-tested (no blending): it writes depth, and the postfx mask "no ink, no smoothing" (alpha 0.25) like the decor's paper cards;
+//   * phase 13, in-betweens: two drawings at once, cross-faded (where both are paper, their colours mix; where only one is, a dithered
+//     dissolve): between the drawings of a loop (the walks, digging...) and for a short moment when the pose changes, so the cast moves like
+//     a hand-animated film rather than a slideshow.
 import * as THREE from "three";
-import { viewAngle, selectView, flipState, loopFrame, phaseFrame } from "./cutout-logic.js";
+import { viewAngle, selectView, flipState, loopFrame, phaseFrame, phaseBlend, loopBlend, poseFade } from "./cutout-logic.js";
 
 export const SPRITE_BASE = new URL("../../assets/sprites/characters/", import.meta.url).href;
 
@@ -130,23 +133,36 @@ uniform vec3 uWarm;          // extra warmth on the sun side
 uniform float uMask;         // the postfx mask written to alpha (0.25: no ink, no smoothing)
 uniform float uNormalPass;   // 1 in an override pre-pass (GTAO normals): a flat normal facing the camera
 uniform float uFade;         // 0..1: the card appears (a dithered dissolve: no blending, no sorting)
+uniform vec4 uSub0;          // the drawing's place on the card (card uv: x, y, w, h): the card covers both drawings of a cross-fade
+uniform vec4 uSub1;          // the second drawing (in-between / the pose it leaves)
+uniform vec4 uCell2;
+uniform float uMix;          // 0..1: the second drawing's share
 varying vec2 vUv;
 varying float vSide;
 bool inRect( vec2 f, vec4 r ) { return r.z > 0.0 && f.x >= r.x && f.y >= r.y && f.x <= r.x + r.z && f.y <= r.y + r.w; }
 vec2 cellUv( vec2 f, vec4 r, vec4 c ) { return c.xy + ( f - r.xy ) / r.zw * c.zw; }
+float inUnit( vec2 u ) { return step( 0.0, u.x ) * step( 0.0, u.y ) * step( u.x, 1.0 ) * step( u.y, 1.0 ); }
 void main() {
   vec2 f = vUv;
-  vec4 c;
+  vec2 f0 = ( f - uSub0.xy ) / uSub0.zw;
+  vec4 c = texture2D( uMap, uCell.xy + clamp( f0, 0.0, 1.0 ) * uCell.zw );
+  c.a *= inUnit( f0 );
   if ( inRect( f, uHiRect ) ) c = texture2D( uHiMap, cellUv( f, uHiRect, uHiCell ) );
-  else c = texture2D( uMap, uCell.xy + f * uCell.zw );
   if ( inRect( f, uP1Rect ) ) { vec2 u = cellUv( f, uP1Rect, uP1Cell ); c = uPatchHi.x > 0.5 ? texture2D( uHiMap, u ) : texture2D( uMap, u ); }
   if ( inRect( f, uP2Rect ) ) { vec2 u = cellUv( f, uP2Rect, uP2Cell ); c = uPatchHi.y > 0.5 ? texture2D( uHiMap, u ) : texture2D( uMap, u ); }
-  if ( c.a < 0.5 ) discard;
-  if ( uFade < 1.0 ) {
-    vec2 g = floor( mod( gl_FragCoord.xy, 4.0 ) );
-    float th = ( mod( g.x + g.y * 2.0, 4.0 ) * 4.0 + mod( g.y * 3.0 + g.x, 4.0 ) + 0.5 ) / 16.0;
-    if ( th > uFade ) discard;
+  vec2 g = floor( mod( gl_FragCoord.xy, 4.0 ) );
+  float th = ( mod( g.x + g.y * 2.0, 4.0 ) * 4.0 + mod( g.y * 3.0 + g.x, 4.0 ) + 0.5 ) / 16.0;
+  if ( uMix > 0.0 ) {
+    vec2 f1 = ( f - uSub1.xy ) / uSub1.zw;
+    vec4 c1 = texture2D( uMap, uCell2.xy + clamp( f1, 0.0, 1.0 ) * uCell2.zw );
+    c1.a *= inUnit( f1 );
+    bool a0 = c.a >= 0.5, a1 = c1.a >= 0.5;
+    if ( a0 && a1 ) c.rgb = mix( c.rgb, c1.rgb, uMix );
+    else if ( a1 ) { if ( th < uMix ) c = c1; }
+    else if ( a0 && th < uMix ) c.a = 0.0;
   }
+  if ( c.a < 0.5 ) discard;
+  if ( uFade < 1.0 && th > uFade ) discard;
   if ( uNormalPass > 0.5 ) { gl_FragColor = vec4( 0.5, 0.5, 1.0, 1.0 ); return; }
   vec3 col = c.rgb * uTint * ( 1.0 + uWarm * max( vSide, 0.0 ) );
   gl_FragColor = vec4( col, uMask );
@@ -164,7 +180,8 @@ const NONE = new THREE.Vector4(0, 0, 0, 0);
  */
 export function createCutout(sheet, opts = {}) {
   const { meta, index } = sheet;
-  const o = { pull: 0.15, curl: 0.05, sway: 0.006, tint: [1, 1, 1], warm: [0.05, 0.03, 0.0], mask: 0.25, flipTime: 0.2, hysteresis: 9, hiBelow: 2.4, fadeIn: 0.5, ...opts };
+  // blend: the in-between width of a loop step (0: none); poseFade: the cross-fade when the pose changes (s, 0: none)
+  const o = { pull: 0.15, curl: 0.05, sway: 0.006, tint: [1, 1, 1], warm: [0.05, 0.03, 0.0], mask: 0.25, flipTime: 0.2, hysteresis: 9, hiBelow: 2.4, fadeIn: 0.5, blend: 0.45, poseFade: 0.14, ...opts };
   const root = new THREE.Group();
   root.name = o.name || "cutout:" + meta.id;
   const geometry = new THREE.PlaneGeometry(1, 1, 6, 1).translate(0.5, 0.5, 0);
@@ -173,7 +190,8 @@ export function createCutout(sheet, opts = {}) {
     uP1Rect: { value: new THREE.Vector4() }, uP1Cell: { value: new THREE.Vector4() }, uP2Rect: { value: new THREE.Vector4() }, uP2Cell: { value: new THREE.Vector4() },
     uPatchHi: { value: new THREE.Vector2() }, uRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uFlipX: { value: 1 }, uPull: { value: o.pull },
     uBend: { value: new THREE.Vector3(o.curl, o.sway, 0) }, uTint: { value: new THREE.Color(...o.tint) }, uWarm: { value: new THREE.Color(...o.warm) },
-    uMask: { value: o.mask }, uNormalPass: { value: 0 }, uFade: { value: o.fadeIn > 0 ? 0 : 1 }
+    uMask: { value: o.mask }, uNormalPass: { value: 0 }, uFade: { value: o.fadeIn > 0 ? 0 : 1 },
+    uSub0: { value: new THREE.Vector4(0, 0, 1, 1) }, uSub1: { value: new THREE.Vector4(0, 0, 1, 1) }, uCell2: { value: new THREE.Vector4() }, uMix: { value: 0 }
   }]);
   uniforms.uMap.value = sheet.texture;
   uniforms.uHiMap.value = sheet.texture;
@@ -193,8 +211,10 @@ export function createCutout(sheet, opts = {}) {
   const views = meta.views;
   const st = {
     pose: o.defaultPose || meta.frames[0].pose, loop: null, altLoop: null, loopTime: 0, fps: 0, pingPong: false, phase: null,
-    shown: null, target: null, flipT: -1, face: { blink: 0, mouth: null }, time: Math.random() * 10, useHi: false, fade: o.fadeIn > 0 ? 0 : 1
+    shown: null, target: null, flipT: -1, face: { blink: 0, mouth: null }, time: Math.random() * 10, useHi: false, fade: o.fadeIn > 0 ? 0 : 1,
+    seenLoop: null, seenPose: null, lastFrame: null, fromFrame: null, fromT: 0
   };
+  const blendOut = { a: 0, b: 0, t: 0 };
   const tmpP = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpE = new THREE.Euler(), tmpC = new THREE.Vector3();
   const flip = { scale: 1, swapped: true, done: true };
 
@@ -239,30 +259,39 @@ export function createCutout(sheet, opts = {}) {
   };
   const setV4 = (v, a) => v.set(a[0], a[1], a[2], a[3]);
   // patches: the eyes when blinking, the mouth shape when talking (patch px: top-down, in its frame's pixels -> frame uv)
+  // the card's rectangle (metres): the drawing's, or the union of both drawings while cross-fading
+  const card = { x0: 0, y0: 0, w: 1, h: 1 };
   function setPatch(frame, hi, rect, cell, flag, name) {
     const src = hi || frame;
     const p = name ? src.patches?.[name] : null;
     if (!p) { rect.copy(NONE); return; }
-    const r = frame.rect, fw = r[2] - r[0], fh = r[3] - r[1];
+    const r = frame.rect;
     const ppm = hi ? meta.hiPpm : meta.ppm;
     const fx0 = hi ? hi.rect[0] : r[0], fy1 = hi ? hi.rect[3] : r[3];
     const x0 = fx0 + p.px[0] / ppm, y1 = fy1 - p.px[1] / ppm, x1 = x0 + p.px[2] / ppm, y0 = y1 - p.px[3] / ppm;
-    rect.set((x0 - r[0]) / fw, (y0 - r[1]) / fh, (x1 - x0) / fw, (y1 - y0) / fh);
+    rect.set((x0 - card.x0) / card.w, (y0 - card.y0) / card.h, (x1 - x0) / card.w, (y1 - y0) / card.h);
     setV4(cell, uvOf(p.cell, !!hi));
     uniforms.uPatchHi.value.setComponent(flag, hi ? 1 : 0);
   }
-  function apply(frame, mirror, scale) {
-    const r = frame.rect, fw = r[2] - r[0], fh = r[3] - r[1];
-    uniforms.uRect.value.set(r[0], r[1], fw, fh);
+  const setSub = (v, r) => v.set((r[0] - card.x0) / card.w, (r[1] - card.y0) / card.h, (r[2] - r[0]) / card.w, (r[3] - r[1]) / card.h);
+  function apply(frame, mirror, scale, frame2 = null, mix = 0) {
+    const r = frame.rect;
+    const two = !!frame2 && frame2 !== frame && mix > 0.002;
+    let x0 = r[0], y0 = r[1], x1 = r[2], y1 = r[3];
+    if (two) { const q = frame2.rect; x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[2]); y1 = Math.max(y1, q[3]); }
+    card.x0 = x0; card.y0 = y0; card.w = x1 - x0; card.h = y1 - y0;
+    uniforms.uRect.value.set(x0, y0, card.w, card.h);
     uniforms.uFlipX.value = (mirror ? -1 : 1) * Math.max(0.0, scale);
     setV4(uniforms.uCell.value, uvOf(frame.cell));
+    setSub(uniforms.uSub0.value, r);
+    if (two) { setSub(uniforms.uSub1.value, frame2.rect); setV4(uniforms.uCell2.value, uvOf(frame2.cell)); uniforms.uMix.value = Math.min(1, mix); }
+    else uniforms.uMix.value = 0;
     // the hi bust
     const hiTex = st.useHi && frame.hi ? sheet.hi() : null;
     const hi = hiTex ? frame.hi : null;
     if (hi) {
       uniforms.uHiMap.value = hiTex;
-      const hr = hi.rect;
-      uniforms.uHiRect.value.set((hr[0] - r[0]) / fw, (hr[1] - r[1]) / fh, (hr[2] - hr[0]) / fw, (hr[3] - hr[1]) / fh);
+      setSub(uniforms.uHiRect.value, hi.rect);
       setV4(uniforms.uHiCell.value, uvOf(hi.cell, true));
     } else uniforms.uHiRect.value.copy(NONE);
     setPatch(frame, hi, uniforms.uP1Rect.value, uniforms.uP1Cell.value, 0, st.face.blink > 0.5 ? "blink" : null);
@@ -275,7 +304,7 @@ export function createCutout(sheet, opts = {}) {
     setPose(pose) { st.loop = null; st.altLoop = null; st.pose = pose; st.phase = null; return api; },
     /** Play a loop of drawings (the poses of one loop, e.g. "idle", "wave", "talk", "browse") at fps; pingPong plays back and forth. */
     play(loop, fps = 2, { pingPong = false, restart = false } = {}) {
-      if (st.loop !== loop || restart) { st.loopTime = 0; }
+      if (st.loop !== loop || restart || st.phase !== null) { st.loopTime = 0; }
       st.loop = loop; st.altLoop = null; st.fps = fps; st.pingPong = pingPong; st.phase = null;
       return api;
     },
@@ -323,9 +352,38 @@ export function createCutout(sheet, opts = {}) {
         if (fs.swapped) st.shown = st.target;
         if (fs.done) st.flipT = -1;
       }
-      if (st.altLoop && !index.poses.get(pose)?.has(st.shown.view)) pose = currentPose(st.altLoop);
-      st.poseShown = pose;
-      apply(frameFor(pose, st.shown.view), st.shown.mirror, scale);
+      let loopUsed = st.loop;
+      if (st.altLoop && !index.poses.get(pose)?.has(st.shown.view)) { pose = currentPose(st.altLoop); loopUsed = st.altLoop; }
+      // phase 13, in-betweens: within a loop, the next drawing dissolves in over the middle of the step (not while flipping, close up on
+      // the hi bust, or with a mouth / blink patch showing: those belong to one drawing)
+      let frame2 = null, mix = 0;
+      const calm = st.flipT < 0 && !st.useHi && !st.face.mouth && !(st.face.blink > 0.5);
+      if (o.blend > 0 && loopUsed && calm) {
+        const list = index.loops.get(loopUsed);
+        if (list && list.length > 1) {
+          if (st.phase !== null) phaseBlend(list.length, st.phase, o.blend, blendOut);
+          else loopBlend(list.length, st.loopTime, st.fps, st.pingPong, o.blend, blendOut);
+          // the drawing shown is the step's first one, blended towards the next (at width 0 this is the plain loop)
+          pose = list[blendOut.a];
+          if (blendOut.t > 0.002) { frame2 = frameFor(list[blendOut.b], st.shown.view); mix = blendOut.t; }
+        }
+      }
+      st.poseShown = mix > 0.5 && frame2 ? frame2.pose : pose;
+      const frame = frameFor(pose, st.shown.view);
+      // a new pose: the old drawing dissolves out for a moment (not across a paper flip: the flip is the transition)
+      // (what was asked by the end of the frame counts: several calls in one frame, e.g. an act then a glance over it, are one change)
+      if (st.loop !== st.seenLoop || (st.loop === null && st.pose !== st.seenPose)) {
+        st.seenLoop = st.loop; st.seenPose = st.pose;
+        if (o.poseFade > 0 && st.lastFrame && st.flipT < 0 && !st.useHi && st.lastView === st.shown.view && st.lastMirror === st.shown.mirror) { st.fromFrame = st.lastFrame; st.fromT = 0; }
+      }
+      if (st.fromFrame) {
+        st.fromT += dt;
+        const k = poseFade(st.fromT, o.poseFade);
+        if (k <= 0 || st.flipT >= 0 || st.useHi) st.fromFrame = null;
+        else if (st.fromFrame !== frame) { frame2 = st.fromFrame; mix = k; }
+      }
+      st.lastFrame = frame; st.lastView = st.shown.view; st.lastMirror = st.shown.mirror;
+      apply(frame, st.shown.mirror, scale, frame2, mix);
       return api;
     },
     /** state for tests / debugging */

@@ -260,7 +260,7 @@ PRESETS = {
                       dab=.03, dab_hue=.02, dab_across=8, dab2=.5, dab_soft=3, stroke2=.02, bevel=.05, sat=.06, seed=3),
     "wood":      dict(smear=10, kuwa=6, kuwa2=4, axis="x", stroke=0, tint=.05, value_var=.04, poster=.3, pool=.05, flatten=.5,
                       dab=.06, dab_hue=.05, dab_along=4, dab_across=26, dab2=.4, stroke2=.05, bevel=.1, sat=.14, warmcool=.06, seed=4),
-    "wood-dark": dict(smear=22, kuwa=6, kuwa2=4, axis="y", stroke=0, tint=.05, value_var=.04, poster=.3, pool=.05, flatten=.6,
+    "wood-dark": dict(smear=22, kuwa=6, kuwa2=4, axis="x", stroke=0, tint=.05, value_var=.04, poster=.3, pool=.05, flatten=.6,
                       dab=.06, dab_hue=.05, dab_along=4, dab_across=26, dab2=.4, stroke2=.05, bevel=.08, sat=.1, warmcool=.06, seed=5),
     "leather":   dict(kuwa=6, kuwa2=4, axis=None, stroke=0, tint=.05, value_var=.05, poster=.3, pool=.05, flatten=.45,
                       dab=.06, dab_hue=.05, dab_across=10, dab2=.5, stroke2=.03, bevel=.1, sat=.12, warmcool=.06, seed=6),

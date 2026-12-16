@@ -355,8 +355,38 @@ def paint_light(E, tri, tid, bary, *, kind="interior", room=None, seed=0, log=pr
         floor = matname == "floor"
         dist_wall = np.minimum(np.minimum(px - x0, x1 - px), pz - zb)
         dirt = (1 - _smooth(.05, .5, dist_wall)) * floor * (.6 + .4 * fbm3(pos, .25, seed + 13))
-        scuff = np.clip((dabs2(px / .09, pz / .03, seed + 14) - .3) * 5, 0, 1) * floor * .7
+        # phase 13: the floor's worn path, where the visitors walk (door -> in front of the island -> along its right -> the counter):
+        # polished lighter and a little greyer, with more scuffs along it
+        path_pts = np.array([[.7, zf - .2], [.7, 1.5], [1.9, .9], [1.9, -2.3], [room.get("counter", {}).get("x", 2.5) - .2, -2.9],
+                             [-.9, 1.5], [-2.2, .6]], np.float32)
+        segs = [(0, 1), (1, 2), (2, 3), (3, 4), (1, 5), (5, 6)]
+        pd = np.full(len(px), 1e9, np.float32)
+        for i0, i1 in segs:
+            A, Bp = path_pts[i0], path_pts[i1]
+            ab = Bp - A
+            q = np.stack([px, pz], 1) - A
+            tt = np.clip((q @ ab) / max(float(ab @ ab), 1e-6), 0, 1)
+            pd = np.minimum(pd, np.linalg.norm(q - tt[:, None] * ab[None], axis=1))
+        worn = (1 - _smooth(.15, .75 + .25 * fbm3(pos, .6, seed + 15), pd)) * floor * (.55 + .45 * fbm3(pos, .3, seed + 16))
+        scuff = np.clip((dabs2(px / .09, pz / .03, seed + 14) - .3) * 5, 0, 1) * floor * .7 * (1 + 1.6 * worn)
         out = out * (1 - .14 * dirt - .06 * scuff)[:, None]
+        lum_o = out.mean(1, keepdims=True)
+        out = (out + (lum_o - out) * (.22 * worn)[:, None]) * (1 + .08 * worn)[:, None]
+        # the counter: its top worn lighter where hands rest and cards slide (the front half, the middle), grime at its back and its ends;
+        # its front panel rubbed paler at knee height
+        C = room.get("counter")
+        if C:
+            cx, cz, cw, cd, chh = C["x"], C["z"], C["width"], C["depth"], C["height"]
+            onc = (np.abs(px - cx) < cw / 2 + .06) & (np.abs(pz - cz) < cd / 2 + .06)
+            top = onc & (py > chh - .03) & (nrm[:, 1] > .7)
+            fz = (pz - (cz - cd / 2)) / cd                                       # 0 back .. 1 front
+            rub = _smooth(.3, .95, fz) * (1 - _smooth(.25, .5, np.abs(px - cx) / cw)) * (.6 + .4 * fbm3(pos, .12, seed + 17))
+            grime_c = (1 - _smooth(.0, .22, fz)) + (1 - _smooth(.0, .12, (cw / 2 - np.abs(px - cx)) / cw))
+            out = out * (1 + (.13 * rub - .12 * np.clip(grime_c, 0, 1)) * top)[:, None]
+            front = onc & (pz > cz + cd / 2 - .02) & (nrm[:, 2] > .7) & (py > .35) & (py < .75)
+            knee = (1 - _smooth(.05, .2, np.abs(py - .55))) * (.5 + .5 * fbm3(pos, .1, seed + 18))
+            out = out * (1 + .08 * knee * front)[:, None]
+            log(f"counter wear: {int(top.sum())} top texels, {int(front.sum())} front texels; floor path: {int((worn > .1).sum())} texels")
 
     # ---- 8. painted edges: a warm highlight along the convex edges of the furniture and the joinery (a brush line, broken by noise)
     em = np.isin(matname, list(EDGE_MATS))

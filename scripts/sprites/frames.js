@@ -166,6 +166,15 @@ function customerPose(c, p, view, THREE, side) {
       showProps(c, []);
       return;
     }
+    case "give": {   // phase 13, the walk-in at the counter: the record held out over the counter to the shopkeeper
+      stance(b, 1, 0);
+      b.chest.rotation.set(0.04, 0, 0);
+      setArm(b, "R", [-1.05, 0.0, 0.1], [-0.45, 0, 0], [0.15, 0.0, 0.0]);
+      setArm(b, "L", [0.04, 0, 0.1], [-0.3, 0, 0], [-0.1, 0, 0]);
+      head(c, THREE, view, { pitch: 0.05, yaw: 0.0, smile: 0.5 });
+      showProps(c, ["sleeve"]);
+      return;
+    }
     case "pull":
     case "read": {
       stance(b, 1, 0);
@@ -233,7 +242,49 @@ function customerSheet({ side, ppm = 200, face, colours, lively = false, inflate
   };
 }
 
+// The walk-in (phase 13): a passer-by who comes in from the street now and then (people.js + behavior-core.js createWalkIn), browses a
+// rack, sometimes buys a record (holds it out over the counter: "give") and leaves. Built like the street walkers (lo level of detail), drawn
+// like the customers in three-quarter front / back (mirrored for the other side), fewer drawings (two digging, one holding a record up,
+// no talk: not talkable).
+// Its sheet loads lazily, once the shop is on screen.
+function walkInSheet({ ppm = 150, colours }) {
+  const V = [45, 135];
+  return {
+    // 150 px/m like the street walkers (57 px/m on the low tier); one drawing for pulling a record out and reading it ("read")
+    lod: "lo", ppm, ss: 3, side: 1, views: V, lowScale: 0.38,
+    illustrate: { face: { eyeUp: 1.3, eyeLow: 1.02, irisScale: 1.3, lashScale: 1.6, browScale: 1.2, mouthWeight: 1.4 } },
+    props: (THREE) => [{ mesh: heldSleeve(THREE, colours, false), bone: "hand.R" }, { mesh: heldSleeve(THREE, colours, true), bone: "hand.R" }],
+    frames: [
+      ...[0, 1, 2, 3, 4, 5].map((k) => ({ pose: { name: "walk" + k, kind: "walk", ph: (k / 6) * Math.PI * 2, loop: "walk" }, views: V })),
+      ...STAND({ views: V, variants: BLINK }),
+      { pose: { name: "look", kind: "look" }, views: V, variants: BLINK },
+      { pose: { name: "dig0", kind: "dig", f: 0, loop: "dig" }, views: V, face: { lids: 0.5, smile: 0.1 } },
+      { pose: { name: "dig1", kind: "dig", f: 2, loop: "dig" }, views: V, face: { lids: 0.5, smile: 0.1 } },
+      { pose: { name: "read", kind: "read" }, views: V, face: { lids: 0.45, smile: 0.1 } },
+      { pose: { name: "give", kind: "give" }, views: V, variants: BLINK, face: { smile: 0.5 } },
+      { pose: { name: "nod", kind: "nod" }, views: V, face: { lids: 0.4 } }
+    ],
+    apply(c, pose, view, THREE) { customerPose(c, pose, view, THREE, 1); }
+  };
+}
+
 // ------------------------------------------------------------------------------------------------ the shopkeeper's counter life
+// phase 13: the paper bag he slips a sale into (kraft paper, a folded top edge; plain, no print)
+function bagProp(THREE) {
+  const kraft = coverTexture(THREE, (g, s) => {
+    g.fillStyle = "#c39a62"; g.fillRect(0, 0, s, s);
+    g.fillStyle = "#a9814d"; g.fillRect(0, 0, s, s * 0.12);
+    g.strokeStyle = "rgba(90,60,30,0.35)"; g.lineWidth = 2;
+    for (const x of [0.08, 0.92]) { g.beginPath(); g.moveTo(s * x, s * 0.12); g.lineTo(s * x, s); g.stroke(); }
+  }, 64);
+  const mat = new THREE.MeshLambertMaterial({ map: kraft });
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.36, 0.07), [mat, mat, new THREE.MeshLambertMaterial({ color: 0x5a4430 }), mat, mat, mat]);
+  // held by its top edge in the left hand (the forearm raised ~2 rad: the box turned back upright, hanging under the hand)
+  mesh.position.set(0.0, 0.09, -0.15); mesh.rotation.set(2.0, 0, 0);
+  mesh.userData.prop = "bag";
+  mesh.visible = false;
+  return mesh;
+}
 function discProp(THREE) {
   const label = coverTexture(THREE, (g, s) => {
     g.fillStyle = "#151214"; g.fillRect(0, 0, s, s);
@@ -273,6 +324,20 @@ function keeperChores(c, pose, view, THREE) {
     disc(Math.PI / 2 + 1.15, [0.06, -0.1, 0.1]);
     head(c, THREE, view, { pitch: 0.17, yaw: 0.05, smile: 0.3 });
     props = ["disc"];
+  } else if (pose.kind === "serve") {  // phase 13: serving a walk-in: takes the record held out over the counter (0), slips it into a bag (1)
+    const f = pose.f;
+    b.spine.rotation.set(0.1, 0, 0); b.chest.rotation.set(0.05, f ? 0.0 : -0.08, 0);
+    if (!f) {
+      setArm(b, "R", [-1.25, 0, 0.18], [-0.55, 0, 0], [0.2, 0, 0]);
+      setArm(b, "L", [-0.62, 0, -0.18], [-0.62, 0, 0], [0.3, 0, 0]);
+      head(c, THREE, view, { look: Math.abs(view) > 100 ? 0 : 0.55, pitch: 0.02, smile: 0.7 });
+      props = ["sleeve"];
+    } else {
+      setArm(b, "L", [-0.85, 0, -0.3], [-1.15, 0, 0], [0.0, 0, 0]);
+      setArm(b, "R", [-0.95, 0, 0.32], [-1.2, 0, 0], [0.45, 0, 0]);
+      head(c, THREE, view, { pitch: 0.16, yaw: -0.05, smile: 0.55 });
+      props = ["bag", "sleeve"];
+    }
   } else if (pose.kind === "deck") {   // lowering a record onto the turntable (both hands forward over the counter)
     const f = pose.f;
     b.spine.rotation.set(0.18 + 0.08 * f, 0, 0); b.chest.rotation.set(0.12 + 0.06 * f, -0.06, 0);
@@ -294,7 +359,7 @@ export const CAST = {
     illustrate: { snapMaterials: { hair: { k: 3, merge: 0.06, ends: true } }, face: { blush: 0.2, blushColor: [0.86, 0.34, 0.3], lashScale: 2.2, flick: 0.0014, crease: 0, browScale: 1.15, eyeUp: 1.3, eyeLow: 1.05, irisScale: 1.3, irisAspect: 1.22, mouthLine: [0.1, 0.04, 0.04], mouthWeight: 1.9, lipTick: [0.62, 0.38, 0.3], iris: [0.1, 0.055, 0.04], irisLo: [0.32, 0.18, 0.1],
       // phase 10: talking shapes that read under the beard: taller and wider, teeth showing, a lighter inside, a warm lip rim
       mouthOpen: 2.0, mouthOpenW: 1.35, mouthW: 0.95, teethAll: true, mouthIn: [0.52, 0.2, 0.18], tongue: [0.88, 0.5, 0.46], lipRim: [0.5, 0.29, 0.22], lipRimAlpha: 0.85, lipRimW: 0.0024 } },
-    props: (THREE) => [{ mesh: discProp(THREE), bone: "hand.L" }],
+    props: (THREE) => [{ mesh: discProp(THREE), bone: "hand.L" }, { mesh: bagProp(THREE), bone: "hand.L" }, { mesh: heldSleeve(THREE, ["#2f6f5e", "#f1d9a8", "#1f1a24"], false), bone: "hand.R" }],
     frames: [
       { pose: { name: "idle0", kind: "idle", t: T_BREATH[0], sway: -1, loop: "idle" }, views: [0, -45, 180], face: { smile: 0.5 }, variants: TALK_VARIANTS, hi: [0] },
       { pose: { name: "idle1", kind: "idle", t: T_BREATH[1], sway: 0, loop: "idle" }, views: [0, -45], face: { smile: 0.5 }, variants: BLINK },
@@ -307,11 +372,14 @@ export const CAST = {
       ...[0, 1].map((f) => ({ pose: { name: "sort" + f, kind: "sort", f, t: 0.6, loop: "sort" }, views: [0, -45], face: { lids: 0.5, smile: 0.2 } })),
       { pose: { name: "sortup", kind: "sort", f: 2, t: 0.6 }, views: [0, -45], face: { smile: 0.35 }, variants: BLINK },
       ...[0, 1].map((f) => ({ pose: { name: "wipe" + f, kind: "wipe", f, t: 0.6, loop: "wipe" }, views: [0, -45], face: { lids: 0.45, smile: 0.25 } })),
-      ...[0, 1].map((f) => ({ pose: { name: "deck" + f, kind: "deck", f, t: 0.6, loop: "deck" }, views: [0, -45], face: { lids: 0.5, smile: 0.3 } }))
+      ...[0, 1].map((f) => ({ pose: { name: "deck" + f, kind: "deck", f, t: 0.6, loop: "deck" }, views: [0, -45], face: { lids: 0.5, smile: 0.3 } })),
+      // phase 13: serving a walk-in at the counter (takes the record, slips it into a paper bag)
+      { pose: { name: "serve0", kind: "serve", f: 0, t: 0.6, loop: "serve" }, views: [0, -45], variants: BLINK, face: { smile: 0.7 } },
+      { pose: { name: "serve1", kind: "serve", f: 1, t: 0.6, loop: "serve" }, views: [0, -45], face: { lids: 0.45, smile: 0.5 } }
     ],
     apply(c, pose, view, THREE) {
       applyShopkeeperPose(c, pose.t, { greeting: pose.kind === "wave" ? 1 : 0, talking: pose.kind === "talk" ? 1 : 0 });
-      if (["sort", "wipe", "deck"].includes(pose.kind)) { keeperChores(c, pose, view, THREE); return; }
+      if (["sort", "wipe", "deck", "serve"].includes(pose.kind)) { keeperChores(c, pose, view, THREE); return; }
       showProps(c, []);
       if (pose.sway) {
         // phase 11: a light, graceful weight shift through the idle loop (the hips swing over one leg, the shoulders answer)
@@ -349,5 +417,6 @@ export const CAST = {
   }),
   "walker-a": walkerSheet("walker-a"),
   "walker-b": walkerSheet("walker-b"),
-  "walker-c": walkerSheet("walker-c")
+  "walker-c": walkerSheet("walker-c"),
+  "walkin-a": walkInSheet({ colours: ["#e9c46a", "#264653", "#f4efe6"] })
 };

@@ -38,7 +38,7 @@ export function createStats({ world, root = document.body, gpu = "" }) {
   const copyButton = h("button", { type: "button", class: "stats-copy", text: "Copy", onclick: () => copyReport() });
   const panel = h("section", { class: "stats-overlay", "aria-label": "Performance stats (F3)" },
     h("div", { class: "stats-head" }, h("strong", { text: "STATS" }), h("span", { class: "stats-hint", text: "F3 / `" }), copyButton),
-    row("fps", "fps"), row("low", "1% low 10s"), row("ms", "frame"), row("cpu", "cpu"), row("tier", "tier"), row("scale", "scale"), row("paint", "paint filter"),
+    row("fps", "fps"), row("low", "1% low 10s"), row("ms", "frame"), row("cpu", "cpu"), row("tier", "tier"), row("scale", "scale"), row("paint", "paint filter"), row("auto", "auto tier"),
     row("draws", "draws"), row("tris", "tris"), row("gpu", "gpu"));
   rows.gpu.textContent = gpu || "hidden by the browser";
   rows.gpu.title = gpu;
@@ -70,6 +70,7 @@ export function createStats({ world, root = document.body, gpu = "" }) {
     rows.tier.textContent = s.tier;
     rows.scale.textContent = `${s.ratio.toFixed(2)} dpr · ${Math.round(100 * s.ratio / dpr)} %`;
     rows.paint.textContent = s.paint ?? "n/a";
+    rows.auto.textContent = s.auto ?? "n/a";
     rows.draws.textContent = String(s.calls);
     rows.tris.textContent = s.triangles >= 1000 ? `${(s.triangles / 1000).toFixed(1)} k` : String(s.triangles);
     if (copiedUntil && now > copiedUntil) { copiedUntil = 0; copyButton.textContent = "Copy"; }
@@ -81,7 +82,7 @@ export function createStats({ world, root = document.body, gpu = "" }) {
     const dpr = window.devicePixelRatio || 1;
     const w = window.innerWidth, hgt = window.innerHeight;
     return [
-      `SIDE A stats`, `tier ${s.tier}`, `scale ${s.ratio.toFixed(2)}/${dpr} dpr`, `paint filter ${s.paint ?? "n/a"}`,
+      `SIDE A stats`, `tier ${s.tier}`, `scale ${s.ratio.toFixed(2)}/${dpr} dpr`, `paint filter ${s.paint ?? "n/a"}`, `auto tier ${s.auto ?? "n/a"}`,
       `${w}x${hgt} css = ${Math.round(w * s.ratio)}x${Math.round(hgt * s.ratio)} px`,
       `fps avg ${sum.fps.toFixed(1)} / 1% low ${sum.low1.toFixed(1)} over ${(Math.min(WINDOW_MS, sum.frames * sum.avgMs) / 1000).toFixed(1)} s`,
       `frame max ${sum.maxMs.toFixed(1)} ms`, s.cpuMs != null ? `cpu ${s.cpuMs.toFixed(2)} ms` : null,

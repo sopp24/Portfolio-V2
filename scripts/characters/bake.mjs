@@ -10,7 +10,7 @@ mkdirSync(out, { recursive: true });
 const args = process.argv.slice(2);
 const lodArg = args.includes("--lod") ? args[args.indexOf("--lod") + 1] : "both";
 const ids = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--lod");
-const all = ["visitor-a", "shopkeeper", "visitor-b", "walker-a", "walker-b", "walker-c"];   // walker-*: street passers-by (lo only)
+const all = ["visitor-a", "shopkeeper", "visitor-b", "walker-a", "walker-b", "walker-c", "walkin-a"];   // walker-*: street passers-by, walkin-a: the walk-in (lo only)
 const lods = lodArg === "both" ? ["hi", "lo"] : [lodArg];
 const only = process.env.PARTS ? process.env.PARTS.split(",") : null;
 // OUT_ID=<name> writes <name>.<lod>.* instead of <id>.<lod>.* (work-in-progress bakes that do not touch the shipped files)

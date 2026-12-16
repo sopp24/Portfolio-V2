@@ -2,7 +2,8 @@
 // public API the UI talks to. Nothing here knows about DOM panels: the UI subscribes to events.
 import * as THREE from "three";
 import { ROOM, CAMERA, ISLAND, WALL_RUNS, BACK_WINDOW } from "./layout.js";
-import { detectTier, stepDown, TIERS, prefersReducedMotion } from "./quality.js";
+import { detectTier, manualTier, stepDown, TIERS, prefersReducedMotion } from "./quality.js";
+import { createUpgrader, upgradeAllowed, readRecord, writeRecord } from "./upgrade.js";
 import { createGovernor } from "./governor.js";
 import { createMaterials } from "./materials.js";
 import { buildAssets, atlasPlane } from "./assets.js";
@@ -85,6 +86,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
 
   const reducedMotion = prefersReducedMotion();
   let quality = tier || detectTier();
+  let manualQuality = !!tier || !!manualTier();      // a hand-picked tier: the auto-upgrade (upgrade.js) never overrides it
   const steps = { done: 0, total: 27 };
   const progress = (label) => { steps.done = Math.min(steps.total, steps.done + 1); onProgress(steps.done / steps.total, label); };
 
@@ -595,7 +597,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   queueDetails();
 
   // --------------------------------------------------------------------------------- loop + governor
-  const clock = { last: performance.now(), getDelta() { const now = performance.now(); const d = (now - this.last) / 1000; this.last = now; return d; }, start() { this.last = performance.now(); } };
+  const clock = { last: performance.now(), getDelta() { const now = performance.now(); const d = (now - this.last) / 1000; this.last = now; this.lastDt = d; return d; }, start() { this.last = performance.now(); } };
   let governor = null;   // created below, once setQuality / applySize exist (see governor.js)
   let paintOffByGovernor = false;   // the painting filter was turned off by the governor (it may bring it back)
   // Room probe (tiers with quality.probe): ONE cube capture of the lit shop from the middle of the island, prefiltered like the daylight
@@ -673,6 +675,9 @@ export async function createWorld({ canvas, projects, categories, applications, 
   function frame() {
     raf = requestAnimationFrame(frame);
     if (document.hidden || disposed || paused) return;
+    tick();
+  }
+  function tick() {
     const t0 = profiling ? performance.now() : 0;
     const dt = Math.min(clock.getDelta(), .1);
     state.elapsed += dt;
@@ -714,6 +719,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     postfx.render(dt, elapsed);
     if (!greeneryRequested) loadGreenery();
     adapt(dt);
+    autoUpgrade(dt);
     if (profiling) { const d = performance.now() - t0; cpuMs = cpuMs === null ? d : cpuMs + (d - cpuMs) * .1; }
   }
 
@@ -724,7 +730,11 @@ export async function createWorld({ canvas, projects, categories, applications, 
     getCap: ratioCap,
     setRatio: (next) => { ratio = next; applySize(); emit("quality", { reason: "dpr", ratio, tier: quality.id }); },
     canStepDown: () => !!stepDown(quality),
-    stepDown: () => setQuality(stepDown(quality), true),
+    stepDown: () => {
+      // a high tier chosen by the auto-upgrade that cannot hold any more: remembered, so the next visit starts on medium
+      if (quality.id === "high" && autoHigh) { autoHigh = false; writeRecord({ fail: Date.now() }); }
+      setQuality(stepDown(quality), true);
+    },
     onFloor: ({ ratio: r, frameMs }) => emit("perf-floor", { tier: quality.id, ratio: r, frameMs }),
     // phase 12: the painting filter (postfx.js createPaintPass) is the governor's FIRST lever: off before the resolution or the tier
     // drops, back (as a probe) only once the resolution is at its cap again
@@ -734,10 +744,73 @@ export async function createWorld({ canvas, projects, categories, applications, 
     canEnableEffect: () => paintOffByGovernor && !!postfx.state.paintPass && !postfx.state.paintPass.enabled,
     enableEffect: () => { postfx.state.paintPass.enabled = true; paintOffByGovernor = false; emit("quality", { reason: "effect", tier: quality.id, ratio, paint: true }); }
   });
+  let lastDecision = null;
   function adapt(dt) {
+    lastDecision = null;
     if (captureMode) return;
     if (state.transition && state.transition.t < 0) return;   // waiting on the doors: nothing is being rendered at full cost yet
-    governor.sample(dt);
+    lastDecision = governor.sample(dt);
+  }
+
+  // ---- auto-upgrade (phase 13, upgrade.js): a medium device with headroom tries high, keeps it if it holds, else goes back for good
+  let autoHigh = quality.id === "high" && !manualQuality && readRecord()?.tier === "high";   // started on high thanks to an earlier verdict
+  let switching = false, stillFor = 0;
+  const lastCam = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
+  const reducedData = !!window.matchMedia?.("(prefers-reduced-data: reduce)").matches;
+  const saveData = !!navigator.connection?.saveData;
+  let upgrader = !captureMode && upgradeAllowed({ tier: quality.id, manual: manualQuality, record: readRecord(), saveData, reducedData }) ? createUpgrader() : null;
+  navigator.getBattery?.().then((b) => { if (!b.charging && b.level < .3) upgrader?.stop("battery low"); }).catch(() => {});
+  function autoUpgrade(dt) {
+    // the camera at rest (the switch happens then: nothing on screen moves much while the new tier compiles)
+    camera.updateMatrixWorld();
+    const moved = lastCam.p.distanceToSquared(camera.position) > 1e-8 || Math.abs(lastCam.q.dot(camera.quaternion)) < .9999999;
+    lastCam.p.copy(camera.position); lastCam.q.copy(camera.quaternion);
+    stillFor = moved ? 0 : stillFor + dt;
+    if (!upgrader) return;
+    const quiet = lastDecision === null || lastDecision === "ok";
+    const phase = upgrader.status().phase;
+    if ((phase === "warmup" || phase === "trial") && !quiet && lastDecision !== "warmup") { applyVerdict(upgrader.abort("governor")); return; }
+    const stable = quiet && ratio >= ratioCap() - .01 && !!postfx.state.paintPass?.enabled && !state.transition;
+    applyVerdict(upgrader.sample(clock.lastDt ?? dt, { stable }));
+  }
+  function autoStatus() {
+    if (manualQuality) return "manual tier";
+    if (upgrader) return upgrader.status().note;
+    if (autoHigh) return "high (kept on an earlier visit)";
+    const r = readRecord();
+    return r?.fail ? `medium (high did not hold, ${new Date(r.fail).toLocaleDateString()})` : "off";
+  }
+  function applyVerdict(d) {
+    if (!d) return;
+    if (d.action === "try") {
+      switchTier(TIERS.high, "upgrade").then((ok) => { if (ok) upgrader?.trialStarted(); else upgrader?.stop("high unavailable"); });
+    } else if (d.action === "keep") {
+      autoHigh = true; writeRecord({ tier: "high", at: Date.now(), hz: Math.round(d.hz) });
+      emit("quality", { reason: "upgrade-kept", tier: quality.id, ratio });
+    } else if (d.action === "revert") {
+      writeRecord({ fail: Date.now(), reason: d.reason });
+      if (quality.id === "high") switchTier(TIERS.medium, "upgrade-revert");
+      emit("quality", { reason: "upgrade-reverted", tier: "medium", ratio, why: d.reason });
+    }
+  }
+  // An invisible tier switch: the extra passes are fetched first (no frame waits on the network), the switch waits for the camera to rest
+  // (up to 30 s), then the new tier's chain is built and its first frame rendered in the same task, so the canvas never shows a cleared
+  // buffer and the one longer frame (the new passes' shaders compile) is a still image. A medium <-> high switch keeps the scene's lights
+  // (lighting.setQuality never adds lights back), so the scene's own shaders are already compiled.
+  async function switchTier(next, reason) {
+    if (switching || disposed) return false;
+    switching = true;
+    try {
+      if (!(await loadExtraPasses(next))) return false;
+      const t0 = performance.now();
+      while (!disposed && (stillFor < 1 || state.transition || document.hidden) && performance.now() - t0 < 30000) await nextFrame();
+      if (disposed || manualQuality || quality.id === next.id) return false;
+      setQuality(next, true, reason);
+      clock.getDelta();
+      tick();
+      clock.getDelta();                  // the compile frame is not a frame the governor or the trial should judge
+      return true;
+    } finally { switching = false; }
   }
 
   function applySize() {
@@ -749,7 +822,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     postfx.resize(w, h, ratio);
   }
 
-  function setQuality(next, auto = false) {
+  function setQuality(next, auto = false, reason = null) {
     if (!next || next.id === quality.id) return;
     quality = next;
     ctx.quality = next;
@@ -770,7 +843,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     governor?.reset();
     applySize();
     if (!auto) { try { localStorage.setItem("store.quality", next.id); } catch { /* ignore */ } }
-    emit("quality", { reason: auto ? "auto" : "manual", tier: next.id, ratio });
+    emit("quality", { reason: reason || (auto ? "auto" : "manual"), tier: next.id, ratio });
   }
 
   function onResize() { applySize(); }
@@ -788,7 +861,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // --------------------------------------------------------------------------------- public API
   const api = {
     on, getTier: () => quality.id, getTiers: () => Object.keys(TIERS),
-    setQuality: (id) => TIERS[id] && setQuality(TIERS[id]),
+    setQuality: (id) => { if (!TIERS[id]) return; manualQuality = true; upgrader?.stop("manual tier"); autoHigh = false; setQuality(TIERS[id]); },
     setLanguage, openStore, closeStore, skipIntro,
     isOpening: () => state.transition?.kind === "open",
     isOpen: () => state.open && !state.transition,
@@ -867,7 +940,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     getColliders: () => (baked ? baked.getColliders() : null),
     getAnchor: (name) => baked?.anchor(name) || null,
     isBaked: () => !!baked,
-    stats() { return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ratio, tier: quality.id, shadowEvery: quality.shadowEvery, budget, cpuMs: profiling ? cpuMs : null, paint: postfx.state.paintPass ? (postfx.state.paintPass.enabled ? "on" : paintOffByGovernor ? "off (auto)" : "off") : "not on this tier" }; },
+    stats() { return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, ratio, tier: quality.id, shadowEvery: quality.shadowEvery, budget, cpuMs: profiling ? cpuMs : null, paint: postfx.state.paintPass ? (postfx.state.paintPass.enabled ? "on" : paintOffByGovernor ? "off (auto)" : "off") : "not on this tier", auto: autoStatus() }; },
     // the stats overlay: CPU time of the world's frame (two clock reads a frame while on) and the GPU's name (WEBGL_debug_renderer_info)
     setProfiling(v) { profiling = !!v; if (!profiling) cpuMs = null; },
     gpuInfo() {
@@ -877,7 +950,11 @@ export async function createWorld({ canvas, projects, categories, applications, 
       } catch { return ""; }
     },
     resize: onResize,
-    _debug: { scene, camera, renderer, look, walk, interaction, state, postfx: () => postfx, lighting, room, ctx, reflection },
+    _debug: {
+      scene, camera, renderer, look, walk, interaction, state, postfx: () => postfx, lighting, room, ctx, reflection,
+      // tests: drive the auto-upgrade's verdicts without a 60 fps GPU (a software renderer never qualifies on its own)
+      upgrade: { verdict: (d) => { upgrader ??= createUpgrader(); if (d.action === "try") upgrader.stop("test"); applyVerdict({ hz: 60, ...d }); }, status: autoStatus, switching: () => switching }
+    },
     dispose() {
       disposed = true;
       cancelAnimationFrame(raf);

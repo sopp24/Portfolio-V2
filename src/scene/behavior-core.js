@@ -2,8 +2,10 @@
 // behind the counter. Here: a seeded random source, a waypoint graph built from the shop's colliders (world.getColliders() / the baked
 // shop's named boxes), shortest paths, the standing spots in front of each crate / rack / shelf (facing it), what a customer does at a
 // spot (a visit plan), spot reservations (two customers never head for the same spot), the customer's state machine (walk with ease in /
-// out, turn, wait or side-step for the visitor and the other customer, act) and the shopkeeper's chores. No three.js, no allocation in
-// the per-frame updates: unit-tested in tests/behavior.test.mjs.
+// out, turn, wait or side-step for the visitor and the other customer, act) and the shopkeeper's chores. Phase 13: the walk-in who comes
+// in from the street now and then (createWalkIn), a customer showing the other one a record (createMeeting), looking up at the visitor
+// (createNotice), reacting to the music (createGroove). No three.js, no allocation in the per-frame updates (the walk-in builds its
+// shopper when it steps in): unit-tested in tests/behavior.test.mjs and tests/walkin.test.mjs.
 
 // ------------------------------------------------------------------------------------------------ small helpers
 /** A seeded random source (mulberry32): () => [0, 1). The same seed always gives the same life. */
@@ -260,10 +262,10 @@ export const SHOPPER = {
  * walk all wait; its spot stays reserved). disengage() resumes exactly where it was: the visit goes on, a walk is re-planned from where it
  * stopped. `facing` is true once it faces the visitor (within ~20 degrees).
  */
-export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, speed = SHOPPER.speed, firstSpot = null }) {
+export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, speed = SHOPPER.speed, firstSpot = null, maxVisits = Infinity }) {
   const st = { id, x, z, yaw, act: "stand", phase: 0, mode: "plan", spot: null, path: null, pathI: 0, v: 0, retry: 0, stuck: 0, repaths: 0,
     steps: null, stepI: 0, stepT: 0, idle: 0, recent: [], walked: 0, baseX: x, baseZ: z, speed, dirX: Math.sin(yaw), dirZ: Math.cos(yaw),
-    engagedFrom: null, lookX: 0, lookZ: 0, facing: false };
+    engagedFrom: null, engagedAct: null, lookX: 0, lookZ: 0, facing: false, visits: 0, goal: null };
   if (firstSpot && book.reserve(firstSpot.id, id)) {
     // starts at its first spot, already busy
     st.spot = firstSpot; st.x = firstSpot.x; st.z = firstSpot.z; st.yaw = firstSpot.yaw;
@@ -274,14 +276,26 @@ export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, spee
   const setBox = (p, h) => { const b = extraBox[0]; b.x0 = p.x - h; b.x1 = p.x + h; b.z0 = p.z - h; b.z1 = p.z + h; return extraBox; };
 
   function leave() {
-    if (st.spot) { book.release(st.spot.id, id); st.recent.push(st.spot.id); if (st.recent.length > 3) st.recent.shift(); }
+    if (st.spot && st.spot.kind !== "goal") { book.release(st.spot.id, id); st.recent.push(st.spot.id); if (st.recent.length > 3) st.recent.shift(); }
     st.spot = null; st.mode = "plan";
   }
+  const idleFor = (a, b) => { st.mode = "idle"; st.idle = range(rng, a, b); st.act = "stand"; };
   function plan(env) {
+    const p = env?.player;
+    if (st.goal) {
+      // phase 13: walking to a given point (the counter, the door, beside another customer), not to a rack: no booking, no visit
+      const g = st.goal;
+      if (p && Math.hypot(p.x - g.x, p.z - g.z) < 0.45) { idleFor(0.5, 1.0); return; }
+      const path = findPath(graph, st.x, st.z, g.x, g.z, p && Math.hypot(p.x - st.x, p.z - st.z) > 0.5 ? setBox(p, 0.45) : null) || findPath(graph, st.x, st.z, g.x, g.z);
+      if (!path) { idleFor(0.8, 1.6); return; }
+      st.spot = g; st.path = path; st.pathI = 0; st.mode = "walk"; st.retry = 0; st.stuck = 0; st.repaths = 0; st.act = "walk";
+      return;
+    }
+    // phase 13: a passer-by browses a rack or two, then it is done (createWalkIn decides what comes next)
+    if (st.visits >= maxVisits) { st.mode = "done"; st.act = "stand"; return; }
     const next = chooseSpot(spots, book, id, { rng, x: st.x, z: st.z, recent: st.recent });
     if (!next || !book.reserve(next.id, id)) { st.mode = "idle"; st.idle = range(rng, 0.8, 2); st.act = "stand"; return; }
     // the visitor is an obstacle from the start (unless standing on the spot: then the customer picks another one)
-    const p = env?.player;
     if (p && Math.hypot(p.x - next.x, p.z - next.z) < 0.7) { book.release(next.id, id); st.mode = "idle"; st.idle = range(rng, 0.5, 1.2); st.act = "stand"; return; }
     const path = findPath(graph, st.x, st.z, next.x, next.z, p && Math.hypot(p.x - st.x, p.z - st.z) > 0.5 ? setBox(p, 0.45) : null);
     if (!path) { book.release(next.id, id); st.mode = "idle"; st.idle = range(rng, 0.8, 2); st.act = "stand"; return; }
@@ -310,15 +324,18 @@ export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, spee
   }
 
   // ---- the engaged state (talking to the visitor)
-  function engage(px, pz) {
+  // `act` (phase 13): what it does while turned to (x, z): "talk" (the visitor talks to it, the default) or e.g. "nod" (another customer
+  // shows it a record)
+  function engage(px, pz, { act = null } = {}) {
     if (st.mode !== "engaged") { st.engagedFrom = st.mode; st.mode = "engaged"; st.facing = false; }
     if (Number.isFinite(px) && Number.isFinite(pz)) { st.lookX = px; st.lookZ = pz; }
+    st.engagedAct = act;
     return st;
   }
   function disengage() {
     if (st.mode !== "engaged") return st;
     const from = st.engagedFrom;
-    st.engagedFrom = null; st.facing = false; st.v = 0;
+    st.engagedFrom = null; st.engagedAct = null; st.facing = false; st.v = 0;
     if (from === "walk" && st.spot) {
       // walk on to the same spot, from where it stopped
       const path = findPath(graph, st.x, st.z, st.spot.x, st.spot.z);
@@ -343,13 +360,39 @@ export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, spee
       st.yaw = turnToward(st.yaw, want, SHOPPER.faceRate * dt);
       st.facing = Math.abs(wrapAngle(want - st.yaw)) < 0.35;
     }
-    st.act = st.v > 0.05 ? "walk" : "talk";
+    st.act = st.v > 0.05 ? "walk" : st.engagedAct || "talk";
+    return st;
+  }
+
+  // ---- phase 13: walking to a point (the counter, the door, beside another customer); `act`: what it does once there
+  function goTo(gx, gz, gyaw = NaN, { act = "stand" } = {}) {
+    if (!Number.isFinite(gx) || !Number.isFinite(gz)) return st;
+    const engaged = st.mode === "engaged";
+    if (st.spot && st.spot.kind !== "goal") leave();
+    st.spot = null;
+    if (engaged) { st.mode = "engaged"; st.engagedFrom = "plan"; } else st.mode = "plan";
+    st.goal = { id: "goal:" + id, x: gx, z: gz, yaw: gyaw, kind: "goal", act };
+    return st;
+  }
+  function clearGoal() {
+    if (!st.goal) return st;
+    st.goal = null;
+    if (st.spot?.kind === "goal") st.spot = null;
+    if (st.mode === "engaged") st.engagedFrom = "plan";
+    else if (st.mode === "arrived" || st.mode === "walk" || st.mode === "idle") { st.mode = "plan"; st.act = "stand"; }
     return st;
   }
 
   function update(dt, env = null) {
     dt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
     if (st.mode === "engaged") return updateEngaged(dt);
+    if (st.mode === "done") { st.act = "stand"; return st; }
+    if (st.mode === "arrived") {
+      const g = st.goal;
+      if (g && Number.isFinite(g.yaw)) st.yaw = turnToward(st.yaw, g.yaw, SHOPPER.settleRate * dt);
+      st.act = g?.act || "stand";
+      return st;
+    }
     if (st.mode === "idle") { st.idle -= dt; st.act = "stand"; if (st.idle <= 0) st.mode = "plan"; return st; }
     if (st.mode === "plan") { plan(env); if (st.mode !== "walk") return st; }
     if (st.mode === "walk") {
@@ -380,7 +423,7 @@ export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, spee
           }
         }
         if (st.v < 0.05) st.act = "stand";
-        if (st.stuck > SHOPPER.giveUp || st.repaths > SHOPPER.maxRepaths) { leave(); st.mode = "idle"; st.idle = range(rng, 0.5, 1.5); }
+        if (st.stuck > SHOPPER.giveUp || st.repaths > SHOPPER.maxRepaths) { leave(); idleFor(0.5, 1.5); }
         return st;
       }
       st.retry = 0; st.stuck = Math.max(0, st.stuck - dt * 0.25);
@@ -396,6 +439,7 @@ export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, spee
         st.pathI++;
         if (st.pathI >= st.path.length) {
           st.x = st.spot.x; st.z = st.spot.z; st.baseX = st.x; st.baseZ = st.z; st.v = 0;
+          if (st.spot.kind === "goal") { st.mode = "arrived"; st.act = st.spot.act || "stand"; return st; }
           st.mode = "act"; st.steps = planVisit(st.spot.kind, rng); st.stepI = 0; st.stepT = 0; st.act = st.steps[0].act;
         }
       }
@@ -413,11 +457,11 @@ export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, spee
     }
     if (st.stepT >= s.dur) {
       st.stepI++; st.stepT = 0;
-      if (st.stepI >= st.steps.length) leave();
+      if (st.stepI >= st.steps.length) { st.visits++; leave(); }
     }
     return st;
   }
-  return { state: st, update, engage, disengage, isEngaged: () => st.mode === "engaged", release: () => leave() };
+  return { state: st, update, engage, disengage, goTo, clearGoal, isEngaged: () => st.mode === "engaged", release: () => leave() };
 }
 
 // ------------------------------------------------------------------------------------------------ the shopkeeper
@@ -434,4 +478,316 @@ export function keeperNext(prev, rng) {
   for (const c of choices) { r -= c.w; if (r <= 0) return { act: c.act, dur: range(rng, c.a, c.b) }; }
   const c = choices[choices.length - 1];
   return { act: c.act, dur: range(rng, c.a, c.b) };
+}
+
+// ------------------------------------------------------------------------------------------------ small life details (phase 13)
+/**
+ * Noticing the visitor: when the visitor comes close (< near m) to a customer who is standing at a rack, it looks up at them for a moment
+ * (`hold` s), then not again for a while (`cooldown` s) nor before the visitor has stepped away (> far m) and come back. update(dt, dist, can)
+ * returns true while it looks (can: the customer is free to look up: at a rack, not walking, not talking).
+ */
+export function createNotice({ rng, near = 1.7, far = 2.4, hold = [1.1, 1.9], cooldown = [14, 30] } = {}) {
+  const s = { on: false, t: 0, cool: range(rng, 1.5, 4), close: false };
+  return {
+    state: s,
+    update(dt, dist, can) {
+      dt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
+      s.cool = Math.max(0, s.cool - dt);
+      const near_ = Number.isFinite(dist) && dist < near;
+      if (s.on) {
+        s.t -= dt;
+        if (s.t <= 0 || !can) { s.on = false; s.cool = range(rng, cooldown[0], cooldown[1]); }
+      } else if (near_ && !s.close && can && s.cool <= 0) { s.on = true; s.t = range(rng, hold[0], hold[1]); }
+      if (near_) s.close = true; else if (!Number.isFinite(dist) || dist > far) s.close = false;
+      return s.on;
+    }
+  };
+}
+
+/**
+ * Reacting to the music: now and then (every `every` s, seeded) while the record plays, a customer nods along or taps a foot for a few
+ * seconds. update(dt, music, can) returns 0 (nothing), 1 (nodding) or 2 (tapping a foot).
+ */
+export function createGroove({ rng, every = [14, 38], dur = [2.6, 5.2], tap = 0.4 } = {}) {
+  const s = { kind: 0, t: range(rng, 4, every[1]) };
+  return {
+    state: s,
+    update(dt, music, can) {
+      dt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
+      s.t -= dt;
+      if (s.kind) { if (s.t <= 0 || !music || !can) { s.kind = 0; s.t = range(rng, every[0], every[1]); } }
+      else if (s.t <= 0) {
+        if (music && can) { s.kind = rng() < tap ? 2 : 1; s.t = range(rng, dur[0], dur[1]); }
+        else s.t = range(rng, 2, 5);
+      }
+      return s.kind;
+    }
+  };
+}
+
+/**
+ * A two-person moment: now and then one customer (`shower`) walks over to the other one (`viewer`) at its rack and shows it the record it
+ * found (holds it up, the cover towards the other); the viewer turns to it and nods; then both go back to their business. Shoppers from
+ * createShopper; `isFree(x, z)`: a point a customer may stand on (the graph's inflated boxes and bounds). update(dt, { player, busy })
+ * (busy: the visitor is talking to one of them) returns the state { mode: "wait" | "approach" | "show", t, x, z }.
+ */
+export const MEETING = { every: [80, 170], first: [35, 70], show: [3.4, 5.2], beside: 0.74, approachMax: 18 };
+export function createMeeting({ shower, viewer, rng, isFree, opts = MEETING } = {}) {
+  const s = { mode: "wait", t: range(rng, opts.first[0], opts.first[1]), x: 0, z: 0, count: 0 };
+  const okViewer = () => viewer.state.mode === "act" && ["dig", "look", "read", "stand", "glance"].includes(viewer.state.act) && viewer.state.stepT > 0.6;
+  const okShower = () => ["act", "idle", "plan", "walk"].includes(shower.state.mode) && !shower.state.goal;
+  function end(wait) {
+    if (s.mode === "show" && viewer.isEngaged()) viewer.disengage();
+    if (shower.state.goal) shower.clearGoal();
+    s.mode = "wait"; s.t = wait;
+  }
+  return {
+    state: s,
+    update(dt, { player = null, busy = false } = {}) {
+      dt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
+      if (busy && s.mode !== "wait") { if (shower.state.goal) shower.clearGoal(); s.mode = "wait"; s.t = range(rng, 20, 40); return s; }
+      s.t -= dt;
+      if (s.mode === "wait") {
+        if (s.t > 0 || busy) return s;
+        if (!okViewer() || !okShower()) { s.t = range(rng, 3, 7); return s; }
+        // a point beside the viewer, along its rack (either side), facing it
+        const v = viewer.state, rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw);
+        const order = rng() < 0.5 ? [1, -1] : [-1, 1];
+        let found = false;
+        for (const k of order) {
+          const x = v.x + rx * opts.beside * k, z = v.z + rz * opts.beside * k;
+          if (!isFree(x, z) || (player && Math.hypot(player.x - x, player.z - z) < 0.9)) continue;
+          s.x = x; s.z = z; found = true; break;
+        }
+        if (!found) { s.t = range(rng, 6, 12); return s; }
+        shower.goTo(s.x, s.z, yawOf(v.x - s.x, v.z - s.z), { act: "read" });
+        s.mode = "approach"; s.t = opts.approachMax;
+      } else if (s.mode === "approach") {
+        // the viewer moved on, or the way is too long: another time
+        if (viewer.state.mode !== "act" || s.t <= 0) { end(range(rng, 15, 30)); return s; }
+        if (shower.state.mode === "arrived") {
+          viewer.engage(shower.state.x, shower.state.z, { act: "nod" });
+          s.mode = "show"; s.t = range(rng, opts.show[0], opts.show[1]); s.count++;
+        }
+      } else if (s.mode === "show") {
+        if (s.t <= 0) end(range(rng, opts.every[0], opts.every[1]));
+      }
+      return s;
+    }
+  };
+}
+
+// ------------------------------------------------------------------------------------------------ a walk-in customer (phase 13)
+/**
+ * Timings and places of the passer-by who comes into the shop now and then: it walks along the pavement (street.z), pushes the door
+ * (door.x, from zOut outside to zIn inside), browses one or two racks (a createShopper with maxVisits), sometimes buys (walks to the
+ * counter's pay point, waits for the shopkeeper to serve it), then leaves through the door and walks off down the street.
+ */
+export const WALKIN = {
+  first: [35, 70],          // s of the visit (the visitor inside the shop) before the first one
+  every: [140, 280],        // s between two (never two at once: one walk-in at a time)
+  street: { z: 6.0, from: 9.5, speed: 1.05 },
+  door: { x: 0.7, zOut: 5.6, zWall: 4.9, zIn: 4.2, near: 1.8, lane: 0.42 },
+  speed: 0.84,              // m/s inside
+  visits: [1, 2],
+  buy: 0.6,
+  payWait: 22,              // s at the counter waiting for the shopkeeper (busy with the visitor) before leaving without buying
+  doorWait: 7,              // s the visitor may stand in the doorway before the walk-in turns back (coming in) / squeezes past (leaving)
+  exitMax: 40               // s from "leaving" to the door: then it walks out regardless of the visitor (round the furniture still)
+};
+const STRIDE = 1.3;
+/**
+ * createWalkIn({ id, graph, spots, book, rng, pay: { x, z, yaw }, counterSpot (a spot id kept free while it pays), opts }).
+ * update(dt, env) with env { player, others, active (the visitor is in the shop: the clock runs), ready (its drawing is loaded) } returns
+ * the state { mode, x, z, yaw, act, phase, visible, inside, atDoor, wantsServe, serve, cycles, bought }; `events` (strings, cleared at
+ * every update): spawn, door (it reaches the door: open it), enter, buy, paid, exit, gone, abort.
+ * serve(phase): the shopkeeper's side of the sale: "take" (takes the record), "bag" (slips it into a bag), "done".
+ * Modes: away -> street-in -> door-in -> browse -> (to-counter -> pay ->) to-door -> door-out -> street-out -> away.
+ */
+export function createWalkIn({ id = "w", graph, spots, book, rng, pay = null, counterSpot = "counter", opts = WALKIN } = {}) {
+  const O = opts, D = O.door;
+  const st = { id, mode: "away", t: range(rng, O.first[0], O.first[1]), modeT: 0, x: 99, z: 99, yaw: 0, act: "stand", phase: 0, v: 0, walked: 0,
+    visible: false, inside: false, atDoor: false, wantsServe: false, serve: null, dir: 1, buys: false, visits: 1, cycles: 0, bought: 0,
+    wait: 0, laneX: D.x, leg: 0, after: 0, knocked: false, retries: 0 };
+  const events = [];
+  let shopper = null;
+  const inEnv = { player: null, others: null };
+
+  function setMode(m) { st.mode = m; st.modeT = 0; st.wait = 0; st.leg = 0; st.after = 0; }
+  // scripted walking (the street, the doorway): eases in / out, turns smoothly, drives the walk drawings
+  function walkTo(tx, tz, dt, speed, stop = true) {
+    const dx = tx - st.x, dz = tz - st.z, d = Math.hypot(dx, dz);
+    if (d < 0.02) { st.x = tx; st.z = tz; return true; }
+    const vMax = stop ? Math.min(speed, Math.sqrt(2 * SHOPPER.decel * d) + 0.12) : speed;
+    st.v = Math.min(vMax, st.v + SHOPPER.accel * dt);
+    const step = Math.min(st.v * dt, d);
+    st.x += (dx / d) * step; st.z += (dz / d) * step;
+    st.walked += step; st.phase = (st.walked / STRIDE) * Math.PI * 2;
+    st.yaw = turnToward(st.yaw, yawOf(dx, dz), SHOPPER.turnRate * dt);
+    st.act = "walk";
+    return d - step < 0.02;
+  }
+  function halt(dt) { st.v = Math.max(0, st.v - SHOPPER.decel * 2.5 * dt); if (st.v < 0.05) st.act = "stand"; }
+  // the visitor in the doorway, ahead in the lane (or right next to it): wait; the lane away from them
+  function doorBlocked(p, dirZ) {
+    if (!p) return false;
+    const dx = p.x - st.x, dz = p.z - st.z;
+    if (Math.hypot(dx, dz) < 0.36) return true;
+    const along = dz * dirZ;
+    return along > 0 && along < 1.1 && Math.abs(p.x - st.laneX) < 0.36 && Math.abs(dx) < 0.62;
+  }
+  const laneFor = (p) => (p && Math.abs(p.x - D.x) < 0.8 && p.z > D.zIn - 1.4 ? (p.x >= D.x ? D.x - D.lane : D.x + D.lane) : D.x);
+  // is the visitor near the straight way from here to (tx, tz)?
+  const inTheWay = (p, tx, tz, r) => !!p && distToSegment(p.x, p.z, st.x, st.z, tx, tz) < r;
+  function goOut() {
+    st.wantsServe = false; st.serve = null;
+    book.release(counterSpot, id);
+    st.dir = rng() < 0.5 ? 1 : -1;            // which way it walks off
+    st.laneX = laneFor(lastPlayer);
+    if (shopper) shopper.goTo(st.laneX, exitZ(lastPlayer, st.laneX), 0);
+    setMode("to-door");
+  }
+  // where the shopper part of the way out ends, in the doorway's lane: as near the door as the visitor (standing there) leaves room for
+  function exitZ(p, lane) {
+    if (!p) return D.zIn;
+    let best = D.zIn, bestD = -1;
+    for (const z of [D.zIn, D.zIn - 0.6, D.zIn - 1.2]) {
+      const d = Math.hypot(p.x - lane, p.z - z);
+      if (d >= 0.8) return z;
+      if (d > bestD) { bestD = d; best = z; }
+    }
+    return best;
+  }
+  let lastPlayer = null;
+
+  function update(dt, env = {}) {
+    dt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
+    events.length = 0;
+    st.modeT += dt;
+    const p = env.player || null;
+    lastPlayer = p;
+    switch (st.mode) {
+      case "away": {
+        st.visible = false; st.inside = false; st.x = 99; st.z = 99; st.act = "stand";
+        if (env.active) st.t -= dt;
+        if (st.t <= 0 && env.ready !== false) {
+          st.dir = rng() < 0.5 ? 1 : -1;
+          st.x = -st.dir * O.street.from; st.z = O.street.z; st.yaw = yawOf(st.dir, 0); st.v = O.street.speed;
+          st.buys = rng() < O.buy; st.visits = O.visits[0] + Math.floor(rng() * (O.visits[1] - O.visits[0] + 1));
+          st.visible = true; st.laneX = D.x; st.retries = 0;
+          setMode("street-in"); events.push("spawn");
+        }
+        break;
+      }
+      case "street-in": {
+        // along the pavement, then a gentle turn into the doorway
+        if (st.leg === 0) { if (walkTo(D.x - st.dir * 0.45, O.street.z, dt, O.street.speed, false)) st.leg = 1; }
+        else if (walkTo(D.x, D.zOut, dt, O.street.speed * 0.85)) setMode("door-in");
+        break;
+      }
+      case "door-in": {
+        // through the doorway in a straight lane (its middle, or the half away from the visitor standing there)
+        if (st.leg === 0) { st.laneX = laneFor(p); st.leg = 1; }
+        // the visitor in the lane, or standing just inside the door (where it would step in): it waits, then changes its mind
+        const crowded = p && Math.hypot(p.x - st.laneX, p.z - D.zIn) < 0.85;
+        if (doorBlocked(p, -1) || crowded) {
+          st.wait += dt; halt(dt);
+          if (st.wait > 1.2 && st.z > D.zWall + 0.2) st.laneX = laneFor(p);
+          if (st.wait >= O.doorWait) {
+            // it changes its mind: back out of the doorway (if it had stepped in) and off the way it came
+            st.dir = -st.dir; events.push("abort");
+            if (st.z > D.zWall) setMode("street-out"); else { setMode("door-out"); st.leg = 1; }
+          }
+          break;
+        }
+        if (st.leg === 1) { if (walkTo(st.laneX, D.zWall + 0.3, dt, O.speed, false)) st.leg = 2; }
+        else if (walkTo(st.laneX, D.zIn, dt, O.speed)) {
+          st.inside = true;
+          shopper = createShopper({ id, graph, spots, book, rng, x: st.x, z: st.z, yaw: st.yaw, speed: O.speed, maxVisits: st.visits });
+          setMode("browse"); events.push("enter");
+        }
+        break;
+      }
+      case "browse":
+      case "to-counter":
+      case "to-door": {
+        inEnv.player = st.mode === "to-door" && st.modeT > O.exitMax ? null : p;
+        inEnv.others = env.others || null;
+        const s = shopper.update(dt, inEnv);
+        st.x = s.x; st.z = s.z; st.yaw = s.yaw; st.act = s.act; st.phase = s.phase; st.v = s.v;
+        if (st.mode === "browse" && (s.mode === "done" || (st.modeT > 150 && s.mode !== "walk"))) {
+          if (st.buys && pay && book.reserve(counterSpot, id)) { shopper.goTo(pay.x, pay.z, pay.yaw); setMode("to-counter"); }
+          else goOut();
+        } else if (st.mode === "to-counter") {
+          if (s.mode === "arrived") { st.wantsServe = true; st.serve = "wait"; setMode("pay"); events.push("buy"); }
+          else if (st.modeT > 45) goOut();
+        } else if (st.mode === "to-door") {
+          // near the door with a straight way to it (round no furniture): the last metres in the doorway's lane (scripted, it squeezes
+          // past a visitor standing in the doorway, see door-out)
+          const lane = laneFor(p);
+          const g = shopper.state.goal;
+          if (g && p && Math.hypot(p.x - g.x, p.z - g.z) < 0.7 && s.mode !== "arrived" && (Math.abs(g.x - lane) > 0.1 || Math.abs(g.z - exitZ(p, lane)) > 0.1)) shopper.goTo(lane, exitZ(p, lane), 0);
+          if (s.mode === "arrived" || (Math.hypot(st.x - lane, st.z - D.zIn) < 1.7 && segmentClear(st.x, st.z, lane, D.zIn, graph.boxes) && !inTheWay(p, lane, D.zIn, 0.5))) { st.laneX = lane; setMode("door-out"); }
+        }
+        break;
+      }
+      case "pay": {
+        st.v = 0;
+        if (pay) st.yaw = turnToward(st.yaw, pay.yaw, SHOPPER.settleRate * dt);
+        if (st.serve === "take") st.act = "give";
+        else if (st.serve === "done") {
+          st.act = "nod"; st.after += dt;
+          if (st.after > 1.1) { st.after = 0; st.bought++; events.push("paid"); goOut(); }
+        } else st.act = st.serve === "bag" ? "stand" : st.modeT % 6 > 4.6 ? "glance" : "stand";
+        if (st.serve === "wait" && st.modeT > O.payWait) goOut();
+        break;
+      }
+      case "door-out": {
+        // to the doorway's lane (the visitor near that way: wait, then round them with the shopper's paths), then straight out (the
+        // visitor ahead in the lane: the other half of the doorway; after a long wait it squeezes past)
+        const room = st.wait > O.doorWait * 0.5 ? 0.34 : 0.45;     // after a while it squeezes past (a hand's breadth closer)
+        if (st.leg === 0 && st.retries < 3 && (inTheWay(p, st.laneX, D.zIn, room) || (p && Math.hypot(p.x - st.x, p.z - st.z) < 0.34))) {
+          st.wait += dt; halt(dt);
+          if (st.wait > 1.2) { const l = laneFor(p); if (!inTheWay(p, l, D.zIn, room)) st.laneX = l; }
+          if (st.wait > O.doorWait && shopper) { st.retries++; const l = laneFor(p); shopper.goTo(l, exitZ(p, l), 0); setMode("to-door"); }
+          break;
+        }
+        if (st.leg === 1 && doorBlocked(p, 1) && st.wait < O.doorWait * 2) {
+          st.wait += dt; halt(dt);
+          if (st.wait > 1.2) st.laneX = laneFor(p);
+          break;
+        }
+        if (st.leg === 0) { if (walkTo(st.laneX, D.zIn, dt, O.speed, false)) st.leg = 1; }
+        else if (st.leg === 1) {
+          if (walkTo(st.laneX, D.zOut, dt, O.speed, false)) st.leg = 2;
+          if (st.inside && st.z > D.zWall + 0.25) { st.inside = false; events.push("exit"); }
+        } else {
+          if (st.inside) { st.inside = false; events.push("exit"); }
+          if (walkTo(D.x + st.dir * 0.45, O.street.z, dt, O.street.speed, false)) setMode("street-out");
+        }
+        break;
+      }
+      case "street-out": {
+        st.inside = false;
+        if (walkTo(st.dir * O.street.from, O.street.z, dt, O.street.speed, false)) {
+          shopper = null; st.cycles++;
+          setMode("away"); st.t = range(rng, O.every[0], O.every[1]); st.visible = false; st.x = 99; st.z = 99;
+          events.push("gone");
+        }
+        break;
+      }
+    }
+    st.atDoor = st.visible && Math.hypot(st.x - D.x, st.z - D.zWall) < D.near && (st.mode === "door-in" || st.mode === "door-out" || st.mode === "street-in" || st.mode === "to-door");
+    if (st.mode === "street-in" && st.atDoor && st.z < D.zOut + 0.6 && !st.knocked) { st.knocked = true; events.push("door"); }
+    if ((st.mode === "to-door" || st.mode === "door-out") && st.atDoor && !st.knocked) { st.knocked = true; events.push("door"); }
+    if (st.mode === "browse" || st.mode === "away") st.knocked = false;
+    return st;
+  }
+  return {
+    state: st, events, update,
+    shopper: () => shopper,
+    serve(phase) { if (st.mode === "pay" && ["take", "bag", "done"].includes(phase)) st.serve = phase; },
+    /** Starts one now (tests, debugging): the next update brings it in from the street. */
+    soon(t = 0) { if (st.mode === "away") st.t = t; }
+  };
 }

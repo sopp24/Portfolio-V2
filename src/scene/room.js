@@ -510,6 +510,9 @@ export function buildRoom(ctx) {
   out.closeDoors = () => { target = 0; signTarget = 0; };
   out.snapDoors = (open) => { progress = target = open ? 1 : 0; signFlip = signTarget = open ? 1 : 0; apply(); };
   out.doorProgress = () => progress;
+  // phase 13 (people.js): the door alone, not the sign: pushed open by whoever comes through (a walk-in, the visitor walking up to it),
+  // swinging shut behind them
+  globalThis.addEventListener?.("sidea:door", (e) => { target = e?.detail?.open ? 1 : 0; });
   const apply = () => {
     const ease = progress * progress * (3 - 2 * progress);
     for (const leaf of doorLeaves) leaf.pivot.rotation.y = leaf.dir * ease * 1.45;

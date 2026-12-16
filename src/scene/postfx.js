@@ -73,10 +73,13 @@ const INK_GLSL = /* glsl */`
       if (zC > uFar * .9) return 0.;
       float fade = 1. - smoothstep(uEdgeFar, uEdgeFar * 2., zC);
       if (fade <= 0.) return 0.;
-      // thin taps (creases, ~1 px) and wide taps (silhouettes, uEdgeThick x; thinner with distance)
+      // thin taps (creases, ~1 px) and wide taps (silhouettes, uEdgeThick x; thinner with distance). Phase 13: the brush's weight
+      // swells and thins along a form (a noise of the world position, so it stays on the object), like a background painter's line
+      vec3 wp = worldAt(uv);
+      float weight = mix(.55, 1.5, vnoise(wp * 1.3 + 2.7));
       vec2 px = uEdgeWidth / uInkRes;
       float zL = inkViewZ(uv - vec2(px.x, 0.)), zR = inkViewZ(uv + vec2(px.x, 0.)), zD = inkViewZ(uv - vec2(0., px.y)), zU = inkViewZ(uv + vec2(0., px.y));
-      vec2 pw = px * uEdgeThick * mix(1., .55, smoothstep(2., 8., zC));
+      vec2 pw = px * uEdgeThick * weight * mix(1., .55, smoothstep(2., 8., zC));
       float wL = inkViewZ(uv - vec2(pw.x, 0.)), wR = inkViewZ(uv + vec2(pw.x, 0.)), wD = inkViewZ(uv - vec2(0., pw.y)), wU = inkViewZ(uv + vec2(0., pw.y));
       // silhouette: a neighbour clearly FARTHER than this pixel (relative step: reads the same near and far)
       float far1 = max(max(zL, zR), max(zD, zU)), far2 = max(max(wL, wR), max(wD, wU));
@@ -85,19 +88,22 @@ const INK_GLSL = /* glsl */`
       float iC = 1. / zC;
       float lap = (abs(1. / zL + 1. / zR - 2. * iC) + abs(1. / zD + 1. / zU - 2. * iC)) / iC;
       float crease = smoothstep(.008, .024, lap) * (1. - sil) * (1. - crisp);
-      float ink = max(sil, crease * uInkCrease);
+      float ink = max(sil, crease * uInkCrease * smoothstep(.45, 1.1, weight));      // creases: only where the brush is heavier
       if (ink <= .001) return 0.;
-      vec3 wp = worldAt(uv);
       ink *= (.7 + .3 * smoothstep(.2, .7, vnoise(wp * 2.3))) * (.86 + .14 * vnoise(wp * 7.1 + 13.7));
+      ink *= smoothstep(.14, .36, vnoise(wp * 1.9 + 5.1));                          // the line breaks off here and there (dry brush)
       return ink * fade;
     }
     // the ink over a colour: the base plum-brown tinted by the local hue (a darker, saturated version of the colour it outlines).
     // alpha = the scene target's mask (markCrisp .5: no crease lines; markNoInk .25: no line at all)
+    float gInk;          // the last applyInk's coverage (the TAA resolve marks inked decor pixels so the painting filter keeps them)
     vec3 applyInk(vec3 hdr, vec2 uv, float alpha) {
+      gInk = 0.;
       if (uEdge < .001 || alpha < .35) return hdr;
       float crisp = 1. - smoothstep(.6, .9, alpha);
       float zC;
       float ink = inkLines(uv, crisp, zC) * uEdge;
+      gInk = ink;
       if (ink <= .001) return hdr;
       float l = dot(hdr, vec3(.2126, .7152, .0722));
       vec3 hue = clamp(hdr / (l + .06), 0., 2.5);
@@ -150,7 +156,8 @@ const GradeShader = {
     // edges waver like brush lines (stable while the camera moves; text, covers, characters and paper cards are never displaced)
     uWobble: { value: 0 },
     // phase 12: the painting filter (anisotropic Kuwahara, half resolution: createPaintPass), mixed over the decor
-    tAkf: { value: null }, uAkf: { value: 0 }, uAkfRes: { value: new THREE.Vector2(1, 1) }, uAkfEdge: { value: 30 }
+    tAkf: { value: null }, uAkf: { value: 0 }, uAkfRes: { value: new THREE.Vector2(1, 1) }, uAkfEdge: { value: 30 },
+    tPencil: { value: null }, uPencil: { value: 0 }, uPencilScale: { value: 3 }
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -164,6 +171,7 @@ const GradeShader = {
     uniform vec3 uHazeColor;
     uniform sampler2D tAkf;
     uniform float uAkf, uAkfEdge;
+    uniform sampler2D tPencil; uniform float uPencil, uPencilScale;
     uniform vec2 uAkfRes;
     varying vec2 vUv;
     ${INK_GLSL}
@@ -304,6 +312,20 @@ const GradeShader = {
       if (uPaint > .001 && crisp < .99) hdr = mix(hdr, kuwahara(uv, hdr), uPaint * (1. - crisp));
       if (uAkf > .001 && src.a > .9) { float cov; vec3 pa = akfUp(uv, hdr, cov); hdr = mix(hdr, pa, uAkf * smoothstep(.3, .8, cov)); }
       if (uInkDone < .5) hdr = applyInk(hdr, vUv, src.a);               // (medium at rest: already drawn in the TAA resolve)
+      // phase 13: a colour-pencil / dry-brush layer over the decor's large surfaces, in WORLD space (planar on the surface's main axis, so
+      // the strokes lie on the wall or the board and never crawl with the camera): cool hatching that builds up in the shade, a few warm
+      // light strokes in the light, fading out with distance. After the painting filter (it would flatten them), decor pixels only.
+      if (uPencil > .001 && src.a > .9) {
+        vec3 wpP = worldAt(vUv);
+        vec3 an = abs(cross(dFdx(wpP), dFdy(wpP)));
+        vec2 puv = an.x > an.y && an.x > an.z ? wpP.zy : (an.y > an.z ? wpP.xz : wpP.xy);
+        float fadeP = 1. - smoothstep(3.5, 9., inkViewZ(vUv));
+        if (fadeP > 0.) {
+          vec2 hp = texture2D(tPencil, puv * uPencilScale).rg - .5;
+          float shadeP = 1. - smoothstep(.04, .5, dot(hdr, vec3(.2126, .7152, .0722)));
+          hdr *= 1. + uPencil * fadeP * (hp.x * (.5 + .9 * shadeP) * vec3(.94, 1., 1.12) + hp.y * .5 * (1. - shadeP) * vec3(1.06, 1., .88));
+        }
+      }
       if (uHaze > .001) {
         // painted depth: the back of the shop and the far street sit in a soft, warm light haze, like a background painter's aerial
         // perspective (the sky dome, beyond 80 m, is left alone; text and covers keep more of their contrast)
@@ -318,8 +340,9 @@ const GradeShader = {
         float ln = (dot(texture2D(tDiffuse, vUv + vec2(px.x, 0.)).rgb, LUMA) + dot(texture2D(tDiffuse, vUv - vec2(px.x, 0.)).rgb, LUMA)
                   + dot(texture2D(tDiffuse, vUv + vec2(0., px.y)).rgb, LUMA) + dot(texture2D(tDiffuse, vUv - vec2(0., px.y)).rgb, LUMA)) * .25;
         float lc = dot(hdr, LUMA);
-        // with the paint stage on, only the crisp pixels (text, covers) are sharpened: the painted areas keep their soft patches
-        c += clamp(lc / (1. + lc) - ln / (1. + ln), -.08, .08) * uSharpen * 2.4 * mix(1., crisp, step(.001, uPaint));
+        // with the paint stage on (the 16-tap smoothing or the painting filter), only the crisp pixels (text, covers) are sharpened: the
+        // painted areas keep their soft patches (phase 13: high sharpened the whole decor again once the filter replaced the smoothing)
+        c += clamp(lc / (1. + lc) - ln / (1. + ln), -.08, .08) * uSharpen * 2.4 * mix(1., crisp, step(.001, uPaint + uAkf));
       }
       vec3 col = srgbEncode(c);
       col = mix(col, col * col * (3. - 2. * col), uCurve);                // display S-curve: punch without crushing
@@ -357,7 +380,7 @@ const TAA_SHADER = {
       vec4 cur4 = texture2D(tCurrent, vUv);
       cur4.rgb = applyInk(cur4.rgb, vUv, cur4.a);
       vec3 cur = comp(cur4.rgb);
-      if (uWeight > .999) { gl_FragColor = vec4(uncomp(cur), cur4.a); return; }
+      if (uWeight > .999) { gl_FragColor = vec4(uncomp(cur), cur4.a > .9 && gInk > .2 ? .88 : cur4.a); return; }
       vec3 mn = cur, mx = cur;
       for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
         if (x == 0 && y == 0) continue;
@@ -367,7 +390,10 @@ const TAA_SHADER = {
       vec3 hist = clamp(comp(texture2D(tHistory, vUv).rgb), mn, mx);
       // swaying paper cutouts (paper.js: mask .15) keep less history: a sway of a pixel or two would otherwise leave a faint trail
       float w = mix(uWeight, max(uWeight, .5), 1. - step(.2, cur4.a));
-      gl_FragColor = vec4(uncomp(mix(hist, cur, w)), cur4.a);   // alpha = the crisp mask (markCrisp), passed through
+      // alpha = the crisp mask (markCrisp), passed through; phase 13: a decor pixel carrying the ink line gets .88 (still "decor" for the
+      // grade, but the painting filter neither samples it nor paints over it: a thin line would otherwise vanish in the filter)
+      float a = cur4.a > .9 && gInk > .2 ? .88 : cur4.a;
+      gl_FragColor = vec4(uncomp(mix(hist, cur, w)), a);
     }`
 };
 const HALTON = Array.from({ length: 8 }, (_, i) => {
@@ -559,6 +585,36 @@ export function markNoInk(material) {
   return material;
 }
 
+// Phase 13: the colour-pencil strokes (grade uPencil), drawn once on a canvas: R = cool darker hatching (mostly one direction, like a
+// hand shading), G = a few lighter warm strokes; 0.5 = no stroke. Tiles; mipmapped, so far surfaces average out smoothly.
+let pencilTex = null;
+function pencilTexture(renderer) {
+  if (pencilTex) return pencilTex;
+  const N = 512, c = document.createElement("canvas");
+  c.width = c.height = N;
+  const g = c.getContext("2d");
+  g.fillStyle = "rgb(128,128,0)"; g.fillRect(0, 0, N, N);
+  let seed = 1301;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  g.lineCap = "round";
+  const stroke = (color, angle, spread, len0, len1, w0, w1, alpha) => {
+    const x = rnd() * N, y = rnd() * N, a = angle + (rnd() - .5) * spread, len = len0 + rnd() * (len1 - len0), bow = (rnd() - .5) * len * .15;
+    const dx = Math.cos(a) * len / 2, dy = Math.sin(a) * len / 2;
+    g.strokeStyle = color; g.globalAlpha = alpha * (.6 + .4 * rnd()); g.lineWidth = w0 + rnd() * (w1 - w0);
+    for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) {
+      g.beginPath(); g.moveTo(x - dx + ox, y - dy + oy); g.quadraticCurveTo(x + ox - dy * bow / len, y + oy + dx * bow / len, x + dx + ox, y + dy + oy); g.stroke();
+    }
+  };
+  for (let i = 0; i < 950; i++) stroke("rgb(30,128,0)", -.62, .45, 14, 44, 1, 2.4, .42);
+  for (let i = 0; i < 260; i++) stroke("rgb(45,128,0)", .75, .4, 10, 30, 1, 2, .3);       // a little cross-hatching
+  for (let i = 0; i < 420; i++) stroke("rgb(128,215,0)", -.25, .6, 12, 36, 1.4, 2.8, .45);
+  pencilTex = new THREE.CanvasTexture(c);
+  pencilTex.wrapS = pencilTex.wrapT = THREE.RepeatWrapping;
+  pencilTex.colorSpace = THREE.NoColorSpace;
+  pencilTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy?.() || 1);
+  return pencilTex;
+}
+
 export function createPostFX({ renderer, scene, camera, quality, width, height, pixelRatio, aoHide = [], reducedMotion = false }) {
   const paint = quality.paint || null;            // the paint stage of this tier (quality.js); null = grade + paper only
   const target = new THREE.WebGLRenderTarget(width * pixelRatio, height * pixelRatio, {
@@ -663,6 +719,7 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
     if (paint.haze) { u.uHazeNear.value = paint.haze.near; u.uHazeFar.value = paint.haze.far; u.uHazeColor.value.setRGB(...paint.haze.color); }
   }
   grade.uniforms.uPaper.value = quality.paper || 0;
+  if (paint?.pencil) { grade.uniforms.tPencil.value = pencilTexture(renderer); grade.uniforms.uPencil.value = paint.pencil; }
   grade.uniforms.uPaperScale.value = 1 / Math.max(1, pixelRatio);
   if (quality.smaa && EXTRA) {
     // SMAA works on perceptual (already graded) values, so it runs after the grade; high uses 4x MSAA instead, low skips AA.
