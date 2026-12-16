@@ -19,8 +19,7 @@ const SHADE_OUT = [.84, .86, .98];      // under the awnings, the far pavement
 export const GREENERY_COLLIDERS = [
   { name: "plant-paper-left", x0: -3.7, z0: 2.72, x1: -3.12, z1: 3.18 },
   { name: "plant-paper-window", x0: 3.12, z0: 4.18, x1: 3.7, z1: 4.75 },
-  { name: "plant-paper-about", x0: -3.7, z0: -3.34, x1: -3.22, z1: -2.86 },
-  { name: "boxes-paper-left", x0: -3.7, z0: 3.22, x1: -3.12, z1: 3.7 }
+  { name: "plant-paper-about", x0: -3.7, z0: -3.34, x1: -3.22, z1: -2.86 }
 ];
 
 function insideCards() {
@@ -52,10 +51,9 @@ function insideCards() {
     { frame: "leafy", position: [ROOM.x0 + .25, 1.57, -4.85], height: .34, yaw: Y(90), mode: "turn", turn: .6, sway: .012, shadow: "drop", shadowOffset: [.04, -.03, -.05], tint: SHADE_IN },
     { frame: "snake", position: [3.45, 0, -4.7], height: 1.2, yaw: Y(-60), mode: "turn", turn: .55, sway: .015, shadow: "ground", tint: SHADE_IN },
     // phase 11: the shop's painted clutter (life, not props: nothing here is interactive): cuttings rooting in a jar on the counter,
-    // storage boxes and a rolled poster on the staff-picks unit and in the front corner, hand-written notes taped to the CD shelf's end
+    // storage boxes and a rolled poster on the staff-picks unit (nothing new on the floor: the aisles stay walkable), hand-written notes taped to the CD shelf's end
     { frame: "cuttings", position: [1.76, 1.02, -3.5], height: .26, yaw: Y(-8), mode: "turn", turn: .6, sway: .004, shadow: "ground", shadowSize: [.16, .07], tint: SHADE_IN },
     { frame: "boxes", position: [3.22, 2.2, -5.27], height: .62, yaw: 0, mode: "turn", turn: .5, sway: 0, shadow: "drop", shadowOffset: [.05, -.03, -.06], tint: SHADE_IN },
-    { frame: "boxes", position: [-3.42, 0, 3.47], height: .6, yaw: Y(90), mode: "turn", turn: .5, sway: 0, shadow: "ground", shadowSize: [.6, .3], tint: SHADE_IN, flip: true },
     { frame: "notes", position: [3.52, 1.32, -2.135], height: .26, yaw: 0, sway: 0, shadowOffset: [.02, -.02, -.008], tint: SHADE_IN }
   ];
 }

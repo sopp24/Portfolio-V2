@@ -194,6 +194,28 @@ these as "no regression", not as a gain; the transferred bytes are the reliable 
 - **WebGL context loss** shows the 2D collection (existing path, re-tested with `WEBGL_lose_context`); animation time stays clamped after
   a hidden tab.
 
+## Pure painted background (phase 11)
+
+Medium, 1280x720, SwiftShader probe (one full frame; CPU submit cost, not a frame rate):
+
+| View | Phase 10 | Phase 11 |
+| --- | --- | --- |
+| home: draws / triangles | 257 / 71.8 k | 245 / 70.3 k |
+| home: render CPU median | 2.3 ms | 1.7-2.8 ms (run-to-run noise) |
+| left / right / front: draws | — | 144 / 194 / 87 |
+
+- **Painted lightmaps cost nothing per frame, and save ALU**: the painter's ramp, colour shift, bounce glow, corners, wear and edge
+  highlights are baked into the atlases offline (`paint_light.py`); the lightmapped materials no longer run the cel-ramp function per
+  pixel (they multiply the texel). The painted atlases compress better: `lightmap-2k.webp` 380 → 271 KB, `lightmap-1k` 158 → 116 KB, exterior 122 → 105 KB.
+- **Six 3D potted plants → paper cards**: about 3 draws each (pot, soil, leaf instances) leave; the cards join the existing instanced
+  layers (no new draw). Net −12 draws on the home view.
+- **Haze + hand wobble** (grade pass, medium / high): one depth tap and two value-noise lookups for the wobble, one extra colour tap where
+  it applies, the haze reuses the ink's depth read. No new pass, no new render target.
+- **Low tier sky**: the per-pixel painted sky now also runs on low: +2-10 % of a street frame under SwiftShader (178 → 182-197 ms; noise),
+  nothing inside the shop except through the windows (the dome draws after the opaque scene).
+- **Payload**: baked shop 2.28 → **2.14 MB** (medium / high), 1.40 → 1.34 MB (low); decor sprites 351 → **387 KB** (four new frames,
+  budget 400 KB).
+
 ## Image quality at no per-frame cost (phase 4)
 
 - **Temporal anti-aliasing at rest** (medium, `quality.taa`, `postfx.js`). The camera stands still most of the time (it only turns and

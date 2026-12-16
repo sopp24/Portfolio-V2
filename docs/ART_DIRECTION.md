@@ -392,3 +392,48 @@ What makes it, from the most to the least important:
 Low tier: painted textures, the cel bands (part of the material shader), the sky, the paper cutouts (half-size atlas) and the grade; no edge
 pass, no smoothing, no beams or dust. Rules kept: no real album cover, artist, brand, logo or person; all artwork original; covers, signs
 and text crisp (the cutouts sit clear of the covers and the fascia lettering); `src/data/*` unchanged.
+
+## 12. Phase 11: pure painted background, light 3D (environment)
+
+> Status: implemented (December 2026). The owner asked to "rework the decor: pure painted-anime background with light 3D" and chose: **keep
+> free walking, but the whole decor reads as a hand-painted background painting**: light and shadow painted into the surfaces, softened
+> forms, details painted rather than modelled, the 3D only felt when you move. Style only: no character, creature, building, prop, frame
+> or logo of any film or studio; no real brand, artist or cover.
+
+What changed, from the most to the least important:
+
+1. **Painted light, offline** (`scripts/blender/paint_light.py`, `build_shop.py --stage paint`). The denoised bake is repainted in the
+   atlas with the scene's geometry at hand (every texel knows its world position, normal and grain direction, rasterized from the
+   exported GLB), so every pattern is computed in world space and runs seamlessly across UV islands:
+   - **tonal masses**: a little plain smoothing (bake noise), then an edge-aware smoothing inside each planar face: the insides of the
+     masses even out, their shapes stay;
+   - **the painter's ramp** of phase 9 (shadow / half / lit bands with tints) is folded in, its band edges wobbling in world space (hand
+     drawn, not iso-lines). Shade is cool but not lilac (the bake's violet sky fill is kept at 60 %), half tones warm-neutral, sun warm;
+   - **brush marks**: soft dabs along each surface's grain (broad 38 x 13 cm strokes on walls, floor and ceiling, small ones on the
+     furniture), each stroke a little warmer or cooler, plus a slow warm / cool drift;
+   - **painted bounce**: a coarse voxel splat of the sun patches, blurred: a warm glow on whatever stands next to them;
+   - **atmosphere**: warm light near the storefront, the room's junctions (wall / wall, wall / floor, wall / ceiling) darker and cooler,
+     the back of the shop and the ceiling a step darker (the ceiling now sits in shadow, as painters leave it);
+   - **painted wear**: soft mottled washes on the plaster, a grimy warm band where the walls meet the floor (its top edge wavers), dirt
+     along the floor's edges and sparse scuffs;
+   - **painted edges**: a warm highlight along every convex hard edge of the furniture and joinery (crates, stands, shelves, beams,
+     storefront frames, sills, brick reveals), broken by noise like a dry brush: no geometry, no extra draw.
+   The runtime only multiplies the painted atlas (`shop.json lightmap.painted.headroom`): the per-pixel cel ramp of the lightmapped
+   materials is gone (the records' light volume keeps the runtime ramp with the same values). Same for the exterior atlas.
+2. **Painted surfaces** (`build_shop.py make_textures`, `paint.py PRESETS`): the circle-tile floor no longer dominates (a dusty rose-brown
+   motif close in value to warm cement, soft painted edges, worn through where feet pass, each tile a slightly different hand-mixed tone,
+   less photo grain, matt); plaster in soft mottled washes (fewer faceted dabs); the ceiling grid painted soft instead of a crisp T-bar.
+3. **Soften the 3D** (runtime): painted metal (metalness x .4 on the baked materials, glass unchanged), the floor matt (only a faint
+   sheen), the fluorescent tubes a warm painted glow (2.3 instead of 3.2) instead of hard white strips. Post (`postfx.js`, medium / high,
+   needs the depth texture): **painted aerial perspective** (the back of the shop and the far street melt into a warm light haze;
+   `quality.paint.haze`) and a **hand wobble** (`paint.wobble`, 1.3 px): the decor is sampled through a small offset field anchored in the
+   world, so long straight CG edges waver like brush lines, stable while walking; text, covers, signs, neon lettering, characters and paper
+   cards are never displaced (mask). Smoothing (Kuwahara) and paper tooth are a little stronger.
+4. **Painted extras** (paper cutouts, `decor_sprites.py` + `greenery.js`): storage boxes and a rolled poster on the staff-picks unit,
+   hand-written notes taped to the CD shelf's end (squiggles, never letters), cuttings rooting in a jar on the counter, a striped cushion
+   on the street bench. The baked shop's six procedural 3D potted plants (glossy lathe pots and leaf quads) are painted paper plants now
+   (the 3D ones come back only if the atlas fails); nothing new stands on the floor (the aisles stay walkable). Sunbeams and dust motes
+   (medium / high) are unchanged. **Sky**: the per-pixel painted sky of phase 10 now also draws on low (crisp from the street).
+
+Low tier: the painted lightmaps, textures and cutouts, the painted sky; no haze, wobble or smoothing (no depth texture).
+Not done: rounder silhouettes in the geometry (bevels would need a re-bake and more triangles; the painted edges carry it).
