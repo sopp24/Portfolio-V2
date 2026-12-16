@@ -474,9 +474,14 @@ phase 12 (section 13).
 4. **Painted glints**: window glass (baked `x_glass`; the storefront glass already had its painted sheen) gets a soft diagonal streak in
    world space instead of a mirror reflection; vinyl faces (records in hand, the turntable) get two soft wedges of light at right angles
    to the viewer, which stay put while the disc spins (`records.js paintedDiscGlint`); their clearcoat is turned down to a hint.
-5. **Outside**: the brick is a painted brick (a warm wash with only some bricks drawn, broken mortar strokes: `exterior.py`); the plane
-   tree's foliage is lush painted clumps (three greens, lit rims); bigger cumulus; a distant painted town (two hazy layers of roofs,
-   chimneys and tree clumps) on the horizon down the street (`sky.js`, no extra draw).
+5. **Outside**: the brick is a painted brick (a warm terracotta wash with only some bricks drawn, broken mortar strokes, a little soot:
+   `exterior.py`); the plane tree's foliage is lush painted clumps (four greens, lit upper rims); taller, wider cumulus; a distant painted
+   town (two hazy blue-violet layers of roofs, chimneys and rounded tree masses, warmer toward the sun, the haze thickening toward the
+   ground) on the horizon down the street (`sky.js`, in the sky shader: no extra draw, no texture).
 6. **Low tier parity**: the warm aerial haze rides in the materials' fog on low (`quality.lowHaze`, no extra pass).
 7. **Records in the crates**: the light volume's runtime ramp is a gentle one now (`PAINT_LIGHT.volume`: warm light / teal shade over the
    continuous light, no cel bands), so a sleeve moving in the hand never steps from band to band.
+
+Not done in phase 12 (next candidates): the wood planks are still the painted-photo grain (no brush-stroke planks with darker painted
+gaps, no colour-pencil detail layer); the filter runs on the raw frame while the camera moves (the TAA only resolves at rest), so it
+is calm at rest and slightly livelier in motion; low has no filter (painted textures, painted lightmaps and the haze in the fog only).

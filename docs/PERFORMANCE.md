@@ -216,6 +216,41 @@ Medium, 1280x720, SwiftShader probe (one full frame; CPU submit cost, not a fram
 - **Payload**: baked shop 2.28 → **2.14 MB** (medium / high), 1.40 → 1.34 MB (low); decor sprites 351 → **387 KB** (four new frames,
   budget 400 KB).
 
+## Painted film background (phase 12)
+
+Medium, 1280x720, SwiftShader probe (one full frame; CPU submit cost, not a frame rate):
+
+| View | Phase 11 | Phase 12 |
+| --- | --- | --- |
+| home: draws / triangles | 245 / 70.3 k | 247 / 73.6 k |
+| left / right / counter: draws | 144 / 194 / — | 146 / 205 / 204 |
+| left / right / counter: triangles | 56.6 k / 57.6 k / — | 59.9 k / 60.8 k / 64.7 k |
+| home: render CPU median | 2.8 ms | 2.5 ms |
+
+- **Bevels** (`shoplib.py bevel_faces`): +3.3 k triangles on the home view, no extra draw (same merged meshes). GLB 374 → 454 KB
+  (normals and the extra vertices; metal kept sharp, boards round their top edges only, the upper facade stays sharp to hold it there).
+- **The painting filter** (`postfx.js createPaintPass`, medium / high): two half-resolution passes (structure tensor 8 taps; the
+  anisotropic Kuwahara: at most ~29 taps inside the oriented ellipse, `AKF_R` 3 on medium, 4 on high) and a 4-tap edge-aware upsample in
+  the grade; it replaces the grade's former full-resolution 16-tap Kuwahara. Skipped under depth of field (the chat zoom). Measured with
+  `gl.readPixels` after each frame (median of 9, SwiftShader at 1280x720, software rasterised, so every pixel costs CPU):
+
+  | | frame, filter off | frame, filter on | filter |
+  | --- | --- | --- | --- |
+  | medium (home / left / right / counter) | 582 / 671 / 599 / 636 ms | 1263 / 1345 / 1287 / 1326 ms | ~+680 ms |
+  | high | 908 / 1093 / 965 / 1137 ms | 1712 / 1968 / 1886 / 1974 ms | ~+800-920 ms |
+  | low (no filter) | 290 / 259 / 280 / 309 ms | — | — |
+
+  On SwiftShader the filter roughly doubles a medium frame, which is why low (the software-GPU tier the governor falls to) has none.
+  On a hardware GPU it is ALU-bound at half resolution: at 1920x1080 that is 0.52 M pixels x ~29 taps, about 1-2 ms on a mid-range
+  GPU (an estimate from the tap count; no hardware GPU was available here to measure it). The governor still drops to low if a
+  device cannot hold the frame.
+- **Painted glints** (glass streak, vinyl wedges): a few ALU in the existing material shaders, no texture, no draw.
+- **Distant town** in the sky shader: evaluated only below 7 degrees of elevation (a handful of hashes and value-noise lookups, two
+  layers); street frame cost within run-to-run noise.
+- **Low haze**: three.js fog on the baked materials (`quality.lowHaze`), no pass.
+- **Payload**: baked shop 2.14 → **2.09 MB** (medium / high; the painted lightmaps compress better), 1.34 → **1.38 MB** (low, budget
+  1.4 MB); GLB 374 → 454 KB.
+
 ## Image quality at no per-frame cost (phase 4)
 
 - **Temporal anti-aliasing at rest** (medium, `quality.taa`, `postfx.js`). The camera stands still most of the time (it only turns and

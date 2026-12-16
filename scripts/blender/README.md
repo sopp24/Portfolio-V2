@@ -48,9 +48,19 @@ warm highlights on every convex hard edge of the furniture and joinery. The texe
 the runtime only multiplies. `--stage paint` repaints the cached bake (`.cache/lightmap-denoised.npy`, `lightmap-ext-denoised.npy` or
 `.exr`, `shop-raw.glb`) in under a minute; the full build calls it after the export. The light volume keeps its runtime ramp.
 
+Phase 12 (§13): **real roundness**. `Builder.box` / `prism` route the materials in `bevel_mats` (inside: wood, dark wood, beige plastic;
+outside: paints, frames, stone) through `shoplib.bevel_faces` (bmesh bevel, 1 or 2 segments, radius 22 % of the smallest dimension,
+0.5-1.5 cm): the original faces keep flat normals and the round gets normals that start from the faces it joins (custom split normals,
+stored in the corner attribute `cn` until the weld). Thin boards and small pieces round only the edges around their top faces;
+`X.bevel = False` turns it off for a block (the upper facade windows); `B.jitter(pivot, yaw, lean, offset)` gives a few millimetres of
+hand-built irregularity to the visual meshes (crates, storage boxes; colliders and anchors are built separately). Lightmap islands now
+take the texel density of their largest face, so a rounded edge does not shrink its board's island. The palette was re-graded in
+`paint_light.py RAMPS` (warm cream light, blue-green shade, violet corners) and the brick is a designed painted brick (`exterior.py`).
+
 Options of `build_shop.py` (after `--`): `--lightmap 2048|1024` (the interior atlas; the exterior one is half of it unless
 `--lightmap-ext N`), `--samples N` (bake samples; the exterior and the volume take 2/3 of it unless `--volume-samples N`),
-`--stage textures|paint|preview|all`, `--preview home,counter,left,right,back,front,intro,street` (Cycles renders of those views into
+`--stage textures|paint|preview|scene|glb|all` (`scene` builds the scene and logs the triangles per object; `glb` also unwraps and exports
+`.cache/shop-test.glb`, to measure the GLB size of a geometry change without baking), `--preview home,counter,left,right,back,front,intro,street` (Cycles renders of those views into
 `.cache/preview-*.png`, for look development).
 
 The build is deterministic: fixed seeds for every random choice and for Cycles; same inputs, same outputs (up to the denoiser's float noise).
