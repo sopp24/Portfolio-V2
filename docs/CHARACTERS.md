@@ -31,10 +31,14 @@ character and tier (`assets/sprites/characters/<id>.json|.webp`, `<id>.low.*` at
 | `shopkeeper` | front, 3/4, back | idle (3, breathing; talk mouths a/i/u/e/o + blink), wave (2), talk (2), sort a stack (2) + look up between two sleeves (`sortup`), wipe a record (2), put a record on the deck (2); hi bust for idle / wave / talk |
 | `visitor-a`, `visitor-b` | 3/4 front, 3/4 back (+ front for talk) | walk cycle (6), stand (2, breathing), look up at the shelves, glance round, nod, dig through a crate (3), pull a record out, read its back (the sleeve turned round), talk to the visitor (2, front, mouths + blink; A: hand at pocket / hand through his hair, B: hand on hip / waving) |
 | `walker-a/b/c` | side (8 walk), 3/4 front and 3/4 back (6 walk each) | the street passers-by (150 px/m, 60 px/m on low) |
+| `walkin-a` (phase 13) | 3/4 front, 3/4 back | the walk-in: walk cycle (6), stand (2), look up, dig (2), hold a record up (`read`), hold it out over the counter (`give`), nod (150 px/m, 57 px/m on low; lazy) |
 
-Payload (phase 12 bake): **1.18 MB** for medium / high (of which the 127 KB chat bust is lazy), **489 KB** on low (budget 1.2 MB / 500 KB,
-enforced by `tests/cutout.test.mjs`; the low tier is encoded at webp quality 0.55, the customers' low sheets at 0.46 scale and the walkers'
-at 0.36 to make room).
+The shopkeeper's sheet also has **serve0 / serve1** (phase 13: takes the record held out over the counter, slips it into a plain kraft
+paper bag), front and 3/4.
+
+Payload (phase 13 bake): **1.34 MB** for medium / high (of which the 127 KB chat bust and the 129 KB walk-in sheet are lazy), **556 KB**
+on low (budget 1.35 MB / 560 KB, enforced by `tests/cutout.test.mjs`; the low tier is encoded at webp quality 0.55, the customers' low
+sheets at 0.46 scale, the walk-in's at 0.38 and the walkers' at 0.36 to make room). Phase 12 was 1.18 MB / 489 KB.
 with `?chars=3d` or if a sheet fails to load).
 
 **Runtime (`src/scene/cutout.js`, pure logic in `cutout-logic.js`).** One alpha-tested quad per character: a cylindrical billboard in the
@@ -138,6 +142,53 @@ age), never the real people's features; no names anywhere; no logos; no studio c
   bust); the cel snap's shadow tone is [0.53, 0.53, 0.69] (was [0.72, 0.7, 0.84]).
 * **Budget**: the low tier draws the customers at 0.46 (not 0.5) scale and the walkers at 0.36 (was 0.4), and encodes a notch harder
   (webp quality - 0.25): 489 KB on low, 1.18 MB on medium / high.
+
+## Shop life: the walk-in, small details, in-betweens (phase 13)
+
+**The walk-in** (`behavior-core.js` `createWalkIn`, pure, `tests/walkin.test.mjs`; wired in `people.js`). Every few minutes (the first
+35-70 s into the visit, then every 140-280 s; seeded; one at a time; the clock only runs while the visitor is in the shop) a passer-by
+walks along the pavement, turns into the doorway, **pushes the door** (it swings open, the door sound with its bell) and steps in. Inside
+it is an ordinary shopper (`createShopper` with `maxVisits` 1-2: the same spots, reservations, lanes, right of way - it yields to the
+regulars and to the visitor). Then 60 % of the time it **buys**: walks to the pay point in front of the counter's left end (beside the
+chat's sight line), the counter spot reserved; the shopkeeper turns to it (his card turns a little towards the customer), takes the record
+(`serve0`; the walk-in holds it out, `give`), slips it into a bag (`serve1`, a paper rustle), rings it up (the register) and waves
+goodbye while the walk-in nods and leaves. If he is busy greeting or talking to the visitor it waits, and gives up after 22 s. It leaves
+through the door (open again, shut behind it) and walks off down the street, either way.
+* Modes: `away -> street-in -> door-in -> browse -> (to-counter -> pay ->) to-door -> door-out -> street-out -> away`; `events` (spawn,
+  door, enter, buy, paid, exit, gone, abort) drive the sounds and the door.
+* **No deadlock with the visitor in the doorway**: the doorway is walked in a straight lane (its middle, or the half away from the visitor
+  standing there, 0.42 m off the middle); coming in, a visitor in that lane or just inside the door makes it wait, then (after 7 s) change
+  its mind and walk on; going out, the shopper part of the way ends as near the door as the visitor leaves room for, and the last metres
+  are scripted: it waits for the visitor to move, then squeezes past (0.34 m instead of 0.45 m); after 40 s it walks out regardless of
+  the visitor (still round the furniture). Tested with the visitor standing at nine places in and around the doorway, stepping in while it
+  leaves, and pacing across it.
+* Not talkable (no pick proxy, no talk drawings: the budget); not under prefers-reduced-motion (like the street walkers). Its root exists
+  from the start (world.js counts it among the characters: the walking visitor steps round it, the floor mirror skips it); its card and
+  sheet load 4 s after the visitor is first inside, never before the first paint. Outside, its card takes the street's daylight tint.
+* **The door** (`people.js` `updateDoor`, room.js listens for the window event `sidea:door` `{ open }`: the door leaves only, the OPEN sign
+  keeps the shop's state). It opens for the walk-in (1.8 m from the door) and for the visitor walking up to it (1.3 m), and swings shut 1.1 s
+  after nobody needs it; the visitor's own way in (world.js opens doors and sign together) shuts behind them 3.5 s after they are inside.
+  When the visitor is outside, world.js owns the door again.
+
+**Small life details** (pure helpers in `behavior-core.js`, tested in `tests/walkin.test.mjs`).
+* `createNotice`: a regular at a rack looks up at the visitor (`glance`) when they come within 1.7 m, for 1.1-1.9 s, then not again until
+  they have stepped away (> 2.4 m) and 14-30 s have passed.
+* `createGroove`: while a record plays (the shopkeeper's `beat`), now and then (every 14-38 s, 2.6-5.2 s long, seeded per customer) a
+  regular standing at a rack nods on the beat (`nod`) or taps a foot (the card bobs 0.9 %), each on its own phase.
+* `createMeeting`: every 80-170 s (first after 35-70 s), when A is busy at a rack, B walks over to a free point beside it (0.74 m along the
+  rack, never near the visitor), turns to A and holds up the record she found (`read`: the cover towards A); A turns to her and nods
+  (`engage(x, z, { act: "nod" })`); 3.4-5.2 s later both carry on. Called off if the visitor talks to either of them.
+* The shopkeeper's "deck" chore is changing the record on the turntable: lifts it off, lowers the next one, the needle drops (heard near).
+* Shopper additions: `goTo(x, z, yaw, { act })` / `clearGoal()` (walking to a point that is not a rack: no booking, no visit; mode
+  `arrived`), `maxVisits` (mode `done`), `engage(..., { act })`.
+
+**In-betweens** (`cutout.js` + `cutout-logic.js` `phaseBlend` / `loopBlend` / `poseFade`, tested in `tests/cutout.test.mjs`). The card
+draws two drawings at once and cross-fades them: where both are paper their colours mix, where only one is a 4 x 4 dither dissolves it
+(still alpha-tested: no blending, no sorting). Within a loop the next drawing dissolves in over the middle 45 % of each step (walks: the
+step between two of the six drawings becomes a short in-between; timed loops - idle breathing, digging, wiping - hold their drawing, then
+dissolve into the next as the step ends); a pose change (stand -> dig, dig -> pull, a glance) fades the old drawing out over 0.14 s. Not
+while the paper flips (the flip is the transition), not on the chat's hi bust, not while a mouth or blink patch shows. The card's quad
+covers both drawings (their union rectangle); no new drawings, no extra draw call, two more texture reads per pixel.
 
 ## Why this pipeline
 

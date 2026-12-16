@@ -72,3 +72,38 @@ export function phaseFrame(count, phase) {
   const u = ((phase / (Math.PI * 2)) % 1 + 1) % 1;
   return Math.round(u * count) % count;
 }
+
+// ------------------------------------------------------------------------------------------------ in-betweens (phase 13)
+// A hand-animated film rather than a slideshow: between two drawings of a loop the card cross-fades over the middle `width` of the step
+// (0: no in-between, the nearest drawing; 1: a continuous blend). { a, b, t }: show drawing a, blended towards b by t (0..1, eased).
+const smooth01 = (x) => { const u = Math.min(1, Math.max(0, x)); return u * u * (3 - 2 * u); };
+function blendStep(f, width) {
+  if (!(width > 0)) return f < 0.5 ? 0 : 1;
+  const w = Math.min(1, width);
+  return smooth01((f - (0.5 - w / 2)) / w);
+}
+/** The in-between of a phase-driven loop (the walks): drawings a, b = a + 1 and the blend t (consistent with phaseFrame at width 0). */
+export function phaseBlend(count, phase, width = 0.5, out = {}) {
+  if (!(count > 1) || !Number.isFinite(phase)) { out.a = 0; out.b = 0; out.t = 0; return out; }
+  const u = (((phase / (Math.PI * 2)) % 1) + 1) % 1 * count;
+  const k = Math.floor(u);
+  out.a = k % count; out.b = (k + 1) % count; out.t = blendStep(u - k, width);
+  return out;
+}
+/** The in-between of a timed loop (consistent with loopFrame: a = loopFrame(time), b = the next drawing it plays). */
+export function loopBlend(count, time, fps, pingPong = false, width = 0.5, out = {}) {
+  if (!(count > 1) || !(fps > 0) || !Number.isFinite(fps)) { out.a = 0; out.b = 0; out.t = 0; return out; }
+  const u = Math.max(0, Number.isFinite(time) ? time : 0) * fps;
+  const k = Math.floor(u);
+  out.a = loopFrame(count, k / fps + 1e-9, fps, pingPong);
+  out.b = loopFrame(count, (k + 1) / fps + 1e-9, fps, pingPong);
+  // the last part of each step only (the drawing holds, then dissolves into the next one as the step ends: timed loops are slow)
+  const w = Math.min(1, Math.max(0, width));
+  out.t = w > 0 && out.a !== out.b ? smooth01((u - k - (1 - w)) / w) : 0;
+  return out;
+}
+/** The short cross-fade when a character changes pose (dig -> pull, stand -> walk): the old drawing's share, 1 -> 0 over `duration`. */
+export function poseFade(t, duration = 0.14) {
+  if (!(duration > 0) || !(t < duration)) return 0;
+  return 1 - smooth01(Math.max(0, t) / duration);
+}

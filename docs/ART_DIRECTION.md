@@ -183,6 +183,18 @@ They walk past in profile and turn through three-quarter drawings (front when co
 - The shopkeeper's face stays readable while he works (head only slightly lowered, looking up between sleeves); his talking mouth is
   drawn bigger, with teeth and a warm lip rim so it reads under the beard.
 
+### 6.6 Shop life (phase 13)
+- **The walk-in**: now and then a passer-by comes in from the street, a young man in 1980s everyday clothes (a navy knit jumper with a
+  brick-red yoke and a thin cream stripe, light stone-wash jeans, white trainers, dark hair with volume on top). Original generic face,
+  plain colours, no logo or lettering, nobody real. Drawn like the regulars (three-quarter drawings, the larger head), a little lighter
+  (150 px/m). He pushes the door, browses a rack, sometimes buys a record (the shopkeeper takes it, slips it into a plain kraft paper bag,
+  rings it up, waves) and walks off down the street.
+- **Small, varied, never in sync**: a regular looks up when the visitor comes close; nods or taps a foot to the record now and then; B
+  sometimes walks over to show A a record she found, A turns to her and nods; the shopkeeper changes the record on the deck.
+- **Movement like a hand-animated film**: between two drawings the card cross-fades (colours mix where both drawings are paper, a fine
+  dither elsewhere), so a walk step or a breath is an in-between rather than a cut, and a change of pose is a quick dissolve; the paper
+  flip stays the transition between views.
+
 ## 7. Definition of done (visual)
 
 - Side-by-side with the owner's target renders (`images/35, 27, 28, 30`), the shopkeeper shows the same outfit, finish and silhouette at the hero zoom (chat focus) and still reads well at shop distance; the faces are original. The customers read at shop distance (denim jacket + check shirt + red-panel sneakers; mustard blazer + white tank + light jeans + big curly hair).

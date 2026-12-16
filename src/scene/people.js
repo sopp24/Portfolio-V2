@@ -1,13 +1,17 @@
-// The people of the shop: the shopkeeper (interactive AI host) and two customers.
+// The people of the shop: the shopkeeper (interactive AI host), two customers (the regulars) and, now and then, a walk-in from the street
+// (phase 13).
 // Phase 9b: by default they are DRAWN paper cutouts (cutout.js: sheets of drawings baked by scripts/sprites from the rigged 3D characters,
 // Paper Mario style: billboards that flip between front / three-quarter / side / back drawings). The rigged 3D characters (scripts/characters,
 // character.js) are kept behind `?chars=3d`; if neither can be loaded the procedural fallback in people-legacy.js keeps the shop alive.
 import * as THREE from "three";
-import { SHOPKEEPER_POS, ROOM, WALL_UNIT, WALL_RUNS, CD_RACK, CAMERA, FOOTPRINTS } from "./layout.js";
+import { SHOPKEEPER_POS, ROOM, WALL_UNIT, WALL_RUNS, CD_RACK, CAMERA, FOOTPRINTS, FRONT } from "./layout.js";
 // phase 10 (load diet): the rigged 3D characters and the procedural fallback are loaded only when used (`?chars=3d`, or no drawings)
 const loadCharacter = async (...args) => (await import("./character.js")).loadCharacter(...args);
 import { loadSheet, createCutout, setCutoutCamera, setCutoutTier, createContactShadow } from "./cutout.js";
-import { createRng, buildNavGraph, spotsFromColliders, createSpotBook, createShopper, keeperNext } from "./behavior-core.js";
+import {
+  createRng, buildNavGraph, spotsFromColliders, createSpotBook, createShopper, keeperNext, insideBox, yawOf, turnToward,
+  createWalkIn, createMeeting, createNotice, createGroove, WALKIN
+} from "./behavior-core.js";
 import { buildTalkLines, createTalkBook, resolveLine, lineTimes, walkedAway, TALK } from "./talk-core.js";
 import { createBubble } from "./bubble.js";
 import { labelOf } from "./layout.js";
@@ -222,10 +226,25 @@ function ambientSound(camera, camPos, x, z, name, elapsed) {
   ambientState.last = elapsed;
   emitSound(name, { gain: sp.gain * AMBIENT.gain, pan: sp.pan, rate: 0.94 + Math.random() * 0.12, ambient: true });
 }
+// Phase 13: the shop's events heard from where they happen (a door, the register): spatial like the ambient sounds, but never throttled
+// (they are rare) and heard from further away (the whole shop)
+function placeSound(camera, camPos, x, z, name, { near = 1.5, far = 11, gain = 1 } = {}) {
+  if (!camera || !camPos) return;
+  const m = camera.matrixWorld.elements;
+  ambListener.x = camPos.x; ambListener.z = camPos.z; ambListener.rx = m[0]; ambListener.rz = m[2];
+  const sp = spatial(ambListener, { x, z }, { near, far });
+  if (sp.gain < 0.03) return;
+  emitSound(name, { gain: sp.gain * gain, pan: sp.pan, rate: 0.96 + Math.random() * 0.08, ambient: true });
+}
+// What the shopkeeper and the customers share (phase 13): the music (the customers nod along), the walk-in waiting at the counter (the
+// shopkeeper serves it). Set by the updates (the shopkeeper's runs first, world.js), read by the other one.
+const SHOP_LIFE = { beat: 0, walkIn: null, keeper: null };
+const SERVE = { look: 0.5, take: 2.1, bag: 4.3, bye: 1.3, turn: 3.0 };
 const SORT_LOOK = { every: 3.4, hold: 1.1 };
 function updateDrawnShopkeeper(rig, dt, elapsed, { greeting = false, talking = false, beat = 0, cameraPosition = null } = {}) {
   const c = rig.cutout;
   dt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
+  SHOP_LIFE.beat = beat; SHOP_LIFE.keeper = rig;
   rig.greeting += ((greeting ? 1 : 0) - rig.greeting) * (1 - Math.exp(-8 * dt));
   rig.talking += ((talking ? 1 : 0) - rig.talking) * (1 - Math.exp(-8 * dt));
   const life = rig.life || (rig.life = { act: "idle", t: 0, dur: 2 + Math.random() * 3, rng: createRng(5), attend: 0 });
@@ -240,8 +259,33 @@ function updateDrawnShopkeeper(rig, dt, elapsed, { greeting = false, talking = f
   }
   // a short delay before he goes back to his chores
   life.attend = attend ? 1.5 : Math.max(0, life.attend - dt);
+  // phase 13: a walk-in waits at the counter with a record: he turns to it, takes the record, slips it into a bag, rings it up, waves
+  // goodbye (not while greeting or talking to the visitor: the walk-in waits, or gives up after a while)
+  const wi = SHOP_LIFE.walkIn, ws = wi?.state;
+  const serving = !!ws && ws.wantsServe && ws.mode === "pay" && rig.greeting < 0.5 && rig.talking < 0.5 && c.has("serve0");
+  life.serveT = serving ? (life.serveT || 0) + dt : 0;
+  if (!serving) life.bagged = false;
+  if (!serving && life.sold) { life.bye = SERVE.bye; life.sold = false; }
+  life.bye = Math.max(0, (life.bye || 0) - dt);
+  // he turns a little towards whoever he serves (the card's facing; the drawing follows the camera's angle)
+  const baseYaw = rig.baseYaw ?? (rig.baseYaw = c.root.rotation.y);
+  rig.root.getWorldPosition(keeperTmp);
+  const wantYaw = serving || life.bye > 0 ? Math.max(-1.0, Math.min(0.6, yawOf((ws?.x ?? keeperTmp.x) - keeperTmp.x, (ws?.z ?? keeperTmp.z + 1) - keeperTmp.z))) : baseYaw;
+  c.root.rotation.y = turnToward(c.root.rotation.y, wantYaw, SERVE.turn * dt);
   if (rig.greeting > 0.5) c.play("wave", 5.5);
   else if (rig.talking > 0.5) c.play("talk", 1.6);
+  else if (serving) {
+    const t = life.serveT;
+    if (t < SERVE.look) c.play("idle", 1.3, { pingPong: true });
+    else if (t < SERVE.take) { c.setPose("serve0"); wi.serve("take"); }
+    else if (t < SERVE.bag) {
+      if (!life.bagged) { life.bagged = true; placeSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "sleeve-rustle", { gain: 0.8 }); }
+      c.setPose("serve1"); wi.serve("bag");
+    } else {
+      if (!life.sold) { life.sold = true; placeSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "register", { gain: 0.75 }); }
+      c.play("idle", 1.3, { pingPong: true }); wi.serve("done");
+    }
+  } else if (life.bye > 0) c.play("wave", 5.5);
   else if (life.attend > 0 || !c.has("sort0")) c.play("idle", 1.3, { pingPong: true });
   else {
     life.t += dt;
@@ -255,7 +299,13 @@ function updateDrawnShopkeeper(rig, dt, elapsed, { greeting = false, talking = f
       else c.play("sort", 1.25 + 0.3 * Math.sin(elapsed * 0.7));
     }
     else if (life.act === "wipe") c.play("wipe", 2.6, { pingPong: true });
-    else if (life.act === "deck") c.setPose(life.t < life.dur * 0.55 ? "deck0" : "deck1");
+    else if (life.act === "deck") {
+      // phase 13: changing the record on the deck: lifts it off, lowers the next one, the needle drops (heard when near)
+      const lower = life.t >= life.dur * 0.55;
+      if (lower && !life.dropped) { life.dropped = true; rig.root.getWorldPosition(keeperTmp); placeSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "needle-drop", { near: 1.2, far: 6.5, gain: 0.55 }); }
+      if (!lower) life.dropped = false;
+      c.setPose(lower ? "deck1" : "deck0");
+    }
     else c.play("idle", 1.3, { pingPong: true });
   }
   c.setFace(driveFace(rig.face, dt, elapsed, rig.talking > 0.5));
@@ -382,17 +432,135 @@ function buildDrawnCustomers(ctx, ca, cb) {
     cut.root.position.set(anchor.x, 0, anchor.z);
     cut.root.rotation.y = key === "a" ? at.aYaw : at.bYaw;
     // `char.root` keeps the 3D contract (world.js: the walking visitor steps round them, the floor mirror leaves them out)
-    const entry = { key, char: { root: cut.root }, cutout: cut, kind, face: {}, shopper, pos, env: { player: null, others: [] }, cfg, act: null, actT: 0, proxy: null };
+    const entry = { key, char: { root: cut.root }, cutout: cut, kind, face: {}, shopper, pos, env: { player: null, others: [] }, cfg, act: null, actT: 0, proxy: null,
+      // phase 13: looking up at the visitor who comes close, nodding / tapping a foot to the music (seeded, each its own rhythm)
+      notice: createNotice({ rng: createRng(cfg.seed + 101) }), groove: createGroove({ rng: createRng(cfg.seed + 202) }), baseScale: cfg.scale };
     cut.root.userData.life = entry;   // debugging / tests/visual: the customer's state machine
     if (shopper) entry.proxy = addCustomerProxy(ctx, cut.root, key);
     list.push(entry);
   }
   // each one sees the other (persistent objects: no allocation per frame)
   list[0].env.others.push(list[1].pos); list[1].env.others.push(list[0].pos);
-  list.life = { spots, graph, camera: ctx.camera || null, player: { x: 0, z: 0 }, tmp: new THREE.Vector3() };
+  list.life = { spots, graph, camera: ctx.camera || null, player: { x: 0, z: 0 }, tmp: new THREE.Vector3(), inside: 0, door: createDoorState() };
   list.talk = createTalk(ctx, list);
   for (const cu of list) if (cu.proxy) cu.proxy.userData.talk = list.talk.handle(cu);
+  // phase 13: B now and then shows A a record (a brief two-person moment)
+  const isFree = (x, z) => !graph.boxes.some((b) => insideBox(x, z, b)) && (!graph.bounds || (x > graph.bounds.x0 && x < graph.bounds.x1 && z > graph.bounds.z0 && z < graph.bounds.z1));
+  if (list[0].shopper && list[1].shopper) list.life.meeting = createMeeting({ shower: list[1].shopper, viewer: list[0].shopper, rng: createRng(41), isFree });
+  // phase 13: the walk-in (not under reduced motion: like the street walkers, it only adds busyness). Its card and sheet come later
+  // (loadWalkIn); its root exists now, so world.js counts it among the characters (the walking visitor steps round it, the mirror skips it)
+  if (!ctx.reducedMotion && spots.length) {
+    const w = buildWalkIn(ctx, { graph, spots, book, colliders });
+    list.push(w);
+    for (const cu of list) if (cu !== w) { cu.env.others.push(w.pos); w.others.push(cu.pos); }
+    list.life.walkIn = w;
+  }
+  for (const cu of list) cu.char.root.userData.shop = list.life;    // debugging / tests/visual: the shop's shared life (the meeting, the door)
   return list;
+}
+
+// ---------------------------------------------------------------------------------------------
+// the walk-in (phase 13)
+// ---------------------------------------------------------------------------------------------
+// Every few minutes (seeded, one at a time) a passer-by comes in from the street (behavior-core.js createWalkIn): walks along the pavement,
+// pushes the door (it swings open, the bell rings), browses a rack or two (the same spots, reservations and manners as the regulars: it
+// yields to them and to the visitor), sometimes buys a record (walks to the counter; the shopkeeper turns to it, takes the record, slips it
+// into a bag, rings it up and waves), then leaves through the door and walks off down the street. Not talkable. Its sheet
+// (assets/sprites/characters/walkin-a) is loaded a few seconds after the visitor is in the shop, never before the first paint.
+const WALKIN_LIFE = { id: "walkin-a", seed: 31, scale: 0.97, digFps: 1.9, loadAfter: 4 };
+// where it pays: in front of the counter's left end (beside the line from the visitor's home to the shopkeeper), facing him
+function payPoint(colliders, keeper) {
+  const c = colliders.find((b) => b.name === "counter");
+  if (!c) return null;
+  const x = c.x0 + 0.25, z = c.z1 + CUSTOMER_LIFE.radius + 0.09;
+  return { x, z, yaw: yawOf(keeper.x - x, keeper.z - z) };
+}
+function buildWalkIn(ctx, { graph, spots, book, colliders }) {
+  const root = new THREE.Group();
+  root.name = "customer-walkin";
+  root.position.set(99, 0, 99);
+  root.visible = false;
+  root.add(createContactShadow(0.7, 0.55, 0.45));
+  ctx.scene.add(root);
+  const keeper = anchorOf(ctx, "shopkeeper") || SHOPKEEPER_POS;
+  const doorX = (FRONT.door.x0 + FRONT.door.x1) / 2, zF = ROOM.zFront;
+  const opts = { ...WALKIN, street: { ...WALKIN.street, z: zF + 1.1 }, door: { ...WALKIN.door, x: doorX, zWall: zF, zIn: zF - 0.7, zOut: zF + 0.7 } };
+  const api = createWalkIn({ id: "w", graph, spots, book, rng: createRng(WALKIN_LIFE.seed), pay: payPoint(colliders, keeper), opts });
+  const w = {
+    key: "w", walkIn: true, api, char: { root }, root, cutout: null, loading: null, ctx, face: {}, cfg: { ...WALKIN_LIFE }, act: null, actT: 0,
+    pos: { x: 99, z: 99, id: "w", walking: false }, others: [], env: { player: null, others: null, active: false, ready: false },
+    tint: [...SHOP_TINT], outside: -1, loadIn: WALKIN_LIFE.loadAfter
+  };
+  w.env.others = w.others;
+  root.userData.life = w;      // debugging / tests/visual
+  SHOP_LIFE.walkIn = api;
+  return w;
+}
+function loadWalkIn(w) {
+  w.loading = loadCutout(WALKIN_LIFE.id, w.ctx, { name: "customer-walkin", pull: 0.3, defaultPose: "stand0" }).then((cut) => {
+    if (!cut) return;
+    cut.root.scale.setScalar(w.cfg.scale);
+    w.root.add(cut.root);
+    w.cutout = cut;
+  }).catch(() => { /* no walk-in: the shop carries on */ });
+}
+// the street's daylight on the card outside, the shop's warm light inside (eased across the doorway)
+const STREET_TINT = [1.0, 0.99, 0.96];
+function updateWalkIn(w, life, player, dt, elapsed) {
+  if (!w.cutout && !w.loading && player) { w.loadIn -= dt; if (w.loadIn <= 0) loadWalkIn(w); }
+  w.env.player = player; w.env.active = !!player; w.env.ready = !!w.cutout;
+  const st = w.api.update(dt, w.env);
+  const ev = w.api.events;
+  w.root.visible = st.visible && !!w.cutout;
+  w.root.position.set(st.visible ? st.x : 99, 0, st.visible ? st.z : 99);
+  // what the regulars see of it: inside only
+  w.pos.x = st.inside ? st.x : 99; w.pos.z = st.inside ? st.z : 99; w.pos.walking = st.act === "walk";
+  for (let i = 0; i < ev.length; i++) if (ev[i] === "door") life.door.walkInAt = elapsed;
+  const c = w.cutout;
+  if (!c || !st.visible) return;
+  c.root.rotation.y = st.yaw;
+  const out = THREE.MathUtils.smoothstep(st.z, ROOM.zFront - 0.5, ROOM.zFront + 0.5);
+  if (Math.abs(out - w.outside) > 0.01) {
+    w.outside = out;
+    for (let i = 0; i < 3; i++) w.tint[i] = SHOP_TINT[i] + (STREET_TINT[i] - SHOP_TINT[i]) * out;
+    c.setTint(w.tint);
+  }
+  showAct(w, st, dt, elapsed, false);
+  c.setFace(driveFace(w.face, dt, elapsed, false));
+  c.update(dt);
+}
+
+// The shop door (phase 13): it opens for whoever comes through, the walk-in or the visitor walking up to it, and swings shut behind them
+// (the visitor's own way in opens it: world.js, with the OPEN sign; once the visitor has been inside a few seconds it closes behind them).
+// room.js listens for the window event "sidea:door" { open } (the door only: the sign keeps the shop's state).
+const DOOR = { settle: 3.5, close: 1.1, playerNear: 1.3 };
+function createDoorState() { return { known: false, open: true, inT: 0, idle: 0, walkInAt: -Infinity, detail: { open: false } }; }
+function sendDoor(door, open) {
+  door.open = open;
+  door.detail.open = open;
+  try { globalThis.dispatchEvent?.(new CustomEvent("sidea:door", { detail: door.detail })); } catch { /* no DOM */ }
+}
+function updateDoor(life, player, walkIn, dt) {
+  const door = life.door, doorX = (FRONT.door.x0 + FRONT.door.x1) / 2, zF = ROOM.zFront;
+  if (!player) { door.known = false; door.inT = 0; door.open = true; return; }     // outside: world.js owns the door (opening / closing the shop)
+  door.inT += dt;
+  const w = walkIn?.api.state;
+  const forWalkIn = !!w && w.atDoor;
+  const forPlayer = Math.abs(player.x - doorX) < 1.1 && player.z > zF - DOOR.playerNear;
+  const want = forWalkIn || forPlayer;
+  const at = life.camera ? life.tmp : null;
+  if (!door.known) {
+    // the visitor just came in through the open door: it swings shut behind them
+    if (door.inT > DOOR.settle && !want) { door.known = true; sendDoor(door, false); placeSound(life.camera, at, doorX, zF, "door-close", { gain: 0.6 }); }
+    return;
+  }
+  if (want) {
+    door.idle = 0;
+    if (!door.open) { sendDoor(door, true); placeSound(life.camera, at, doorX, zF, "door-open", { gain: forWalkIn ? 0.9 : 0.5 }); }
+  } else if (door.open) {
+    door.idle += dt;
+    if (door.idle > DOOR.close) { sendDoor(door, false); placeSound(life.camera, at, doorX, zF, "door-close", { gain: 0.7 }); }
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -506,6 +674,8 @@ function createTalk(ctx, list) {
     })
   };
 }
+// the drawing for an act a sheet does not have (the walk-in's smaller sheet)
+const FALLBACK_POSE = { pull: "read", glance: "look", give: "read", read: "stand0", look: "stand0" };
 // What a customer's act looks like on paper: a drawing, a loop of drawings, or two drawings alternated (a nod, nodding to the music)
 function showAct(cu, st, dt, elapsed, speaking = false) {
   const c = cu.cutout;
@@ -514,7 +684,7 @@ function showAct(cu, st, dt, elapsed, speaking = false) {
   switch (st.act) {
     case "walk": c.setPhase("walk", st.phase); break;
     case "dig": c.play("dig", cu.cfg.digFps * (0.85 + 0.3 * Math.sin(elapsed * 0.37 + cu.cfg.seed)), { pingPong: true }); break;
-    case "pull": case "read": case "look": case "glance": c.setPose(st.act); break;
+    case "pull": case "read": case "look": case "glance": case "give": c.setPose(c.has(st.act) ? st.act : FALLBACK_POSE[st.act]); break;
     case "nod": c.setPose(cu.actT % 0.8 < 0.38 ? "nod" : "stand0"); break;
     case "listen": c.setPose((cu.actT + cu.cfg.seed) % 0.95 < 0.32 ? "nod" : "stand0"); break;
     case "talk":
@@ -535,7 +705,11 @@ function updateDrawnCustomers(customers, dt, elapsed) {
     life.camera.getWorldPosition(life.tmp);
     if (life.tmp.x > ROOM.x0 && life.tmp.x < ROOM.x1 && life.tmp.z > ROOM.zBack && life.tmp.z < ROOM.zFront) { life.player.x = life.tmp.x; life.player.z = life.tmp.z; player = life.player; }
   }
+  const music = SHOP_LIFE.beat > 0.5;
+  // phase 13: B shows A a record now and then (called off when the visitor talks to one of them)
+  life?.meeting?.update(dt, { player, busy: !!customers.talk?.isOpen() });
   for (const cu of customers) {
+    if (cu.walkIn) { updateWalkIn(cu, life, player, dt, elapsed); continue; }
     const c = cu.cutout;
     const speaking = !!customers.talk?.speaking(cu);
     if (cu.shopper) {
@@ -546,6 +720,15 @@ function updateDrawnCustomers(customers, dt, elapsed) {
       c.root.rotation.y = st.yaw;
       const prevAct = cu.act;
       showAct(cu, st, dt, elapsed, speaking);
+      // phase 13, small life: a look up at the visitor who comes close; nodding / tapping a foot to the record that plays (standing poses)
+      const atRack = st.mode === "act" && !speaking;
+      const near = player ? Math.hypot(player.x - st.x, player.z - st.z) : Infinity;
+      if (cu.notice.update(dt, near, atRack && (st.act === "dig" || st.act === "look" || st.act === "stand" || st.act === "read"))) c.setPose("glance");
+      const groove = cu.groove.update(dt, music, atRack && (st.act === "stand" || st.act === "look" || st.act === "read"));
+      const beat = Math.max(0, Math.sin(elapsed * 8.4 + cu.cfg.seed));
+      if (groove === 1 && !cu.notice.state.on && beat > 0.55) c.setPose("nod");
+      const tap = groove === 2 ? beat * beat : 0;
+      c.root.scale.set(cu.baseScale, cu.baseScale * (1 + 0.009 * tap), cu.baseScale);
       // phase 12: digging -> a record flipped now and then; pulling one out -> the sleeve's rustle (only near the visitor)
       if (player) {
         if (st.act === "dig") {
@@ -557,13 +740,14 @@ function updateDrawnCustomers(customers, dt, elapsed) {
     c.setFace(driveFace(cu.face, dt, elapsed, speaking));
     c.update(dt);
   }
+  if (life) updateDoor(life, player, life.walkIn, dt);
   customers.talk?.update(dt, life?.camera);
 }
 
 export function updateCustomers(customers, dt, elapsed) {
   if (!customers) return;
   if (customers.legacy) return legacy.updateCustomers(customers, dt, elapsed);
-  if (customers[0]?.cutout) { updateDrawnCustomers(customers, dt, elapsed); return; }
+  if (customers.life) { updateDrawnCustomers(customers, dt, elapsed); return; }
   const [A, B] = customers;
   if (A) applyCustomerPose(A.char, "browser", dt, elapsed);
   if (B) applyCustomerPose(B.char, "cd", dt, elapsed);

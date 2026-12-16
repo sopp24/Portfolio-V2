@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { angleDiff, viewAngle, viewCandidates, selectView, flipState, loopFrame, phaseFrame } from "../src/scene/cutout-logic.js";
+import { angleDiff, viewAngle, viewCandidates, selectView, flipState, loopFrame, phaseFrame, phaseBlend, loopBlend, poseFade } from "../src/scene/cutout-logic.js";
 
 const DIR = new URL("../assets/sprites/characters/", import.meta.url);
 const sheet = (name) => JSON.parse(readFileSync(new URL(name, DIR), "utf8"));
@@ -64,14 +64,45 @@ test("loop frames: plain and ping-pong; phase frames for walk cycles", () => {
   assert.equal(phaseFrame(6, Math.PI * 2 - 0.01), 0);
 });
 
+test("in-betweens (phase 13): a loop dissolves from one drawing to the next, consistent with the plain loop; a pose change fades out", () => {
+  const o = {};
+  // width 0 is the plain loop
+  for (let ph = -7; ph < 14; ph += 0.13) {
+    const b = phaseBlend(6, ph, 0, o);
+    assert.equal(b.t < 0.5 ? b.a : b.b, phaseFrame(6, ph));
+  }
+  for (let t = 0; t < 5; t += 0.037) {
+    const b = loopBlend(3, t, 1.7, true, 0.4, o);
+    assert.equal(b.a, loopFrame(3, t, 1.7, true));
+    assert.ok(b.t >= 0 && b.t <= 1);
+  }
+  // the blend rises across the middle of a walk step, and is 0 / 1 away from it
+  assert.equal(phaseBlend(6, 0, 0.5, o).t, 0);
+  assert.ok(Math.abs(phaseBlend(6, (0.5 / 6) * Math.PI * 2, 0.5, o).t - 0.5) < 1e-9);
+  assert.equal(phaseBlend(6, (0.9 / 6) * Math.PI * 2, 0.5, o).t, 1);
+  assert.equal(phaseBlend(6, (5.9 / 6) * Math.PI * 2, 0.5, o).b, 0, "wraps round");
+  // a timed loop holds its drawing, then dissolves into the next one as the step ends (ping-pong: back the other way)
+  assert.equal(loopBlend(3, 0.1, 1, false, 0.4, o).t, 0);
+  assert.ok(loopBlend(3, 0.9, 1, false, 0.4, o).t > 0.5);
+  assert.deepEqual([loopBlend(3, 2.5, 1, true, 0.4, o).a, o.b], [2, 1]);
+  for (const bad of [NaN, Infinity]) { phaseBlend(6, bad, 0.5, o); assert.ok(o.t === 0 && o.a === 0); loopBlend(3, 1, bad, false, 0.5, o); assert.equal(o.t, 0); }
+  // the old pose's share after a pose change: 1 -> 0 over the fade, eased
+  assert.equal(poseFade(0, 0.14), 1);
+  assert.ok(poseFade(0.07, 0.14) > 0.3 && poseFade(0.07, 0.14) < 0.7);
+  assert.equal(poseFade(0.2, 0.14), 0);
+  assert.equal(poseFade(0.05, 0), 0);
+});
+
 // ------------------------------------------------------------------------------------------------ the baked sheets
-const CAST = ["shopkeeper", "visitor-a", "visitor-b", "walker-a", "walker-b", "walker-c"];
+const CAST = ["shopkeeper", "visitor-a", "visitor-b", "walker-a", "walker-b", "walker-c", "walkin-a"];
 // the poses / loops people.js and character-walkers.js play
 const NEEDS = {
-  shopkeeper: ["idle0", "wave0", "wave1", "talk0", "talk1", "sort0", "sort1", "sortup", "wipe0", "wipe1", "deck0", "deck1"],
+  shopkeeper: ["idle0", "wave0", "wave1", "talk0", "talk1", "sort0", "sort1", "sortup", "wipe0", "wipe1", "deck0", "deck1", "serve0", "serve1"],
   "visitor-a": ["walk0", "walk5", "stand0", "stand1", "look", "glance", "nod", "dig0", "dig1", "dig2", "pull", "read", "talk0", "talk1"],
   "visitor-b": ["walk0", "walk5", "stand0", "stand1", "look", "glance", "nod", "dig0", "dig1", "dig2", "pull", "read", "talk0", "talk1"],
-  "walker-a": ["walk0", "walkf0"], "walker-b": ["walk0", "walkf0"], "walker-c": ["walk0", "walkf0"]
+  "walker-a": ["walk0", "walkf0"], "walker-b": ["walk0", "walkf0"], "walker-c": ["walk0", "walkf0"],
+  // phase 13: the walk-in (people.js WALKIN_POSES: what each of its acts shows)
+  "walkin-a": ["walk0", "walk5", "stand0", "stand1", "look", "dig0", "dig1", "read", "give", "nod"]
 };
 
 test("every sheet (both tiers): frames and patches inside their atlas, the poses the runtime plays are drawn", () => {
@@ -108,12 +139,13 @@ test("every sheet (both tiers): frames and patches inside their atlas, the poses
   assert.ok(sk.frames.find((f) => f.pose === "idle0" && f.view === 0).hi.patches.a, "talking mouths on the bust");
 });
 
-test("payload budget: the drawn cast is <= 1.2 MB at medium / high and <= 500 KB on the low tier", () => {
+// phase 13: + the walk-in's sheet (loaded lazily, once the shop is on screen) and the shopkeeper's serving drawings
+test("payload budget: the drawn cast is <= 1.35 MB at medium / high and <= 560 KB on the low tier", () => {
   const files = readdirSync(DIR);
   const size = (f) => statSync(new URL(f, DIR)).size;
   const low = files.filter((f) => f.includes(".low.")).reduce((s, f) => s + size(f), 0);
   const main = files.filter((f) => !f.includes(".low.")).reduce((s, f) => s + size(f), 0);
-  assert.ok(main <= 1.2 * 1024 * 1024, `medium/high ${(main / 1024).toFixed(0)} KB`);
-  assert.ok(low <= 500 * 1024, `low ${(low / 1024).toFixed(0)} KB`);
+  assert.ok(main <= 1.35 * 1024 * 1024, `medium/high ${(main / 1024).toFixed(0)} KB`);
+  assert.ok(low <= 560 * 1024, `low ${(low / 1024).toFixed(0)} KB`);
   assert.ok(!files.some((f) => f.includes("-wip")), "no trial bakes left");
 });
