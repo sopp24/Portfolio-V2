@@ -32,8 +32,9 @@ character and tier (`assets/sprites/characters/<id>.json|.webp`, `<id>.low.*` at
 | `visitor-a`, `visitor-b` | 3/4 front, 3/4 back (+ front for talk) | walk cycle (6), stand (2, breathing), look up at the shelves, glance round, nod, dig through a crate (3), pull a record out, read its back (the sleeve turned round), talk to the visitor (2, front, mouths + blink; A: hand at pocket / hand through his hair, B: hand on hip / waving) |
 | `walker-a/b/c` | side (8 walk), 3/4 front and 3/4 back (6 walk each) | the street passers-by (150 px/m, 60 px/m on low) |
 
-Payload (phase 11 bake): **1.16 MB** for medium / high (of which the 123 KB chat bust is lazy), **497 KB** on low (budget 1.2 MB / 500 KB,
-enforced by `tests/cutout.test.mjs`; the low tier is encoded at webp quality 0.6 and the walkers' low sheets at 0.4 scale to make room).
+Payload (phase 12 bake): **1.18 MB** for medium / high (of which the 127 KB chat bust is lazy), **489 KB** on low (budget 1.2 MB / 500 KB,
+enforced by `tests/cutout.test.mjs`; the low tier is encoded at webp quality 0.55, the customers' low sheets at 0.46 scale and the walkers'
+at 0.36 to make room).
 with `?chars=3d` or if a sheet fails to load).
 
 **Runtime (`src/scene/cutout.js`, pure logic in `cutout-logic.js`).** One alpha-tested quad per character: a cylindrical billboard in the
@@ -105,7 +106,7 @@ The owner chose a **clear homage** to three 1980s looks. Everything recognisable
 silhouettes, signature poses, palettes); the faces stay original drawn designs in the spirit of each look (skin tone, hair, expression,
 age), never the real people's features; no names anywhere; no logos; no studio character copied (docs/ART_DIRECTION.md section 6).
 * **Shopkeeper** (`defs/shopkeeper.js`, `parts-shopkeeper.js`, `parts-anime.js`): the cap worn tilted (`capPart(ctx, { tilt })` rolls the
-  sculpt and its colours; the hair under it is cut a little higher, `capLift`); shoulder-length loose curls (`animeCapCurls(ctx, { long })`:
+  sculpt and its colours; the hair under it is cut a little higher, `capLift`); shoulder-length loose curls (shortened in phase 12, below) (`animeCapCurls(ctx, { long })`:
   a two-layer curtain of round curl clusters round the sides and the back, flaring over the jaw, opening in front of the face; built with
   `hairPart(..., { far: true })`, which keeps locks that hang more than 5 cm away from the scalp shell); clean-shaven; the sweater in
   navy / slate / grey / cream bands with thin gold pinstripes and colour-blocked sleeves; cream / grey suspenders; dark jeans. The idle
@@ -121,6 +122,22 @@ age), never the real people's features; no names anywhere; no logos; no studio c
   shadow tone [0.72, 0.7, 0.84] with a short soft step round a lit / albedo ratio of 0.9), and the vertex colours are posterised harder (k 4
   for cloth, 2 for skin, 3 for hair, 8 for the knit's bands): flat paint instead of render gradients. Mouth shapes are bigger for everyone
   (`mouthOpen`, `mouthOpenW`, `mouthW`, `mouthWeight` in the sheets' face styles).
+
+## Readability and the shorter curls (phase 12)
+
+* **Head size** (`character-builder.js`): `headScale: 1.12` with `headPivot: -0.1` for the three shop characters: the head grows about a
+  point near the chin instead of the skull centre, so the chin keeps its place above the collar (the shared `HEAD_C` is shifted for the
+  duration of the build and recorded in the face manifest, `headC`). Necks slimmed (`head.neck` 0.88 / 0.86 / 0.8).
+* **Shopkeeper's hair** (`defs/shopkeeper.js`, `parts-anime.js`): short loose curls, `animeCapCurls(ctx, { long: CURLS })` with a high
+  `bottom` (-0.026, head-local: the bottom of the ears / the nape), a small `flare` and tighter curls (`rr0`, `rrGrow`); `shine` puts a
+  light crescent on the upper front of every curl cluster (`hairPart` colour option `C.shine`, realism.js; curl clusters carry their axis),
+  and the sprite bake keeps it as its own paint tone (`snapMaterials.hair.ends` in frames.js).
+* **Accessories**: customer A's cassette player 80 x 108 mm (was 72 x 100), light body, white edge highlight, cream cassette label; the wire
+  6 mm thick. Customer B's brooch 35 mm across, darker points round a white heart.
+* **Drawing** (`illustrate.js`): `bold = clamp(sqrt(480 / ppm), 1, 1.5)` scales the face strokes and shapes of the small frames (not the
+  bust); the cel snap's shadow tone is [0.53, 0.53, 0.69] (was [0.72, 0.7, 0.84]).
+* **Budget**: the low tier draws the customers at 0.46 (not 0.5) scale and the walkers at 0.36 (was 0.4), and encodes a notch harder
+  (webp quality - 0.25): 489 KB on low, 1.18 MB on medium / high.
 
 ## Why this pipeline
 

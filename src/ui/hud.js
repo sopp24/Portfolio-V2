@@ -2,6 +2,9 @@
 // touch buttons, and the walking crosshair + "click to look" prompt.
 import { $, h, clockText } from "./dom.js";
 import { t, L, getLanguage } from "../core/i18n.js";
+import { getPref, setPref } from "../core/storage.js";
+import { SOUND_EVENT } from "../audio/sound-bus.js";
+import { HINT_STORE_KEY, createHintState, parseHints, serializeHints, currentHint, hintProgress, completeHint, skipHints, hintsFinished, hintKey } from "./hints-core.js";
 
 // The movement keys as printed on the visitor's keyboard: the physical W A S D keys read Z Q S D on AZERTY. The Keyboard Map API
 // says which (Chromium); elsewhere the interface language decides.
@@ -116,6 +119,87 @@ export function createHud({ world, findEntity, isTouch, getNav = () => "fixed" }
     talkLive.textContent = text ? (speaker ? `${speaker}${lang === "fr" ? "\u00a0:" : ":"} ${text}` : text) : "";
   });
 
+  // ---- Phase 12: first-visit tips (hints-core.js): move -> look -> pull a record from a crate -> talk to someone. A small card at the
+  // top of the screen, never blocking: each tip advances when the visitor does it, "Skip tips" ends them, the progress is remembered
+  // (storage.js: localStorage behind try / catch). The text sits in a polite live region; the wording follows the way the visitor gets
+  // around (walking keys / mouse and click / touch). Hidden while a panel, the chat or a record in hand has the visitor's attention.
+  const tips = createHintState(parseHints(getPref(HINT_STORE_KEY)));
+  const perfNotice = document.getElementById("perf-notice");
+  const reduceMotion = (() => { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } })();
+  const tipText = h("span", { class: "hud-tip-text", "aria-live": "polite", "aria-atomic": "true" });
+  const tipStep = h("span", { class: "hud-tip-step", "aria-hidden": "true" });
+  const tipSkip = h("button", { type: "button", class: "link-btn hud-tip-skip" });
+  const tipCard = h("div", { id: "hud-tips", class: "hint-item hud-tips", hidden: true }, tipStep, tipText, tipSkip);
+  // (the page's stylesheet is not touched: the card borrows the keycap pills' look and is laid out here)
+  Object.assign(tipCard.style, {
+    position: "absolute", zIndex: "11", top: "calc(4rem + env(safe-area-inset-top, 0px))", left: "50%", transform: "translateX(-50%)",
+    maxWidth: "min(540px, calc(100vw - 2rem))", width: "max-content", flexWrap: "wrap", justifyContent: "center", columnGap: ".7rem", rowGap: ".1rem",
+    padding: ".35rem .5rem .35rem .8rem", borderRadius: "18px", textAlign: "center", transition: reduceMotion ? "none" : "opacity .45s", lineHeight: "1.35"
+  });
+  Object.assign(tipStep.style, { font: "700 .62rem/1 var(--f-mono, monospace)", letterSpacing: ".08em", textTransform: "uppercase", opacity: ".72" });
+  Object.assign(tipSkip.style, { minHeight: "32px", padding: "0 .35rem", fontSize: ".72rem" });
+  document.body.append(tipCard);
+  let tipsDone = null, tipsDoneTimer = 0, tipShown = null, lookAcc = 0, heldNow = false;
+  const tipMode = () => (isTouch ? "touch" : getNav() === "walk" ? "walk" : "fixed");
+  const saveTips = () => setPref(HINT_STORE_KEY, serializeHints(tips));
+  function renderTips() {
+    const mode = tipMode();
+    const cur = currentHint(tips, mode);
+    // (the performance notice uses the same spot: it goes first)
+    const notice = perfNotice && !perfNotice.hidden && perfNotice.childElementCount > 0 && perfNotice.getClientRects().length > 0;
+    const show = visible && !walk.blocked && !heldNow && !notice && (!!cur || !!tipsDone);
+    tipCard.hidden = !show;
+    if (!show) { tipShown = null; return; }
+    const key = cur ? hintKey(cur, mode) : "hint.done";
+    tipSkip.hidden = !cur;
+    tipSkip.textContent = t("hint.skip");
+    tipSkip.setAttribute("aria-label", t("hint.skipAria"));
+    const pr = cur ? hintProgress(tips, mode) : null;
+    tipStep.textContent = pr ? `${t("hint.label")} · ${t("hint.progress", { n: pr.index, total: pr.total })}` : "";
+    tipStep.hidden = !pr;
+    const sig = key + getLanguage();
+    if (sig === tipShown) return;   // the live region speaks only when the tip changes
+    tipShown = sig;
+    // the movement keys as keycaps inside the sentence ("{keys}")
+    const [before, after = ""] = t(key, { keys: "\u0000" }).split("\u0000");
+    tipText.replaceChildren(before, ...(key === "hint.move.walk" ? [h("span", { class: "kbd-group" }, moveKeys().map((k) => h("kbd", { text: k })))] : []), after);
+  }
+  function tipDid(action) {
+    if (!completeHint(tips, action)) return;
+    saveTips();
+    if (hintsFinished(tips, tipMode())) {
+      tipsDone = true;
+      clearTimeout(tipsDoneTimer);
+      tipsDoneTimer = setTimeout(() => { tipsDone = null; renderTips(); }, 3800);
+    }
+    renderTips();
+  }
+  tipSkip.addEventListener("click", () => { if (skipHints(tips)) { saveTips(); tipsDone = null; renderTips(); } });
+  // move: the first footsteps (walk.js -> the sound bus); look: the view turned by the mouse / a finger / the arrow keys
+  window.addEventListener(SOUND_EVENT, (e) => { if (visible && /^step-/.test(e.detail?.name || "")) tipDid("move"); });
+  window.addEventListener("mousemove", (e) => {
+    if (!visible || isTouch || tips.done.has("look")) return;
+    if (getNav() === "walk") { if (document.pointerLockElement) lookAcc += Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0); }
+    else lookAcc += Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0);
+    if (lookAcc > 260) tipDid("look");
+  }, { passive: true });
+  window.addEventListener("pointermove", (e) => {
+    if (!visible || e.pointerType !== "touch" || tips.done.has("look")) return;
+    lookAcc += Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0);
+    if (lookAcc > 80) tipDid("look");
+  }, { passive: true });
+  window.addEventListener("keydown", (e) => {
+    if (!visible) return;
+    if (getNav() === "walk" && /^Arrow(Left|Right)$/.test(e.code)) tipDid("look");
+    // talk: E (or Enter) on the shopkeeper or a customer while walking
+    if ((e.code === "KeyE" || e.code === "Enter") && hoverInfo && (hoverInfo.kind === "shopkeeper" || hoverInfo.kind === "customer")) tipDid("talk");
+  });
+  // talk: a customer's speech bubble, or the chat with the shopkeeper opening
+  window.addEventListener("sidea:talk", (e) => { if (e.detail?.text) tipDid("talk"); });
+  if (perfNotice && typeof MutationObserver === "function") new MutationObserver(() => renderTips()).observe(perfNotice, { childList: true, attributes: true, attributeFilter: ["hidden", "class"] });
+  const chat = document.getElementById("assistant");
+  if (chat && typeof MutationObserver === "function") new MutationObserver(() => { if (!chat.hidden) tipDid("talk"); }).observe(chat, { attributes: true, attributeFilter: ["hidden"] });
+
   $("#mc-recenter").addEventListener("click", () => world.recenter());
   $("#mc-zoom-in").addEventListener("click", () => world.zoomBy(-6));
   $("#mc-zoom-out").addEventListener("click", () => world.zoomBy(6));
@@ -131,16 +215,22 @@ export function createHud({ world, findEntity, isTouch, getNav = () => "fixed" }
       if (visible) { renderStatus(); clockTimer = setInterval(renderStatus, 15000); showHint(); }
       else { hint.hidden = true; label.hidden = true; }
       renderCrosshair();
+      renderTips();
     },
     onHover(info) { hoverInfo = info ? { ...info } : null; renderLabel(); renderCrosshair(); },
     // walking state from the world ({ enabled, active, locked, aim, blocked })
-    setWalk(state) { walk = { ...walk, ...state }; renderCrosshair(); },
+    setWalk(state) { walk = { ...walk, ...state }; renderCrosshair(); renderTips(); },
     refresh() {
       if (visible) { renderHint(); renderStatus(); renderLabel(); }
+      tipShown = null; renderTips();
       if (promptShown) prompt.replaceChildren(h("kbd", { text: t("hud.kc.click") }), h("span", { text: t("walk.prompt") }));
     },
     // the keycap legend steps aside while a record is in hand (the dock shows the relevant keys)
-    suppressHint(on) { hint.classList.toggle("is-suppressed", !!on); },
-    showHint
+    // phase 12: a record in hand also completes the "pull a record from a crate" tip
+    suppressHint(on) { hint.classList.toggle("is-suppressed", !!on); heldNow = !!on; if (on) tipDid("crate"); else renderTips(); },
+    showHint,
+    // phase 12 (tests / the menu): the first-visit tips' state, and starting them again
+    tips: () => ({ current: currentHint(tips, tipMode()), mode: tipMode(), done: [...tips.done], skipped: tips.skipped, shown: !tipCard.hidden, text: tipText.textContent }),
+    resetTips() { tips.done.clear(); tips.skipped = false; tipsDone = null; saveTips(); tipShown = null; renderTips(); }
   };
 }

@@ -264,6 +264,42 @@ const DEFS = {
     tone(v, t, { f: 90, f2: 60, dur: 0.22, peak: 0.24, attack: 0.004 });
     noiseBurst(v, t, { type: "lowpass", f: 250, dur: 0.1, peak: 0.14 });
   },
+  // phase 12, game feel: very soft footsteps (a heel, then the sole) on the cement tiles, the lounge rug and the entrance mat; the shop bell
+  // at the door; the customers' and the shopkeeper's small sounds (a record flipped in a crate, a sleeve pulled out), played quiet and
+  // panned by distance (footsteps.js spatial)
+  "step-tile"(v, t) {
+    noiseBurst(v, t, { type: "lowpass", f: rnd(700, 950), q: 0.7, dur: rnd(0.045, 0.06), peak: 0.05, attack: 0.002 });
+    tone(v, t, { f: rnd(105, 125), f2: 70, dur: 0.06, peak: 0.022, attack: 0.002 });
+    noiseBurst(v, t + rnd(0.035, 0.05), { type: "bandpass", f: rnd(2600, 3400), q: 1.1, dur: 0.025, peak: 0.012, attack: 0.002 });
+  },
+  "step-rug"(v, t) {
+    noiseBurst(v, t, { type: "lowpass", f: rnd(300, 380), q: 0.6, dur: rnd(0.07, 0.09), peak: 0.045, attack: 0.006 });
+    tone(v, t, { f: 85, f2: 55, dur: 0.07, peak: 0.014, attack: 0.004 });
+  },
+  "step-mat"(v, t) {
+    noiseBurst(v, t, { type: "lowpass", f: 560, q: 0.6, dur: 0.065, peak: 0.06, attack: 0.003 });
+    rustle(v, t + 0.01, 3, 0.06, { lo: 1600, hi: 3200, peak: 0.03 });
+  },
+  "shop-bell"(v, t) {
+    const strikes = Math.floor(rnd(2, 4));
+    let at = t;
+    for (let i = 0; i < strikes; i++) {
+      bell(v, at, { f: rnd(2500, 2900), dur: Math.max(0.35, 0.8 - i * 0.15), peak: 0.055 * (1 - i * 0.2), ratios: [1, 2.7, 5.2] });
+      at += rnd(0.09, 0.15);
+    }
+  },
+  "crate-flip"(v, t) {
+    const n = Math.floor(rnd(2, 4));
+    for (let i = 0; i < n; i++) {
+      const at = t + i * rnd(0.09, 0.14);
+      noiseBurst(v, at, { type: "bandpass", f: rnd(1400, 2400), q: 1.1, dur: rnd(0.025, 0.04), peak: 0.09, attack: 0.002 });
+      noiseBurst(v, at + 0.012, { type: "lowpass", f: 420, dur: 0.03, peak: 0.04, attack: 0.002 });
+    }
+  },
+  "sleeve-rustle"(v, t) {
+    noiseBurst(v, t, { type: "bandpass", f: 900, f2: 2600, q: 1, dur: 0.3, peak: 0.1, shape: "swell" });
+    rustle(v, t + 0.05, 3, 0.22, { lo: 2200, hi: 4200, peak: 0.04 });
+  },
   zoom(v, t) {
     noiseBurst(v, t, { type: "bandpass", f: 700, f2: 1200, q: 0.8, dur: 0.25, peak: 0.07, shape: "swell" });
   }
@@ -271,11 +307,23 @@ const DEFS = {
 
 export const SFX_NAMES = Object.keys(DEFS);
 
-const MIN_GAP = { hover: 0.07, "chat-message": 0.03 };
+const MIN_GAP = { hover: 0.07, "chat-message": 0.03, "step-tile": 0.12, "step-rug": 0.12, "step-mat": 0.12, "shop-bell": 1.5, "crate-flip": 0.4, "sleeve-rustle": 0.6 };
+// phase 12: opts.pan (-1..1) routes a sound through one of a few shared stereo panners (quantised: no node per sound)
+const PAN_STEPS = [-0.8, -0.45, -0.15, 0.15, 0.45, 0.8];
 
 export function createSfx(ctx, out) {
   const count = { n: 0 };
   const last = new Map();
+  let panners = null;
+  function pannedOut(pan) {
+    if (!Number.isFinite(pan) || Math.abs(pan) < 0.08 || typeof ctx.createStereoPanner !== "function") return out;
+    if (!panners) {
+      panners = PAN_STEPS.map((p) => { const node = ctx.createStereoPanner(); node.pan.value = p; node.connect(out); return node; });
+    }
+    let best = 0;
+    for (let i = 1; i < PAN_STEPS.length; i++) if (Math.abs(PAN_STEPS[i] - pan) < Math.abs(PAN_STEPS[best] - pan)) best = i;
+    return panners[best];
+  }
 
   function play(name, opts = {}) {
     const def = DEFS[name];
@@ -283,10 +331,10 @@ export function createSfx(ctx, out) {
     try {
       const now = ctx.currentTime;
       const gap = MIN_GAP[name] ?? 0.025;
-      if (now - (last.get(name) ?? -1) < gap) return false;
+      if (last.has(name) && now - last.get(name) < gap) return false;
       last.set(name, now);
       const v = {
-        ctx, out, count,
+        ctx, out: pannedOut(opts.pan), count,
         g: pos(num(opts.gain, 1), 1),
         r: pos(num(opts.rate, 1), 1) * rnd(0.94, 1.06)
       };

@@ -11,7 +11,7 @@ function curlBall(p, n, r, { flat = 0.78, spin = 0 } = {}) {
   const c = v3.add(p, v3.mul(n, r * 0.45));
   const ax = v3.norm(n);
   return {
-    c, r: r * 1.1,
+    c, r: r * 1.1, ax, rr: r,
     d: (x, y, z) => {
       const q = [x - c[0], y - c[1], z - c[2]];
       const h = q[0] * ax[0] + q[1] * ax[1] + q[2] * ax[2];
@@ -65,14 +65,16 @@ export function animeCapCurls(ctx, opt = {}) {
   // phase 11 (opt.long): loose curls falling from under the cap to the shoulders, framing the face: a curtain of round curl clusters
   // round the sides and the back, hugging the skull under the band and flaring out a little towards the ends (bigger, looser curls
   // lower down, a soft spiral on each); none in front of the face (the curtain starts behind the cheekbones and opens towards the chin)
+  // phase 12 (short: opt.long with a high `bottom`, a small `flare` and tighter curls `rr0` / `rrGrow`): the same curtain stopping at the
+  // bottom of the ears and the nape
   if (opt.long) {
-    const L = { top: 0.035, bottom: opt.long.bottom ?? -0.165, ...opt.long };
-    const rows = Math.round((L.top - L.bottom) / 0.016);
+    const L = { top: 0.035, bottom: opt.long.bottom ?? -0.165, flare: 0.048, tuck: 0.016, rr0: 0.0105, rrGrow: 0.0075, rad: 0.09, ...opt.long };
+    const rows = Math.max(2, Math.round((L.top - L.bottom) / 0.016));
     for (const layer of [0, 1]) for (let r = 0; r <= rows; r++) {
       const t = r / rows, y = L.top + (L.bottom - L.top) * t - layer * 0.008;
       // flares out over the ears and the jaw, then tucks its ends in a little above the shoulders; the inner layer fills the curtain
-      const rad = 0.09 + 0.048 * smoothstep(0.0, 0.75, t) - 0.016 * smoothstep(0.8, 1, t) - layer * 0.016;
-      const rr = 0.0105 + 0.0075 * t;
+      const rad = L.rad + L.flare * smoothstep(0.0, 0.75, t) - L.tuck * smoothstep(0.8, 1, t) - layer * 0.016;
+      const rr = L.rr0 + L.rrGrow * t;
       const a0 = (L.front ?? 62) - 14 * t + layer * 6;        // degrees from the front: the curtain frames the face, opening towards the chin
       const n = Math.round(((360 - 2 * a0) * Math.PI / 180) * rad / (rr * 1.35));
       for (let i = 0; i <= n; i++) {
@@ -87,9 +89,9 @@ export function animeCapCurls(ctx, opt = {}) {
   const skinEdge = (opt.skin || [0.4, 0.255, 0.19]).map((v) => v * 0.55);
   const part = hairPart(ctx, {
     name: "hair", cap: capCut, locks, k: opt.long ? 0.003 : 0.0022, capK: 0.003, far: !!opt.long,
-    color: { root: HAIR.map((v) => v * 0.7), base: HAIR, tip: HAIR.map((v) => v * 1.25), var: 0.15 },
+    color: { root: HAIR.map((v) => v * 0.7), base: HAIR, tip: HAIR.map((v) => v * 1.25), var: 0.15, ...(opt.shine ? { shine: opt.shine } : {}) },
     h: q.hair.h, tris: q.hair.tris, error: hi ? 0.01 : 0.02,
-    bounds: opt.long ? { min: [-0.18, -0.28, -0.19], max: [0.18, 0.1, 0.14] } : { min: [-0.125, -0.075, -0.16], max: [0.125, 0.1, 0.14] },
+    bounds: opt.long ? { min: [-0.18, Math.max(-0.28, (opt.long.bottom ?? -0.165) - 0.05), -0.19], max: [0.18, 0.1, 0.14] } : { min: [-0.125, -0.075, -0.16], max: [0.125, 0.1, 0.14] },
     hairline: (lp) => 1 - smoothstep(0.0, 0.004, lp[1] - line(lp[0], lp[2])), skinEdge,
     ao: { small: 0.004, large: 0.016, strength: 0.5 }
   });

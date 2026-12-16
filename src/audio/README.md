@@ -5,7 +5,9 @@ Plain ES modules, no build, no audio files. Silent until `engine.start()` is cal
 | File | Role |
 | --- | --- |
 | `engine.js` | Public API. Owns the `AudioContext`, the bus graph (sfx / ambience → compressor → fade → master) and the music object. |
-| `sfx.js` | 23 synthesized effects (noise bursts, filtered sweeps, inharmonic bells). Randomized pitch on every play. Works on any `BaseAudioContext`, so it can be rendered offline for tests. |
+| `sfx.js` | 30 synthesized effects (noise bursts, filtered sweeps, inharmonic bells). Randomized pitch on every play; `opts` = `{ gain, rate, pan }` (pan through a few shared stereo panners). Works on any `BaseAudioContext`, so it can be rendered offline for tests. |
+| `footsteps.js` | Phase 12, pure: the footstep cadence (one step per stride, on the head bob's low points), what is underfoot (tiles, the entrance mat, the lounge rug), the door bell's once-per-crossing logic, a cheap distance gain + pan for the cast's small sounds. Tested in `tests/hints.test.mjs`. |
+| `sound-bus.js` | Phase 12: scene code dispatches `sidea:sound` window events (`emitSound`); the app plays them through the engine (`listenSounds`), which already respects the sound toggles, mute and volume. `ambient` sounds (footsteps, the customers' record flips) are dropped with prefers-reduced-motion. |
 | `ambience.js` | Room tone, 50 Hz mains hum, muffled street with random car pass-bys, vinyl-crackle bed, rare creaks. One look-ahead `setTimeout` chain on the audio clock; cleared on stop/dispose. Ducks while music plays (the crackle bed almost disappears). |
 | `youtube-music.js` | Official YouTube IFrame Player API (`youtube-nocookie.com`). Lazy: nothing loads before `music.enable()`. |
 

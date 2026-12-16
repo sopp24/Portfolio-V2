@@ -15,7 +15,7 @@ function hair(ctx) { return curlyVolumeHair(ctx, { ...HAIR, anime: { cell: 0.028
 export default {
   id: "visitor-b",
   skin: SKIN,
-  headScale: 1.0,
+  headScale: 1.12, headPivot: -0.1,   // phase 12: a slightly larger head (reads at shop distance), grown about the chin, slimmer neck
   headBuilder: buildHeadAnime,
   headAO: 0.08,
   bake: { ao: 0.35, folds: 0.5 },
@@ -25,7 +25,7 @@ export default {
     hi: { head: { h: 0.0014, tris: 12000 }, hair: { h: 0.0022, tris: 22000 }, hand: { h: 0.0021, tris: 3000 } },
     lo: { head: { h: 0.0022, tris: 5000 }, hair: { h: 0.0028, tris: 10000 }, hand: { h: 0.0032, tris: 900 } }
   },
-  head: { skin: SKIN, skull: 0.98, faceW: 0.96, jaw: 0.9, chin: 0.85, chinLen: 0.86, cheek: 1.1, nose: 0.78, ear: 0.92, neck: 0.88, forehead: 0.98, eyeGap: 0.0302, eyeY: -0.006, mouthY: -0.0545, noseY: -0.027, neckShade: 0.14, earRed: 0.2, hairline: 0.05 },
+  head: { skin: SKIN, skull: 0.98, faceW: 0.96, jaw: 0.9, chin: 0.85, chinLen: 0.86, cheek: 1.1, nose: 0.78, ear: 0.92, neck: 0.8, forehead: 0.98, eyeGap: 0.0302, eyeY: -0.006, mouthY: -0.0545, noseY: -0.027, neckShade: 0.14, earRed: 0.2, hairline: 0.05 },
   // the drawn face: big warm eyes with dark-brown irises and full upper lashes with a lifted flick, softly arched brows, a light blush
   face: {
     // phase 9 (feature animation, calmer): warm, moderately sized eyes, a simple iris, a clean upper lash line with a small lifted flick

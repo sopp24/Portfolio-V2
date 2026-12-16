@@ -38,7 +38,10 @@ const paintSet = ({ cool, half, warm, lift, bands, gamma, t, v, soft }) => ({
 });
 export const PAINT_LIGHT = {
   interior: paintSet({ cool: [.82, .86, 1.22], half: [1.03, 1.0, .96], warm: [1.14, 1.0, .8], lift: .03, bands: .78, gamma: 1, t: [.07, .16], v: [.13, .25, .68], soft: .025 }),
-  exterior: paintSet({ cool: [.84, .88, 1.2], half: [1.03, 1.0, .96], warm: [1.08, 1.0, .88], lift: .02, bands: .55, gamma: 1, t: [.09, .3], v: [.1, .2, .6], soft: .03 })
+  exterior: paintSet({ cool: [.84, .88, 1.2], half: [1.03, 1.0, .96], warm: [1.08, 1.0, .88], lift: .02, bands: .55, gamma: 1, t: [.09, .3], v: [.1, .2, .6], soft: .03 }),
+  // phase 12: the light volume (records and sleeves in the crates, which move with the hand): no cel bands, the same warm light / cool
+  // (teal-violet) shade tint over the continuous light, with wide transitions, so a moving sleeve never steps from band to band
+  volume: paintSet({ cool: [.84, .93, 1.12], half: [1.04, 1.0, .93], warm: [1.12, 1.0, .82], lift: .03, bands: .12, gamma: 1, t: [.07, .2], v: [.13, .25, .68], soft: .09 })
 };
 const PAINT_LIGHT_GLSL = /* glsl */`
 uniform vec3 uPaintCool;
@@ -73,7 +76,15 @@ const MAPS_NO_IBL_DIFFUSE = THREE.ShaderChunk.lights_fragment_maps
 const MAPS_PAINTED = THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "");
 // Exterior surfaces (sunLit): the real-time sun casts no shadow in the baked shop, so its glint is kept only where the bake says the sun
 // reaches (the daylight atlas is several times brighter in the sun than in the shade).
-export function patchBakedMaterial(material, { sunLit = false, painted = 0 } = {}) {
+// Phase 12: a painted glint on window glass (a soft diagonal streak and a thin one, in world space, so it holds still on the pane while
+// the camera moves): a background painter's highlight instead of a mirror reflection.
+const GLASS_GLINT = /* glsl */`
+  {
+    float gd = fract( ( vGlintW.x * 0.8 + vGlintW.y * 0.6 ) * 0.45 );
+    float gw = smoothstep( 0.09, 0.0, abs( gd - 0.3 ) ) * 0.7 + smoothstep( 0.025, 0.0, abs( gd - 0.42 ) );
+    outgoingLight = mix( outgoingLight, vec3( 0.95, 0.93, 0.88 ) * max( 0.35, dot( outgoingLight, vec3( 0.3, 0.59, 0.11 ) ) * 3.0 ), gw * 0.2 );
+  }`;
+export function patchBakedMaterial(material, { sunLit = false, painted = 0, glint = false } = {}) {
   const lum = painted ? `dot( lightMapTexel.rgb * ${painted.toFixed(4)}, vec3( 0.3, 0.59, 0.11 ) )` : "dot( lightMapTexel.rgb, vec3( 0.3, 0.59, 0.11 ) )";
   material.onBeforeCompile = (shader) => {
     if (!painted) Object.assign(shader.uniforms, sunLit ? PAINT_LIGHT.exterior : PAINT_LIGHT.interior);
@@ -84,8 +95,16 @@ export function patchBakedMaterial(material, { sunLit = false, painted = 0 } = {
       // bake says the sun reaches)
       .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n\treflectedLight.directDiffuse *= 0.0;" +
         (sunLit ? `\n\treflectedLight.directSpecular *= 0.3 * smoothstep( ${painted ? "0.5, 0.95" : "0.32, 0.75"}, ${lum} );` : "\n\treflectedLight.directSpecular *= 0.0;"));
+    if (glint) {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vGlintW;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGlintW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vGlintW;")
+        .replace("#include <opaque_fragment>", GLASS_GLINT + "\n#include <opaque_fragment>");
+    }
   };
-  material.customProgramCacheKey = () => (sunLit ? "bakedLMsun" : "bakedLM") + (painted ? "P" + painted.toFixed(4) : "");
+  material.customProgramCacheKey = () => (sunLit ? "bakedLMsun" : "bakedLM") + (painted ? "P" + painted.toFixed(4) : "") + (glint ? "G" : "");
   material.userData.baked = true;
   return material;
 }
@@ -356,7 +375,9 @@ export async function loadBakedShop(ctx, { onProgress = () => {} } = {}) {
       if (mat.normalMap) mat.normalScale.setScalar(def.normalScale ?? .6);
       mat.userData.lightMapGain = def.lightMapGain ?? 1;      // per-material trim of the bake (manifest)
       mat.userData.exterior = !!ext;                          // the daylight atlas: never dimmed with the shop lights
-      patchBakedMaterial(mat, { sunLit: !!ext, painted: ext ? EXT_PAINTED : LM_PAINTED });
+      // glass: its CG reflection turned down, a painted glint instead (phase 12)
+      if (name.includes("glass")) mat.envMapIntensity *= .4;
+      patchBakedMaterial(mat, { sunLit: !!ext, painted: ext ? EXT_PAINTED : LM_PAINTED, glint: name.includes("glass") });
       lit.push(mat);
     }
     ctx.owned.push(mat);
@@ -462,7 +483,7 @@ export async function loadBakedShop(ctx, { onProgress = () => {} } = {}) {
       const prev = material.onBeforeCompile, prevKey = material.customProgramCacheKey?.bind(material);
       material.onBeforeCompile = (shader, renderer) => {
         prev?.call(material, shader, renderer);
-        Object.assign(shader.uniforms, volume.uniforms, PAINT_LIGHT.interior, { volExposed: { value: material.userData.volExposed } });
+        Object.assign(shader.uniforms, volume.uniforms, PAINT_LIGHT.volume, { volExposed: { value: material.userData.volExposed } });
         shader.defines = { ...(shader.defines || {}), VOL_SLEEVE: "0.314" };
         if (instanced) shader.defines.VOL_INSTANCED = "";
         shader.vertexShader = shader.vertexShader

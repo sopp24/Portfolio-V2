@@ -178,7 +178,10 @@ export function buildLighting(ctx) {
   const ENV = baked ? 1 : ENV_BASE;
   // IBL carries the coloured ambient (see environment.js); direct lights add the sun, fills and practicals on top.
   scene.environmentIntensity = ENV;
-  if (baked) scene.fog = new THREE.Fog(HAZE.color, 16, 95);
+  // phase 12: low has no depth texture, so the painted aerial haze of medium / high (postfx.js) rides in the materials' own fog there: a
+  // warm light haze from 2.2 m that reaches ~.2 across the street (no extra pass)
+  if (baked && quality.lowHaze) scene.fog = new THREE.Fog(new THREE.Color(...quality.lowHaze.color), quality.lowHaze.near, quality.lowHaze.far);
+  else if (baked) scene.fog = new THREE.Fog(HAZE.color, 16, 95);
   else if (quality.hazeFog) scene.fog = new THREE.Fog(HAZE.color, HAZE.near, HAZE.far);
   else scene.fog = new THREE.Fog(HAZE.color, 10, 60);
   const addLit = (...objs) => { if (!baked) scene.add(...objs); };   // fills and bounces the bake replaces stay out of the scene

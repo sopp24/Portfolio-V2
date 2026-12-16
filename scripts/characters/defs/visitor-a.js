@@ -23,7 +23,7 @@ function garments(ctx) {
 export default {
   id: "visitor-a",
   skin: SKIN,
-  headScale: 1.0,
+  headScale: 1.12, headPivot: -0.1,   // phase 12: a slightly larger head (reads at shop distance), grown about the chin, slimmer neck
   headBuilder: buildHeadAnime,
   headAO: 0.08,
   bake: { ao: 0.35, folds: 0.5 },
@@ -33,7 +33,7 @@ export default {
     hi: { head: { h: 0.0014, tris: 12000 }, hair: { h: 0.0019, tris: 14000 }, hand: { h: 0.0022, tris: 3200 } },
     lo: { head: { h: 0.0022, tris: 5200 }, hair: { h: 0.0028, tris: 6000 }, hand: { h: 0.0034, tris: 1000 } }
   },
-  head: { skin: SKIN, faceW: 0.97, jaw: 0.98, chin: 0.95, chinLen: 0.9, cheek: 1.02, nose: 0.86, neck: 0.96, eyeGap: 0.0302, eyeY: -0.0035, mouthY: -0.0545, noseY: -0.0255, neckShade: 0.18, earRed: 0.3 },
+  head: { skin: SKIN, faceW: 0.97, jaw: 0.98, chin: 0.95, chinLen: 0.9, cheek: 1.02, nose: 0.86, neck: 0.86, eyeGap: 0.0302, eyeY: -0.0035, mouthY: -0.0545, noseY: -0.0255, neckShade: 0.18, earRed: 0.3 },
   // the drawn face: open, curious eyes with hazel-green irises, softly arched brows a shade darker than his hair
   face: {
     // phase 9 (feature animation, calmer): moderately sized eyes, a simple iris, a clean upper lid line, a hint of lower lid

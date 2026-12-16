@@ -600,15 +600,15 @@ export function trimParts(q, denimShape) {
     const v = sub3([x, y, z], pl.p);
     const u = v[0] * pl.ax[0] + v[1] * pl.ax[1] + v[2] * pl.ax[2], w = v[0] * pl.ay[0] + v[1] * pl.ay[1] + v[2] * pl.ay[2];
     const h = v[0] * pl.n[0] + v[1] * pl.n[1] + v[2] * pl.n[2];
-    const qx = Math.abs(u) - 0.036, qy = Math.abs(w) - 0.05, qz = Math.abs(h - 0.009) - 0.012;
+    const qx = Math.abs(u) - 0.04, qy = Math.abs(w) - 0.054, qz = Math.abs(h - 0.009) - 0.012;   // phase 12: a little larger
     return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - 0.003;
   }, pl.p, 0.08);
   doms.push({ shape: player, p: pl.p, player: pl }); colors.push("player");
   const wirePts = [[-0.096, 1.142], [-0.088, 1.2], [-0.078, 1.28], [-0.07, 1.36], [-0.064, 1.43], [-0.058, 1.49]].map(([x, y]) => { const d = dome(denimShape, x, y, 0.0001, 0.0001); return add3(d.p, scale3(d.n, 0.0045)); });
-  const wire = union(0.002, ...wirePts.slice(1).map((b, i) => capsule(wirePts[i], b, 0.0019, 0.0019)));
-  doms.push({ shape: wire, p: wirePts[2] }); colors.push([0.12, 0.12, 0.13]);
+  const wire = union(0.002, ...wirePts.slice(1).map((b, i) => capsule(wirePts[i], b, 0.0031, 0.0031)));   // phase 12: thicker, so it reads
+  doms.push({ shape: wire, p: wirePts[2] }); colors.push([0.06, 0.06, 0.07]);
   const shape = union(0.0008, ...doms.map((d) => d.shape));
-  const bounds = boundsFrom([...doms.map((d) => d.p), add3(pl.p, [0, -0.06, 0]), add3(pl.p, [0, 0.06, 0])], 0.05);
+  const bounds = boundsFrom([...doms.map((d) => d.p), add3(pl.p, [0, -0.065, 0]), add3(pl.p, [0, 0.065, 0])], 0.05);
   const color = (p) => {
     let best = Infinity, ci = 0;
     doms.forEach((d, i) => { const v = d.shape.d(p[0], p[1], p[2]); if (v < best) { best = v; ci = i; } });
@@ -619,9 +619,11 @@ export function trimParts(q, denimShape) {
     if (colors[ci] === "player") {
       const v = sub3(p, pl.p), u = v[0] * pl.ax[0] + v[1] * pl.ax[1] + v[2] * pl.ax[2], w = v[0] * pl.ay[0] + v[1] * pl.ay[1] + v[2] * pl.ay[2];
       const h = v[0] * pl.n[0] + v[1] * pl.n[1] + v[2] * pl.n[2];
-      if (h > 0.018 && Math.abs(u) < 0.026 && w > -0.012 && w < 0.03) return [0.16, 0.16, 0.18];   // the cassette window
-      if (w > 0.046) return Math.abs(u) < 0.03 ? [0.72, 0.36, 0.16] : [0.3, 0.3, 0.32];             // the keys along the top
-      return [0.7, 0.71, 0.73];                                                                         // brushed metal body
+      // phase 12: brighter, with a white edge highlight and a cream cassette label in the window, so it reads at shop distance
+      if (h > 0.018 && Math.abs(u) < 0.029 && w > -0.014 && w < 0.032) return Math.abs(w - 0.009) < 0.0065 && Math.abs(u) < 0.022 ? [0.93, 0.88, 0.74] : [0.12, 0.12, 0.14];
+      if (w > 0.05) return Math.abs(u) < 0.034 ? [0.86, 0.42, 0.18] : [0.3, 0.3, 0.32];               // the keys along the top
+      if (h > 0.017 && (u > 0.034 || w < -0.048)) return [0.98, 0.98, 0.99];                           // a white highlight on the edge
+      return [0.82, 0.83, 0.86];                                                                        // brushed metal body
     }
     if (colors[ci] !== "badge") return colors[ci];
     const r = Math.hypot(p[0] - badge.p[0], p[1] - badge.p[1]);

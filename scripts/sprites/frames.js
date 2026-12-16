@@ -26,9 +26,9 @@ function coverTexture(THREE, draw, size = 128) {
 }
 // The street walkers only ever walk along the pavement, so the visitor sees them from the side, coming in three-quarter front and going in
 // three-quarter back (phase 10: the 3/4 drawings replace the straight front / back ones, which flipped too abruptly from the side view;
-// mirrored for the other direction). Drawn at 150 px/m, 60 px/m on the low tier (seen from the shop, 5-12 m away).
+// mirrored for the other direction). Drawn at 150 px/m, 54 px/m on the low tier (phase 12) (seen from the shop, 5-12 m away).
 const walkerSheet = (id) => ({
-  lod: "lo", ppm: 150, lowScale: 0.4, ss: 3, side: 1, views: [45, 90, 135],
+  lod: "lo", ppm: 150, lowScale: 0.36, ss: 3, side: 1, views: [45, 90, 135],
   illustrate: { face: { eyeUp: 1.3, eyeLow: 1.0, irisScale: 1.3, lashScale: 2.0 } },
   fps: { walk: 0 },
   frames: [
@@ -211,7 +211,8 @@ const STAND = (extra = {}) => [
 function customerSheet({ side, ppm = 200, face, colours, lively = false, inflate = null, extraFrames = [] }) {
   const V = [45 * side, 135 * side];
   return {
-    lod: "hi", ppm, ss: 3, side, views: V,
+    // phase 12: the low tier at 0.46 (not half) size: room in the 500 KB budget for the larger heads
+    lod: "hi", ppm, ss: 3, side, views: V, lowScale: 0.46,
     illustrate: { face, inflate },
     props: (THREE) => [{ mesh: heldSleeve(THREE, colours, false), bone: "hand.R" }, { mesh: heldSleeve(THREE, colours, true), bone: "hand.R" }],
     frames: [
@@ -289,7 +290,8 @@ export const CAST = {
     lod: "hi", ppm: 240, ss: 3, hiPpm: 820, side: -1, views: [0, -45, 180],
     // the chat bust: a height band (metres) drawn at hiPpm for the poses seen in the chat (front view only: the chat camera sees him from the front)
     bustY: [1.1, 2.1],
-    illustrate: { face: { blush: 0.2, blushColor: [0.86, 0.34, 0.3], lashScale: 2.2, flick: 0.0014, crease: 0, browScale: 1.15, eyeUp: 1.3, eyeLow: 1.05, irisScale: 1.3, irisAspect: 1.22, mouthLine: [0.1, 0.04, 0.04], mouthWeight: 1.9, lipTick: [0.62, 0.38, 0.3], iris: [0.1, 0.055, 0.04], irisLo: [0.32, 0.18, 0.1],
+    // phase 12: the curl highlights keep their own paint tone (ends: the lightest few percent of the hair seed a cluster)
+    illustrate: { snapMaterials: { hair: { k: 3, merge: 0.06, ends: true } }, face: { blush: 0.2, blushColor: [0.86, 0.34, 0.3], lashScale: 2.2, flick: 0.0014, crease: 0, browScale: 1.15, eyeUp: 1.3, eyeLow: 1.05, irisScale: 1.3, irisAspect: 1.22, mouthLine: [0.1, 0.04, 0.04], mouthWeight: 1.9, lipTick: [0.62, 0.38, 0.3], iris: [0.1, 0.055, 0.04], irisLo: [0.32, 0.18, 0.1],
       // phase 10: talking shapes that read under the beard: taller and wider, teeth showing, a lighter inside, a warm lip rim
       mouthOpen: 2.0, mouthOpenW: 1.35, mouthW: 0.95, teethAll: true, mouthIn: [0.52, 0.2, 0.18], tongue: [0.88, 0.5, 0.46], lipRim: [0.5, 0.29, 0.22], lipRimAlpha: 0.85, lipRimW: 0.0024 } },
     props: (THREE) => [{ mesh: discProp(THREE), bone: "hand.L" }],

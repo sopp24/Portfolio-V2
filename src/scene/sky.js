@@ -34,7 +34,7 @@ export function planClouds({ sunAz = 0, seed = 9 } = {}) {
     for (let tries = 0; tries < 80; tries++) {
       const az = rand() * 360;
       const el = tall ? 4 + rand() * 9 : high ? 30 + rand() * 18 : 9 + rand() * 22;
-      const wid = tall ? 26 + rand() * 20 : high ? 8 + rand() * 7 : 10 + rand() * 13;
+      const wid = tall ? 32 + rand() * 24 : high ? 9 + rand() * 8 : 12 + rand() * 15;     // phase 12: bigger cumulus
       const ok = placed.every((p) => Math.abs(wrap180(az - p.az)) > (wid + p.wid) * .55 || Math.abs(el - p.el) > 14);
       const nearSun = Math.abs(wrap180(az - sunAz)) < 12 && el < 30;
       c = { az, el, wid };
@@ -44,7 +44,7 @@ export function planClouds({ sunAz = 0, seed = 9 } = {}) {
   }
   placed.sort((a, b) => b.el - a.el);           // high (far) clouds first: the low ones overlap them
   return placed.map(({ az, el, wid }) => {
-    const tall = wid > 25;
+    const tall = wid > 30;
     const hgt = wid * (tall ? .5 + rand() * .22 : .3 + rand() * .15);
     // cauliflower: a few big domes, medium billows on their upper half, small ones on those (paint.py painted_sky)
     let level = [];
@@ -178,6 +178,34 @@ void main() {
     }
   }
   col = mix(col, vec3(.604, .561, .525), smoothstep(-.5, -2., el));   // below the horizon (hidden by the street)
+  // ---- phase 12: the distant town, painted on the horizon in two hazy layers (roofs, a few chimneys, rounded tree masses), like the far
+  // plane of a background painting: seen only down the street, where the facades open onto the sky. It runs down below the horizon,
+  // so the street's far end meets painted roofs, not the dome's ground colour.
+  if (el < 7.) {
+    float aa2 = degrees(length(fwidth(d))) * .75 + .02;
+    for (int layer = 0; layer < 2; layer++) {
+      float Ly = float(layer);
+      float x = az / mix(2.2, 3.4, Ly) + Ly * 37.3;
+      float bi = floor(x), fx = fract(x);
+      float h0 = hash(vec2(bi, 3.1 + Ly)), h1 = hash(vec2(bi, 7.7 + Ly)), h2 = hash(vec2(bi, 11.3 + Ly));
+      float hb = mix(.7, 2.4, h0) * mix(1., 1.7, Ly);
+      float roof = h1 > .55 ? (1. - abs(fx * 2. - 1.)) * .55 * mix(1., 1.6, Ly) : 0.;
+      float chim = h2 > .72 && abs(fx - .3) < .06 ? .45 : 0.;
+      // tree masses: a continuous, lumpy canopy line that rises only in some stretches
+      float tm = smoothstep(.5, .72, vnoise(vec2(az * .09 + Ly * 5.3, 2.7)));
+      float tree = tm * (1.3 + 1.5 * vnoise(vec2(az * .8 + Ly * 3.1, 9.1)) + .35 * vnoise(vec2(az * 2.6, 4.4 + Ly))) * mix(1., 1.4, Ly);
+      float sil = max(hb + max(roof, chim), tree) + (vnoise(vec2(az * 3., Ly)) - .5) * .12;
+      float cov = smoothstep(sil + aa2, sil - aa2, el) * smoothstep(-3.5, -2.5, el);
+      if (cov <= 0.) continue;
+      vec3 far = mix(vec3(.66, .7, .82), vec3(.78, .74, .74), pow(nearSun, 2.));      // hazy blue-violet, warmer toward the sun
+      vec3 c = mix(sky, far * mix(.98, .86, Ly), mix(.42, .62, Ly));
+      float bld = hb + max(roof, chim);
+      c = mix(c, c * vec3(.88, 1.01, .9), smoothstep(bld - .05, bld + .15, el) * step(bld, tree) * .7);   // trees above the roofs: a touch greener
+      c = mix(c, sky, .22 * smoothstep(sil * .6, -1., el));                         // haze thickens toward the ground
+      c *= 1. + .06 * smoothstep(sil - .35, sil, el) * nearSun;                    // a lit upper edge toward the sun
+      col = mix(col, c, cov);
+    }
+  }
   gl_FragColor = vec4(toLinear(col) * color, 1.);
   #include <colorspace_fragment>
 }`;

@@ -12,6 +12,8 @@ import { buildTalkLines, createTalkBook, resolveLine, lineTimes, walkedAway, TAL
 import { createBubble } from "./bubble.js";
 import { labelOf } from "./layout.js";
 import { translate } from "../core/i18n.js";
+import { spatial } from "../audio/footsteps.js";
+import { emitSound } from "../audio/sound-bus.js";
 import { PROJECTS, CATEGORIES } from "../data/projects.js";
 import { APPLICATIONS } from "../data/applications.js";
 let legacy = null;
@@ -206,6 +208,20 @@ export function updateShopkeeper(rig, dt, elapsed, opts) {
 // viewer) he sorts a stack of records, wipes a record, puts one on the turntable (behavior-core.js keeperNext: seeded, never twice the same
 // chore). He stops and looks up when the visitor comes near or zooms in on him (the chat), waves when greeted, talks when the AI answers.
 const KEEPER_ATTEND = { distance: 3.4, viewHeight: 3.2 };
+// Phase 12: the cast's small sounds when the visitor is near (a record flipped while digging or sorting, a sleeve pulled out), quiet,
+// panned by distance and side (footsteps.js spatial), throttled: one every `gap` seconds at most for the whole cast.
+const AMBIENT = { digEvery: [1.3, 3.0], near: 1.2, far: 6.5, min: 0.06, gap: 0.35, gain: 0.85 };
+const ambientState = { last: -Infinity };
+const ambListener = { x: 0, z: 0, rx: 1, rz: 0 };
+function ambientSound(camera, camPos, x, z, name, elapsed) {
+  if (!camera || !camPos || elapsed - ambientState.last < AMBIENT.gap) return;
+  const m = camera.matrixWorld.elements;
+  ambListener.x = camPos.x; ambListener.z = camPos.z; ambListener.rx = m[0]; ambListener.rz = m[2];
+  const sp = spatial(ambListener, { x, z }, AMBIENT);
+  if (sp.gain < AMBIENT.min) return;
+  ambientState.last = elapsed;
+  emitSound(name, { gain: sp.gain * AMBIENT.gain, pan: sp.pan, rate: 0.94 + Math.random() * 0.12, ambient: true });
+}
 const SORT_LOOK = { every: 3.4, hold: 1.1 };
 function updateDrawnShopkeeper(rig, dt, elapsed, { greeting = false, talking = false, beat = 0, cameraPosition = null } = {}) {
   const c = rig.cutout;
@@ -232,6 +248,9 @@ function updateDrawnShopkeeper(rig, dt, elapsed, { greeting = false, talking = f
     if (life.t >= life.dur) { const n = keeperNext(life.act, life.rng); life.act = n.act; life.dur = n.dur; life.t = 0; }
     // sorting: between two sleeves he looks up at the shop for a moment (phase 10: his face stays readable)
     if (life.act === "sort") {
+      // phase 12: now and then a record flipped in his stack
+      life.flip = (life.flip ?? 1.5) - dt;
+      if (life.flip <= 0) { life.flip = AMBIENT.digEvery[0] + Math.random() * (AMBIENT.digEvery[1] - AMBIENT.digEvery[0]); rig.root.getWorldPosition(keeperTmp); ambientSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "crate-flip", elapsed); }
       if (c.has("sortup") && life.t % SORT_LOOK.every > SORT_LOOK.every - SORT_LOOK.hold) c.setPose("sortup");
       else c.play("sort", 1.25 + 0.3 * Math.sin(elapsed * 0.7));
     }
@@ -525,7 +544,15 @@ function updateDrawnCustomers(customers, dt, elapsed) {
       cu.pos.x = st.x; cu.pos.z = st.z; cu.pos.walking = st.mode === "walk";
       c.root.position.set(st.x, 0, st.z);
       c.root.rotation.y = st.yaw;
+      const prevAct = cu.act;
       showAct(cu, st, dt, elapsed, speaking);
+      // phase 12: digging -> a record flipped now and then; pulling one out -> the sleeve's rustle (only near the visitor)
+      if (player) {
+        if (st.act === "dig") {
+          cu.flip = (cu.flip ?? 0.8) - dt;
+          if (cu.flip <= 0) { cu.flip = AMBIENT.digEvery[0] + Math.random() * (AMBIENT.digEvery[1] - AMBIENT.digEvery[0]); ambientSound(life.camera, life.tmp, st.x, st.z, "crate-flip", elapsed); }
+        } else if (st.act === "pull" && prevAct !== "pull") ambientSound(life.camera, life.tmp, st.x, st.z, "sleeve-rustle", elapsed);
+      }
     } else c.play("stand", 0.7);
     c.setFace(driveFace(cu.face, dt, elapsed, speaking));
     c.update(dt);

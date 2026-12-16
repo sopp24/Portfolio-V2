@@ -148,7 +148,9 @@ const GradeShader = {
     uHaze: { value: 0 }, uHazeNear: { value: 2 }, uHazeFar: { value: 14 }, uHazeColor: { value: new THREE.Color(.62, .55, .52) },
     // phase 11: hand wobble (px): the painted decor is sampled through a small offset field anchored in the world, so long straight CG
     // edges waver like brush lines (stable while the camera moves; text, covers, characters and paper cards are never displaced)
-    uWobble: { value: 0 }
+    uWobble: { value: 0 },
+    // phase 12: the painting filter (anisotropic Kuwahara, half resolution: createPaintPass), mixed over the decor
+    tAkf: { value: null }, uAkf: { value: 0 }, uAkfRes: { value: new THREE.Vector2(1, 1) }, uAkfEdge: { value: 30 }
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -160,6 +162,9 @@ const GradeShader = {
     uniform vec2 uResolution;
     uniform float uPaint, uPaintRadius, uPaper, uPaperScale, uInkDone, uHaze, uHazeNear, uHazeFar, uWobble;
     uniform vec3 uHazeColor;
+    uniform sampler2D tAkf;
+    uniform float uAkf, uAkfEdge;
+    uniform vec2 uAkfRes;
     varying vec2 vUv;
     ${INK_GLSL}
     const vec3 LUMA = vec3(.2126, .7152, .0722);
@@ -228,6 +233,24 @@ const GradeShader = {
       }
       return uncomp(acc / wsum);
     }
+    // the half-resolution painting, upsampled edge-aware: the 4 nearest paint texels, weighted bilinearly, by how much of the decor they hold
+    // and by their likeness to this pixel (so a patch never smears across a form's edge)
+    vec3 akfUp(vec2 uv, vec3 hdr, out float cover) {
+      vec2 hp = uv * uAkfRes - .5, f = fract(hp), t = 1. / uAkfRes;
+      vec2 b = (floor(hp) + .5) * t;
+      vec3 ch = comp(hdr);
+      vec4 acc = vec4(0.); float cov = 0.;
+      for (int j = 0; j < 4; j++) {
+        vec2 o = vec2(j == 1 || j == 3 ? 1. : 0., j >= 2 ? 1. : 0.);
+        vec4 p = texture2D(tAkf, b + o * t);
+        float wb = (o.x > .5 ? f.x : 1. - f.x) * (o.y > .5 ? f.y : 1. - f.y);
+        vec3 d = comp(p.rgb) - ch;
+        float w = wb * p.a * exp(-dot(d, d) * uAkfEdge) + 1e-5 * wb;
+        acc += vec4(p.rgb * w, w); cov += wb * p.a;
+      }
+      cover = cov;
+      return acc.rgb / acc.w;
+    }
     // paper / canvas tooth: fine fibres + a soft mottled wash, static on screen (the image is painted on it)
     float paper(vec2 frag) {
       vec2 p = frag * uPaperScale;
@@ -279,6 +302,7 @@ const GradeShader = {
       float crisp = 1. - smoothstep(.6, .9, src.a);
       if (uFxaa > .5) hdr = fxaaLite(vUv, hdr);
       if (uPaint > .001 && crisp < .99) hdr = mix(hdr, kuwahara(uv, hdr), uPaint * (1. - crisp));
+      if (uAkf > .001 && src.a > .9) { float cov; vec3 pa = akfUp(uv, hdr, cov); hdr = mix(hdr, pa, uAkf * smoothstep(.3, .8, cov)); }
       if (uInkDone < .5) hdr = applyInk(hdr, vUv, src.a);               // (medium at rest: already drawn in the TAA resolve)
       if (uHaze > .001) {
         // painted depth: the back of the shop and the far street sit in a soft, warm light haze, like a background painter's aerial
@@ -378,6 +402,120 @@ function createTAAPass() {
       pass.valid = true;
     },
     dispose() { a.dispose(); b.dispose(); geo.dispose(); resolve.dispose(); copy.dispose(); }
+  };
+  return pass;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Phase 12, the painting filter ("as if inside a hand-painted film background, with perspective"): an anisotropic Kuwahara filter with
+// polynomial sector weights (Kyprianidis et al. 2011), oriented by the image's smoothed structure tensor, run at HALF resolution on the
+// frame the TAA resolve has already stabilised (so it does not shimmer at rest). Two half-resolution passes: (1) the colour structure
+// tensor (8 taps), (2) the 8-sector filter (a 3x3 tensor smoothing + an elliptic kernel of up to (2R+1)^2 taps) that flattens the CG detail
+// into brush-like patches whose edges follow the forms. The grade upsamples it edge-aware (4 taps) and paints it only over the decor
+// (mask alpha 1): text, covers and signs (markCrisp), the characters (markNoInk) and the paper cards keep their own pixels, and their
+// pixels never bleed into the paint (their taps are skipped). It replaces the grade's 16-tap Kuwahara (the tiers using it set paint = 0).
+const PAINT_TENSOR = {
+  uniforms: { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } },
+  vertexShader: /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tSrc; uniform vec2 uTexel; varying vec2 vUv;
+    vec3 C(float x, float y) { vec3 c = texture2D(tSrc, vUv + vec2(x, y) * uTexel).rgb; return c / (1. + max(c.r, max(c.g, c.b))); }
+    void main() {
+      vec3 a = C(-1., -1.), b = C(0., -1.), c = C(1., -1.), d = C(-1., 0.), f = C(1., 0.), g = C(-1., 1.), h = C(0., 1.), i = C(1., 1.);
+      vec3 gx = (c + 2. * f + i - a - 2. * d - g) * .25, gy = (g + 2. * h + i - a - 2. * b - c) * .25;
+      gl_FragColor = vec4(dot(gx, gx), dot(gy, gy), dot(gx, gy), 1.);
+    }`
+};
+const PAINT_AKF = {
+  defines: { AKF_R: 3 },
+  uniforms: { tSrc: { value: null }, tTensor: { value: null }, uTexel: { value: new THREE.Vector2() }, uRadius: { value: 3 }, uHard: { value: 8 }, uSharp: { value: 8 } },
+  vertexShader: /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tSrc, tTensor; uniform vec2 uTexel; uniform float uRadius, uHard, uSharp; varying vec2 vUv;
+    void main() {
+      // smoothed structure tensor -> orientation and anisotropy
+      vec3 t = vec3(0.);
+      for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        float w = (x == 0 ? 2. : 1.) * (y == 0 ? 2. : 1.);
+        t += texture2D(tTensor, vUv + vec2(float(x), float(y)) * uTexel * 1.5).rgb * w;
+      }
+      t /= 16.;
+      float D = sqrt(max((t.x - t.y) * (t.x - t.y) + 4. * t.z * t.z, 0.));
+      float l1 = .5 * (t.x + t.y + D), l2 = .5 * (t.x + t.y - D);
+      vec2 ev = vec2(l1 - t.x, -t.z);
+      ev = length(ev) > 1e-7 ? normalize(ev) : vec2(0., 1.);
+      float phi = -atan(ev.y, ev.x);
+      float A = l1 + l2 > 1e-7 ? (l1 - l2) / (l1 + l2) : 0.;
+      float ra = uRadius * clamp((1. + A), .1, 2.), rb = uRadius * clamp(1. / (1. + A), .1, 2.);
+      float cp = cos(phi), sp = sin(phi);
+      mat2 SR = mat2(.5 / ra, 0., 0., .5 / rb) * mat2(cp, -sp, sp, cp);
+      float mxx = sqrt(ra * ra * cp * cp + rb * rb * sp * sp), mxy = sqrt(ra * ra * sp * sp + rb * rb * cp * cp);
+      const float zeta = .67, zc = .58;
+      float eta = (zeta + cos(zc)) / (sin(zc) * sin(zc));
+      vec4 m[8]; vec3 s[8];
+      for (int k = 0; k < 8; k++) { m[k] = vec4(0.); s[k] = vec3(0.); }
+      float valid = 0., total = 0.;
+      for (int y = -AKF_R; y <= AKF_R; y++) for (int x = -AKF_R; x <= AKF_R; x++) {
+        if (abs(float(x)) > mxx + .5 || abs(float(y)) > mxy + .5) continue;
+        vec2 v = SR * vec2(float(x), float(y));
+        if (dot(v, v) > .25) continue;
+        vec4 c4 = texture2D(tSrc, vUv + vec2(float(x), float(y)) * uTexel);
+        total += 1.;
+        if (c4.a < .9) continue;                 // text, covers, characters, cards: never painted into the decor
+        valid += 1.;
+        vec3 c = c4.rgb / (1. + max(c4.r, max(c4.g, c4.b)));
+        float w[8]; float z, vxx, vyy, sum = 0.;
+        vxx = zeta - eta * v.x * v.x; vyy = zeta - eta * v.y * v.y;
+        z = max(0., v.y + vxx); w[0] = z * z; z = max(0., -v.x + vyy); w[2] = z * z;
+        z = max(0., -v.y + vxx); w[4] = z * z; z = max(0., v.x + vyy); w[6] = z * z;
+        vec2 u = .70710678 * vec2(v.x - v.y, v.x + v.y);
+        vxx = zeta - eta * u.x * u.x; vyy = zeta - eta * u.y * u.y;
+        z = max(0., u.y + vxx); w[1] = z * z; z = max(0., -u.x + vyy); w[3] = z * z;
+        z = max(0., -u.y + vxx); w[5] = z * z; z = max(0., u.x + vyy); w[7] = z * z;
+        for (int k = 0; k < 8; k++) sum += w[k];
+        float g = exp(-3.125 * dot(v, v)) / max(sum, 1e-6);
+        for (int k = 0; k < 8; k++) { float wk = w[k] * g; m[k] += vec4(c * wk, wk); s[k] += c * c * wk; }
+      }
+      vec4 acc = vec4(0.);
+      for (int k = 0; k < 8; k++) {
+        if (m[k].w < 1e-5) continue;
+        vec3 mu = m[k].rgb / m[k].w;
+        vec3 sg = abs(s[k] / m[k].w - mu * mu);
+        float w = 1. / (1. + pow(uHard * 1000. * (sg.r + sg.g + sg.b), .5 * uSharp));
+        acc += vec4(mu * w, w);
+      }
+      vec4 c0 = texture2D(tSrc, vUv);
+      vec3 o = acc.w > 1e-6 ? acc.rgb / acc.w : c0.rgb / (1. + max(c0.r, max(c0.g, c0.b)));
+      o = o / (1. - min(max(o.r, max(o.g, o.b)), .985));
+      gl_FragColor = vec4(o, total > 0. ? valid / total : 0.);
+    }`
+};
+
+function createPaintPass({ radius = 3, taps = 3, hard = 8, sharp = 8 } = {}) {
+  const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const geo = new THREE.PlaneGeometry(2, 2);
+  const tensorMat = new THREE.ShaderMaterial({ ...PAINT_TENSOR, uniforms: THREE.UniformsUtils.clone(PAINT_TENSOR.uniforms), depthTest: false, depthWrite: false });
+  const akfMat = new THREE.ShaderMaterial({ ...PAINT_AKF, defines: { AKF_R: Math.max(2, Math.min(5, taps | 0)) }, uniforms: THREE.UniformsUtils.clone(PAINT_AKF.uniforms), depthTest: false, depthWrite: false });
+  akfMat.uniforms.uRadius.value = radius; akfMat.uniforms.uHard.value = hard; akfMat.uniforms.uSharp.value = sharp;
+  const quad = new THREE.Mesh(geo, tensorMat);
+  const opts = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+  const tensor = new THREE.WebGLRenderTarget(2, 2, opts), out = new THREE.WebGLRenderTarget(2, 2, opts);
+  const pass = {
+    enabled: true, needsSwap: false, clear: false, renderToScreen: false, active: true,
+    texture: out.texture, size: new THREE.Vector2(2, 2),
+    setSize(w, h) {
+      const hw = Math.max(2, Math.round(w / 2)), hh = Math.max(2, Math.round(h / 2));
+      tensor.setSize(hw, hh); out.setSize(hw, hh); pass.size.set(hw, hh);
+      tensorMat.uniforms.uTexel.value.set(1 / hw, 1 / hh); akfMat.uniforms.uTexel.value.set(1 / hw, 1 / hh);
+    },
+    render(renderer, writeBuffer, readBuffer) {
+      if (!pass.active) return;
+      tensorMat.uniforms.tSrc.value = readBuffer.texture;
+      quad.material = tensorMat; renderer.setRenderTarget(tensor); renderer.render(quad, quadCam);
+      akfMat.uniforms.tSrc.value = readBuffer.texture; akfMat.uniforms.tTensor.value = tensor.texture;
+      quad.material = akfMat; renderer.setRenderTarget(out); renderer.render(quad, quadCam);
+    },
+    dispose() { tensor.dispose(); out.dispose(); geo.dispose(); tensorMat.dispose(); akfMat.dispose(); }
   };
   return pass;
 }
@@ -490,8 +628,11 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
       state.bokeh = bokeh;
     } catch (error) { console.warn("DOF unavailable.", error); }
   }
+  let paintPass = null;
+  if (paint?.akf) { paintPass = createPaintPass(paint.akf); composer.addPass(paintPass); state.paintPass = paintPass; }
   const grade = new ShaderPass(GradeShader);
   composer.addPass(grade);
+  if (paintPass) { grade.uniforms.tAkf.value = paintPass.texture; grade.uniforms.uAkfEdge.value = paint.akf.edge ?? 30; }
   grade.uniforms.uResolution.value.set(width * pixelRatio, height * pixelRatio);
   grade.uniforms.uInkRes.value.set(width * pixelRatio, height * pixelRatio);
   grade.uniforms.uAspect.value = width / height;
@@ -504,7 +645,8 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
     if (!u) continue;
     if (u.value?.isColor) u.value.setRGB(...v); else u.value = v;
   }
-  const paintBase = paint?.paint || 0;
+  const paintBase = paint?.akf ? 0 : paint?.paint || 0;     // the painting filter replaces the 16-tap smoothing
+  const akfBase = paint?.akf?.amount || 0;
   if (paint) {
     const u = grade.uniforms;
     u.uPaint.value = paintBase; u.uPaintRadius.value = (paint.radius || 1) * Math.max(1, pixelRatio / 1.5);
@@ -539,6 +681,11 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
         grade.uniforms.uInvProj.value.copy(camera.projectionMatrixInverse); grade.uniforms.uCamWorld.value.copy(camera.matrixWorld);
         // the depth-of-field pass (high, held record) rewrites the alpha: no smoothing while it runs, so the record in hand stays crisp
         grade.uniforms.uPaint.value = state.dof > .02 ? 0 : paintBase;
+        if (paintPass) {
+          paintPass.active = paintPass.enabled && state.dof <= .02 && akfBase > 0;
+          grade.uniforms.uAkf.value = paintPass.active ? akfBase : 0;
+          grade.uniforms.uAkfRes.value.copy(paintPass.size);
+        }
         if (paint.edge && !sceneDepth) grade.uniforms.uEdge.value = 0; else if (paint.edge) grade.uniforms.uEdge.value = paint.edge;
         grade.uniforms.uHaze.value = sceneDepth && paint.haze ? paint.haze.amount : 0;
         if (!sceneDepth) grade.uniforms.uWobble.value = 0; else grade.uniforms.uWobble.value = (paint.wobble || 0) * Math.max(1, composer._pixelRatio || 1);

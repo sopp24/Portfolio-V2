@@ -474,12 +474,12 @@ function broochPart(q) {
     const u = v[0] * st.ax[0] + v[1] * st.ax[1] + v[2] * st.ax[2], w = v[0] * st.ay[0] + v[1] * st.ay[1] + v[2] * st.ay[2], h = v[0] * st.n[0] + v[1] * st.n[1] + v[2] * st.n[2];
     const a = Math.atan2(u, w), r = Math.hypot(u, w);
     const k = Math.abs(((a / (2 * Math.PI / 5)) % 1 + 1) % 1 - 0.5) * 2;   // 1 between two points, 0 on a point
-    const R = 0.011 - 0.0062 * Math.pow(k, 0.9);
-    return smax(r - R, Math.abs(h - 0.0016) - 0.0016 + 0.0012 * (r / 0.011), 0.0006);
-  }, st.p, 0.02);
+    const R = 0.0175 - 0.0098 * Math.pow(k, 0.9);   // phase 12: larger, so it reads at shop distance
+    return smax(r - R, Math.abs(h - 0.0022) - 0.0022 + 0.0016 * (r / 0.0175), 0.0006);
+  }, st.p, 0.024);
   return {
-    name: "brooch", material: "metal", shape, ...boundsFrom([st.p], 0.02), h: T(q, 0.0009, 0.0014), tris: T(q, 600, 200), error: 0.06,
-    color: (p) => { const v = sub3(p, st.p), r = Math.hypot(v[0], v[1]); return r < 0.004 ? [0.93, 0.94, 0.95] : [0.74, 0.76, 0.8]; },
+    name: "brooch", material: "metal", shape, ...boundsFrom([st.p], 0.025), h: T(q, 0.0009, 0.0014), tris: T(q, 600, 200), error: 0.06,
+    color: (p) => { const v = sub3(p, st.p), r = Math.hypot(v[0], v[1]); return r < 0.0055 ? [1, 1, 1] : r > 0.0105 ? [0.42, 0.44, 0.52] : [0.62, 0.64, 0.72]; },   // phase 12: a white heart, darker points (it shows on the white top)
     weights: bodyWeights(["chest", "spine"]), lockBorder: false
   };
 }

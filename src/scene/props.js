@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { ROOM, COUNTER, UNIT_TOP, BACK_WINDOW } from "./layout.js";
 import { rng, createCanvas, textureFrom, woodBox, roundRectPath } from "./util.js";
-import { SLEEVE, createRecord, getGrooveSet, boxMesh } from "./records.js";
+import { SLEEVE, createRecord, getGrooveSet, boxMesh, paintedDiscGlint } from "./records.js";
 import { atlasPlane, drawAppCase } from "./assets.js";
 import { addSign, addContactShadow, localizedTexture } from "./kit.js";
 import { FONT, drawSignBoard } from "./artwork.js";
@@ -56,6 +56,7 @@ export function buildTurntable(ctx, position, { decorative = false, rotationY = 
   const grooves = getGrooveSet(ctx.quality);
   const discMat = new THREE.MeshPhysicalMaterial({ color: 0x0a0c18, roughness: 1, metalness: .2, clearcoat: .7, clearcoatRoughness: .1, normalMap: grooves.normal, roughnessMap: grooves.roughness, normalScale: new THREE.Vector2(.8, .8) });
   ctx.owned.push(discMat);
+  paintedDiscGlint(discMat, .1524);           // phase 12: a painted glint instead of a CG reflection
   mesh(new THREE.CircleGeometry(.1524, 96), discMat, { position: [0, .0192, 0], rotation: [-PI / 2, 0, 0], parent: platter, cast: false });
   const labelCanvas = createCanvas(128);
   const lg = labelCanvas.getContext("2d");

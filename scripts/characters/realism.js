@@ -543,6 +543,17 @@ export function hairPart(ctx, { name = "hair", cap = null, locks = [], k = 0.003
       // distance from the cap = how far out on the lock (tips lighter)
       const out = cap ? smoothstep(0.0, 0.012, dCap) : 0.5;
       c = tintC(C.base, C.tip, out).map((v) => v * kk);
+      // phase 12 (C.shine = { color, k }): a light crescent on the upper front of each round curl (curl clusters carry their axis), so a
+      // mass of black curls still reads as curls at shop distance
+      const L = cloud.shapes[id];
+      if (C.shine && L.ax && dLock > -0.003) {
+        const qx = lp[0] - L.c[0], qy = lp[1] - L.c[1], qz = lp[2] - L.c[2];
+        const ql = Math.hypot(qx, qy, qz) || 1;
+        const lx = L.ax[0] * 0.8, ly = L.ax[1] * 0.8 + 0.75, lz = L.ax[2] * 0.8 + 0.3;
+        const ll = Math.hypot(lx, ly, lz) || 1;
+        const dd = (qx * lx + qy * ly + qz * lz) / (ql * ll);
+        c = tintC(c, C.shine.color, smoothstep(C.shine.lo ?? 0.5, C.shine.hi ?? 0.78, dd) * (C.shine.k ?? 1) * smoothstep(0.0005, 0.004, dCap));
+      }
     } else {
       c = (C.cap || C.root).slice();
       // the cap's very edge takes the skin colour (its stepped low-LOD silhouette fades into the skin); locks hanging below it keep theirs

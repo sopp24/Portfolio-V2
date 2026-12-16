@@ -46,6 +46,40 @@ export function getGrooveSet(quality) {
   return grooveSet;
 }
 
+// Phase 12: the painted glint of a disc (a vinyl face drawn as a CircleGeometry in its local xy plane): two soft wedges of light across
+// the grooves, at right angles to the viewer's direction in the disc's plane (so they stay put while the disc spins, like the highlight
+// a background painter puts on a record), instead of a CG reflection. The disc's clearcoat is turned down to a hint.
+export function paintedDiscGlint(material, radius, strength = .2) {
+  if (!material || material.userData.discGlint) return material;
+  material.userData.discGlint = true;
+  if (material.clearcoat) material.clearcoat *= .35;
+  material.envMapIntensity = (material.envMapIntensity ?? 1) * .5;
+  const prev = material.onBeforeCompile, prevKey = material.customProgramCacheKey?.bind(material);
+  material.onBeforeCompile = (shader, renderer) => {
+    prev?.call(material, shader, renderer);
+    shader.uniforms.uDiscR = { value: radius };
+    shader.uniforms.uDiscGlint = { value: strength };
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vDiscP;\nvarying vec2 vDiscCam;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvDiscP = position.xy;\nvDiscCam = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xy;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vDiscP;\nvarying vec2 vDiscCam;\nuniform float uDiscR, uDiscGlint;")
+      .replace("#include <opaque_fragment>", `
+        {
+          vec2 dp = vDiscP / uDiscR;
+          float dr = length(dp);
+          vec2 axis = length(vDiscCam) > 1e-3 ? normalize(vec2(-vDiscCam.y, vDiscCam.x)) : vec2(.7071, -.7071);
+          float a = abs(dot(dp / max(dr, 1e-4), axis));
+          float wedge = smoothstep(.88, .985, a) * smoothstep(.36, .46, dr) * (1. - smoothstep(.86, .97, dr));
+          outgoingLight += vec3(1., .95, .86) * wedge * uDiscGlint;
+        }
+        #include <opaque_fragment>`);
+  };
+  material.customProgramCacheKey = () => (prevKey ? prevKey() : "") + "|discGlint";
+  material.needsUpdate = true;
+  return material;
+}
+
 function discMaterials(quality, materials) {
   const grooves = getGrooveSet(quality);
   const face = new THREE.MeshPhysicalMaterial({
@@ -54,6 +88,7 @@ function discMaterials(quality, materials) {
     envMapIntensity: 1.1, name: "discFace"
   });
   if ("anisotropy" in face) face.anisotropy = .8;
+  paintedDiscGlint(face, SLEEVE.disc);
   return { face, rim: materials.vinyl };
 }
 

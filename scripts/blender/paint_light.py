@@ -245,11 +245,13 @@ def _smooth(e0, e1, x):
 # =================================================================================================== the painter
 # The painter's ramp (was shop.js PAINT_LIGHT_GLSL, phase 9): values relative to a fully lit texel, three soft bands (shadow / half /
 # lit) keeping part of their own gradient, each with its tint; the deepest shade gets a cool lift (no dead blacks).
+# Phase 12 (a hand-painted film background): designed colour instead of grey. The light is a clear warm cream / ochre, the shade a deep
+# teal blue-green (the bake's violet sky fill, kept in part, turns it violet in the deepest corners), the band edges a little crisper.
 RAMPS = {
-    "interior": dict(cool=(.9, .89, 1.12), half=(1.07, 1.0, .9), warm=(1.16, 1.0, .78), lift=.035, bands=.82, t=(.07, .16),
-                     v=(.13, .25, .68), soft=.03),
-    "exterior": dict(cool=(.82, .87, 1.22), half=(1.03, 1.0, .96), warm=(1.09, 1.0, .86), lift=.025, bands=.6, t=(.09, .3),
-                     v=(.1, .2, .6), soft=.035),
+    "interior": dict(cool=(.76, .87, 1.2), half=(1.1, 1.0, .84), warm=(1.24, 1.04, .68), lift=.045, bands=.84, t=(.07, .16),
+                     v=(.13, .26, .7), soft=.022),
+    "exterior": dict(cool=(.74, .89, 1.24), half=(1.06, 1.0, .9), warm=(1.16, 1.02, .76), lift=.03, bands=.64, t=(.09, .3),
+                     v=(.1, .21, .62), soft=.028),
 }
 EDGE_MATS = {"wood", "wood_dark", "metal_white", "metal_black", "cardboard", "plastic_beige", "pegboard",
              "x_frame", "x_paint", "x_paint_red", "x_stone", "x_brick", "x_iron", "x_lamp", "x_brass"}
@@ -341,7 +343,7 @@ def paint_light(E, tri, tid, bary, *, kind="interior", room=None, seed=0, log=pr
         back = _smooth(zf - 2, zb, pz)                                          # 0 at the front .. 1 at the back wall
         ceil_ = _smooth(hgt - 1.2, hgt, py)
         shade = 1 - .24 * corner - .2 * back * (1 - kl) - .22 * ceil_
-        out = out * shade[:, None] * (1 + (np.maximum(.24 * corner + .12 * back + .15 * ceil_, 0))[:, None] * np.array([-.04, -.03, .07], np.float32))
+        out = out * shade[:, None] * (1 + (np.maximum(.24 * corner + .12 * back + .15 * ceil_, 0))[:, None] * np.array([-.01, -.07, .08], np.float32))
         # ---- 7. painted wear: plaster in soft mottled washes, a grimy warm band where the walls meet the floor, scuffed floor edges
         plaster = np.isin(matname, ["plaster", "ceiling"])
         mott = (fbm3(pos, .8, seed + 11) - .5) * 2
