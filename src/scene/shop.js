@@ -67,20 +67,25 @@ vec3 paintLight( vec3 irr, float ref ) {
 const MAPS_NO_IBL_DIFFUSE = THREE.ShaderChunk.lights_fragment_maps
   .replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "")
   .replace("irradiance += lightMapIrradiance;", "irradiance += paintLight( lightMapIrradiance, lightMapIntensity );");
+// Phase 11: the shipped lightmaps are PAINTED offline (scripts/blender/paint_light.py: tonal masses, the ramp above with hand-drawn band
+// edges, cool shade / warm light, painted bounce, corners, edge highlights, brush dabs). Their texels already hold the painted light
+// (stored / headroom, `manifest.lightmap.painted`), so the shader only multiplies: no ramp math per pixel.
+const MAPS_PAINTED = THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "");
 // Exterior surfaces (sunLit): the real-time sun casts no shadow in the baked shop, so its glint is kept only where the bake says the sun
 // reaches (the daylight atlas is several times brighter in the sun than in the shade).
-export function patchBakedMaterial(material, { sunLit = false } = {}) {
+export function patchBakedMaterial(material, { sunLit = false, painted = 0 } = {}) {
+  const lum = painted ? `dot( lightMapTexel.rgb * ${painted.toFixed(4)}, vec3( 0.3, 0.59, 0.11 ) )` : "dot( lightMapTexel.rgb, vec3( 0.3, 0.59, 0.11 ) )";
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, sunLit ? PAINT_LIGHT.exterior : PAINT_LIGHT.interior);
+    if (!painted) Object.assign(shader.uniforms, sunLit ? PAINT_LIGHT.exterior : PAINT_LIGHT.interior);
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\n" + PAINT_LIGHT_GLSL)
-      .replace("#include <lights_fragment_maps>", MAPS_NO_IBL_DIFFUSE)
+      .replace("#include <common>", "#include <common>\n" + (painted ? "" : PAINT_LIGHT_GLSL))
+      .replace("#include <lights_fragment_maps>", painted ? MAPS_PAINTED : MAPS_NO_IBL_DIFFUSE)
       // phase 9 (cel look): no specular glints from the real-time lights on painted surfaces (only a faint sun sheen outside, where the
       // bake says the sun reaches)
       .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n\treflectedLight.directDiffuse *= 0.0;" +
-        (sunLit ? "\n\treflectedLight.directSpecular *= 0.35 * smoothstep( 0.32, 0.75, dot( lightMapTexel.rgb, vec3( 0.3, 0.59, 0.11 ) ) );" : "\n\treflectedLight.directSpecular *= 0.0;"));
+        (sunLit ? `\n\treflectedLight.directSpecular *= 0.3 * smoothstep( ${painted ? "0.5, 0.95" : "0.32, 0.75"}, ${lum} );` : "\n\treflectedLight.directSpecular *= 0.0;"));
   };
-  material.customProgramCacheKey = () => (sunLit ? "bakedLMsun" : "bakedLM");
+  material.customProgramCacheKey = () => (sunLit ? "bakedLMsun" : "bakedLM") + (painted ? "P" + painted.toFixed(4) : "");
   material.userData.baked = true;
   return material;
 }
@@ -307,6 +312,8 @@ export async function loadBakedShop(ctx, { onProgress = () => {} } = {}) {
 
   const LM_BASE = Math.PI * manifest.lightmap.scale;      // three.js: indirect diffuse = lightMap * intensity * albedo / PI
   const EXT_BASE = Math.PI * (extDef?.scale ?? 1) * (extDef?.gain ?? 1);
+  // phase 11: painted atlases store painted light / headroom (the warm lights may exceed the bake's reference)
+  const LM_PAINTED = manifest.lightmap.painted?.headroom || 0, EXT_PAINTED = extLightMap && extDef?.painted?.headroom || 0;
   const state = { level: 1, gain: manifest.lightmap.gain ?? 1, inside: 0 };
   const lit = [], emissive = [], neon = [];
   const materials = new Map();
@@ -338,7 +345,8 @@ export async function loadBakedShop(ctx, { onProgress = () => {} } = {}) {
       const atlas = def.atlas === "decor" ? assets.decor : def.atlas === "poster" ? assets.poster : null;
       const ext = def.lightmap === "ext" && extLightMap;
       mat = new THREE.MeshStandardMaterial({
-        name, color: new THREE.Color(...(def.color || [1, 1, 1])), roughness: def.roughness ?? .8, metalness: def.metalness ?? 0,
+        // phase 11: painted metal reads as a dark or pale paint, not a CG reflector (glass keeps its own values)
+        name, color: new THREE.Color(...(def.color || [1, 1, 1])), roughness: def.roughness ?? .8, metalness: (def.metalness ?? 0) * (name.includes("glass") ? 1 : .4),
         map: atlas ? atlas.texture : def.atlas === "sign" ? fasciaTexture() : textures.get(def.map) || null,
         normalMap: textures.get(def.normalMap) || null, roughnessMap: textures.get(def.roughnessMap) || null,
         lightMap: ext ? extLightMap : lightMap, lightMapIntensity: ext ? EXT_BASE : LM_BASE,
@@ -348,7 +356,7 @@ export async function loadBakedShop(ctx, { onProgress = () => {} } = {}) {
       if (mat.normalMap) mat.normalScale.setScalar(def.normalScale ?? .6);
       mat.userData.lightMapGain = def.lightMapGain ?? 1;      // per-material trim of the bake (manifest)
       mat.userData.exterior = !!ext;                          // the daylight atlas: never dimmed with the shop lights
-      patchBakedMaterial(mat, { sunLit: !!ext });
+      patchBakedMaterial(mat, { sunLit: !!ext, painted: ext ? EXT_PAINTED : LM_PAINTED });
       lit.push(mat);
     }
     ctx.owned.push(mat);
@@ -412,7 +420,7 @@ export async function loadBakedShop(ctx, { onProgress = () => {} } = {}) {
     // closed shop: daylight only (about a quarter of the bake), lights on: the full bake
     // the street seen from inside reads brighter than the shop (daylight), like the eye adapted to the interior (world.js eye adaptation)
     const out = 1 + EXT_INSIDE * state.inside;
-    for (const m of lit) m.lightMapIntensity = m.userData.exterior ? EXT_BASE * (m.userData.lightMapGain ?? 1) * out : LM_BASE * (m.userData.lightMapGain ?? 1) * state.gain * (.26 + .74 * k);
+    for (const m of lit) m.lightMapIntensity = m.userData.exterior ? EXT_BASE * (EXT_PAINTED || 1) * (m.userData.lightMapGain ?? 1) * out : LM_BASE * (LM_PAINTED || 1) * (m.userData.lightMapGain ?? 1) * state.gain * (.26 + .74 * k);
     if (volume) volume.uniforms.volIntensity.value = LM_BASE * state.gain * (.26 + .74 * k);
     for (const m of emissive) {
       const on = m.userData.ramp ? .05 + .95 * k : m.userData.outside ? out : 1;

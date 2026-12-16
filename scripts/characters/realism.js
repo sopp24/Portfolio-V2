@@ -521,13 +521,14 @@ export function clumpLock(path, { width = [0.012, 0.006], thick = [0.004, 0.0018
 // Union of a cap and locks, coloured and AO-baked. opts: { name, cap (SDF, head-local), locks (SDFs, head-local), k (lock blend), capK,
 //   color: { root, base, tip, var (0..1 per-lock tone spread), cap (root-layer colour) }, h, tris, error, bounds (head-local {min, max}),
 //   hairline(lp) -> 0..1 (1 at the hairline edge: colour fades towards skinEdge), skinEdge, ao }. ctx = the character-builder context.
-export function hairPart(ctx, { name = "hair", cap = null, locks = [], k = 0.003, capK = 0.004, color, h, tris, error = 0.006, bounds, hairline = null, skinEdge = null, ao = { small: 0.005, large: 0.02, strength: 0.65 }, lipschitz = 1.5, cell = 0.03 }) {
+// far: locks may hang far from the cap (phase 11: long curls falling to the shoulders); otherwise they are ignored > 5 cm away from it
+export function hairPart(ctx, { name = "hair", cap = null, locks = [], k = 0.003, capK = 0.004, color, h, tris, error = 0.006, bounds, hairline = null, skinEdge = null, ao = { small: 0.005, large: 0.02, strength: 0.65 }, lipschitz = 1.5, cell = 0.03, far = false }) {
   const cloud = locks.length ? shapeCloud(locks, { k, cell }) : null;
   const local = cap && cloud ? fromFn((x, y, z) => {
     const a = cap.d(x, y, z);
-    if (a > 0.05) return a;
+    if (a > 0.05) return far ? Math.min(a, cloud.d(x, y, z)) : a;
     return smin(a, cloud.d(x, y, z), capK);
-  }, cap.c, cap.r + 0.06) : (cap || cloud);
+  }, cap.c, cap.r + (far ? 0.2 : 0.06)) : (cap || cloud);
   const world = ctx.place(local);
   const C = { root: [0.02, 0.018, 0.018], base: [0.04, 0.034, 0.032], tip: [0.06, 0.05, 0.045], var: 0.35, cap: null, ...color };
   const hs = ctx.HS, hc = ctx.hc;

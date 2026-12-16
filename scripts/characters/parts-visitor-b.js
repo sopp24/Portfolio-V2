@@ -10,7 +10,7 @@ import { hairShell, withAO, boundsFrom, tint, bodyWeights, BAKE } from "./parts.
 import { BONE_INDEX, proximityWeights } from "./rig.js";
 import { lobePoint } from "./head-visitor-b.js";
 import { norm3, sub3, add3, scale3, cross3 } from "./util.js";
-import { armSleeve, ARM, jeansParts, zoneWeights } from "./garments.js";
+import { armSleeve, ARM, jeansParts, zoneWeights, dome } from "./garments.js";
 import { rng, v3, scatterRoots, coilLock, shapeCloud } from "./realism.js";
 
 // ---------------------------------------------------------------------------------------------
@@ -431,27 +431,56 @@ function chestPart(q, ctx) {
   };
 }
 
-// the white tank: a scoop neckline, tucked into the jeans
+// the white ribbed tank: a scoop neckline; phase 11: knotted at the waist (a knot just off-centre on the waistband, the fabric gathered
+// towards it, two short tails) and a small silver star brooch on the left of the chest
+const KNOT = [0.034, 1.182];   // above the belt
 function topPart(q) {
   const S = sharedShapes();
   const base = grow(S.body, -0.002);
+  const kz = frontOf(base, KNOT[0], KNOT[1]).p;
+  const knot = union(0.006, ellipsoid(kz[0], kz[1], kz[2] + 0.008, 0.019, 0.015, 0.014),
+    ellipsoidRot(kz[0] + 0.012, kz[1] - 0.024, kz[2] + 0.006, 0.011, 0.022, 0.007, 0, 0, 0.5), ellipsoidRot(kz[0] - 0.01, kz[1] - 0.022, kz[2] + 0.006, 0.01, 0.02, 0.007, 0, 0, -0.35));
   const shape = {
     c: base.c, r: base.r,
     d: (x, y, z) => {
       let d = smax(smax(smax(smax(base.d(x, y, z), y - necklineY(x), 0.003), 1.1 - y, 0.004), Math.abs(x) - 0.13, 0.006), -z - 0.03, 0.006);
       d -= 0.0014 * (1 - smoothstep(0.0, 0.01, necklineY(x) - y));   // the rolled binding at the neckline
+      // the fabric gathered towards the knot: a few soft pulls fanning out from it
+      const gx = x - KNOT[0], gy = y - KNOT[1], gr = Math.hypot(gx, gy);
+      if (gr < 0.12 && z > 0) d -= 0.0022 * Math.max(0, Math.cos(Math.atan2(gy, gx) * 5)) * (1 - smoothstep(0.02, 0.12, gr));
       d += 0.001 * (noise3(x * 55, y * 55, z * 55) - 0.5);
-      return d;
+      return smin(d, knot.d(x, y, z), 0.008);
     }
   };
   const colorFn = (p) => {
-    let c = [0.92, 0.91, 0.88];
+    let c = [0.93, 0.92, 0.89];
     c = tint(c, [0.84, 0.83, 0.8], 0.4 * (1 - smoothstep(0.0, 0.006, necklineY(p[0]) - p[1])));
+    // the rib: fine vertical lines
+    c = tint(c, [0.8, 0.8, 0.79], 0.35 * Math.pow(Math.abs(Math.sin(p[0] * 520)), 6));
     return c;
   };
   return {
-    name: "top", material: "soft", shape, min: [-0.14, 1.09, -0.045], max: [0.14, 1.47, 0.14], h: T(q, 0.0022, 0.0034), tris: T(q, 2400, 900),
+    name: "top", material: "soft", shape, min: [-0.14, 1.07, -0.045], max: [0.14, 1.47, 0.17], h: T(q, 0.0022, 0.0034), tris: T(q, 3200, 1100),
     color: withAO(colorFn, shape, { small: 0.01, large: 0.04, strength: 0.5, occluders: S.jacket }), weights: bodyWeights(["chest", "spine", "neck"]), lockBorder: false
+  };
+}
+// the star brooch (generic: a plain five-pointed star in polished silver), pinned on the tank, left of the neckline
+function broochPart(q) {
+  const S = sharedShapes();
+  const base = grow(S.body, -0.002);
+  const st = dome(base, 0.046, 1.318, 0.0001, 0.0001);
+  const shape = fromFn((x, y, z) => {
+    const v = sub3([x, y, z], st.p);
+    const u = v[0] * st.ax[0] + v[1] * st.ax[1] + v[2] * st.ax[2], w = v[0] * st.ay[0] + v[1] * st.ay[1] + v[2] * st.ay[2], h = v[0] * st.n[0] + v[1] * st.n[1] + v[2] * st.n[2];
+    const a = Math.atan2(u, w), r = Math.hypot(u, w);
+    const k = Math.abs(((a / (2 * Math.PI / 5)) % 1 + 1) % 1 - 0.5) * 2;   // 1 between two points, 0 on a point
+    const R = 0.011 - 0.0062 * Math.pow(k, 0.9);
+    return smax(r - R, Math.abs(h - 0.0016) - 0.0016 + 0.0012 * (r / 0.011), 0.0006);
+  }, st.p, 0.02);
+  return {
+    name: "brooch", material: "metal", shape, ...boundsFrom([st.p], 0.02), h: T(q, 0.0009, 0.0014), tris: T(q, 600, 200), error: 0.06,
+    color: (p) => { const v = sub3(p, st.p), r = Math.hypot(v[0], v[1]); return r < 0.004 ? [0.93, 0.94, 0.95] : [0.74, 0.76, 0.8]; },
+    weights: bodyWeights(["chest", "spine"]), lockBorder: false
   };
 }
 // the forearm skin under the pushed-up sleeves
@@ -534,5 +563,5 @@ function hoopsPart(q, ctx) {
 export function garments(ctx) {
   const { q, def } = ctx;
   const S = sharedShapes();
-  return [jacketPart(q), chestPart(q, ctx), topPart(q), ...forearmParts(q, def.skin), ...jeansPartsB(q, S.jacket).parts, bootsPart(q), buttonsPart(q), hoopsPart(q, ctx)];
+  return [jacketPart(q), chestPart(q, ctx), topPart(q), broochPart(q), ...forearmParts(q, def.skin), ...jeansPartsB(q, S.jacket).parts, bootsPart(q), buttonsPart(q), hoopsPart(q, ctx)];
 }

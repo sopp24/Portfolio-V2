@@ -674,7 +674,7 @@ export function buildAboutCorner(ctx, profile, musicProjects) {
   // second shelf: zine stack + plant
   const zines = [m.fabricRed, m.fabricNavy, pickMat(m, "plasticSun", "fabricCream"), m.fabricGreen, m.fabricRed];
   for (let i = 0; i < 5; i++) B.box(.2 + (i % 2) * .03, .03, .27, zines[i], [x + .21, 1.555 + .0175 + i * .03, zc + .45 + (i % 2) * .01], [0, PI / 2 + (i - 2) * .02, 0], { bevel: .004 });
-  buildPlant(ctx, x + .25, 1.57, zc - .55, .55, 1);
+  if (!ctx.baked) buildPlant(ctx, x + .25, 1.57, zc - .55, .55, 1);      // (baked shop: a painted paper plant, greenery.js)
   addContactShadow(ctx, { x: x + .5, z: zc, width: .8, depth: 2.1, opacity: .35 });
   return out;
 }
@@ -826,7 +826,7 @@ export function buildClutter(ctx) {
   ctx.lights.floorLamp.position.set(-3.1, 1.6, 3.95);
   ctx.lights.floorLamp.userData.minTier = "high";   // practical lamp: the emissive shade stays on every tier, its light only on high
   ctx.scene.add(ctx.lights.floorLamp);
-  buildPlant(ctx, -3.3, 0, 4.4, 1.5, 4);
+  if (!ctx.baked) buildPlant(ctx, -3.3, 0, 4.4, 1.5, 4);
   // wall clock above the door (inside): ink ring, cream face, coral second hand
   const clock = new THREE.Group();
   clock.position.set(1.25, 2.92, ROOM.zFront - .12);
@@ -843,6 +843,6 @@ export function buildClutter(ctx) {
   g.fillStyle = PAL.coral; g.beginPath(); g.arc(128, 128, 8, 0, PI * 2); g.fill();
   mesh(new THREE.CircleGeometry(.185, 40), new THREE.MeshStandardMaterial({ map: textureFrom(faceC, { srgb: true, repeat: false }), roughness: .45 }), { position: [0, 0, .021], parent: clock, cast: false });
   ctx.scene.add(clock);
-  // big plant right of the shopkeeper
-  buildPlant(ctx, 3.45, 0, -4.7, 1.9, 3);
+  // big plant right of the shopkeeper (baked shop: painted paper plants instead, greenery.js; world.js builds these as a fallback)
+  if (!ctx.baked) buildPlant(ctx, 3.45, 0, -4.7, 1.9, 3);
 }

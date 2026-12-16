@@ -1,9 +1,10 @@
-// Customer A (decor, browsing the crates) — phase-8 cast, ANIME style (docs/ART_DIRECTION.md section 6.2): a slim young man.
-// Outfit from the owner's reference renders: a stone-washed blue denim jacket with the cuffs rolled back over a pale dotted lining and a pin or
-// two (generic shapes), a pale blue / white check shirt, high-waisted straight jeans, white sneakers with a plain red side panel (no brand
-// mark), short brown feathered hair. The references are used ONLY for the clothes, colours, silhouette and generic hair type: the face is an
-// original anime design (head-anime.js + the drawn features below), no real person is depicted or meant to be recognisable, and no existing
-// anime character is copied.
+// Customer A (decor, browsing the crates) — docs/ART_DIRECTION.md section 6.2: a slim young man.
+// Phase 11: an homage to a mid-1980s film-hero look, carried ONLY by the clothes, the hair, the accessories, the silhouette, the colours and a
+// signature pose: an oversized two-tone stonewashed denim jacket (darker yoke and sleeve panels), the cuffs rolled over a brown / beige
+// polka-dot lining, two small generic pins (a tiny guitar, a round badge), a portable cassette player in the lower pocket with a thin
+// headphone wire, a white / blue check shirt, light-wash tapered jeans, white sneakers with a plain red stripe (no logo shape), swept-back
+// voluminous brown hair; a boyish grin, a hand run through his hair. The face is an original drawn design (head-anime.js + the features
+// below): no real person's features are portrayed, no film character is copied, and no name is used anywhere.
 import { buildHeadAnime } from "../head-anime.js";
 import { denimParts, shirtParts, cuffParts, jeansPartsA, sneakerParts, trimParts } from "../parts-visitor-a.js";
 import { animeSweptHair } from "../parts-anime.js";

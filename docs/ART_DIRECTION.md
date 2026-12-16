@@ -73,11 +73,13 @@ The cast keeps its people and outfits (phase 5, from the owner's outfit referenc
 `images/{35, 27, 30}.jpg`) and is redrawn as **anime characters** that belong in the soft, painted shop of §10: clean shapes, drawn faces,
 soft cel shading, a thin coloured outline. Target: a polished anime film / game look, appealing and professional, never cute-for-its-own-sake.
 
-**Likeness rule (hard).** The references show or imitate real, famous people. We take **only** clothing, materials, colours, silhouette and
-the generic hair type. Every face is an **original** anime design (its own proportions, eye shapes, brows, mouth; no reference face is
-matched), nobody is named or identified anywhere (code, docs, commit text), no character is meant to be recognisable as a real person, and
-no existing anime character is copied. No real brand logos or marks (the sneakers carry a plain red side panel, the pins are a round badge
-and a star).
+**Likeness rule (hard; phase 11: "clear homage").** The references show or imitate real, famous people. Since phase 11 the owner wants
+the cast to read as a clear **homage** to three 1980s looks (a music-video outfit, a film hero's outfit, a pop singer's photo), so we push
+everything that is NOT a face: outfits, hair, accessories, silhouettes, signature poses, colour palettes. Every face stays an **original**
+drawn design "in the spirit" of the look (skin tone, hair, expression, age) but never the real person's features (no reference face is
+matched); nobody is named anywhere (site, code, comments, docs, commit text, reports); no studio's character is copied; no real brand
+logos or marks (the sneakers carry a plain red stripe, the pins are a generic tiny guitar and a round badge, the cassette player and the
+star brooch are generic shapes).
 
 **Phase 9: cels of a hand-painted animated feature, golden late afternoon (`docs/CHARACTERS.md` "Film cel pass").** The shop is now a
 playable hand-painted film (soft painted feature look, golden low sun through the storefront); the characters are its cels:
@@ -123,28 +125,33 @@ people and outfits, original faces (only the drawing style is borrowed: no chara
 - Clothes: the phase-5 sculpts with flatter colours (baked AO scaled down) and simpler folds; prints (gingham, dots), stripes and patterns kept.
 
 ### 6.1 The shopkeeper (the shop's AI host, behind the counter; framed close in the chat)
-- Outfit unchanged: blue wool flat cap (eight panels, covered button, short brim); chunky striped knit sweater (navy, mid-blue, grey-blue and
-  cream stripes, blue sleeves striped on the upper arm, ribbed crew neck, cuffs and hem) tucked into high-waisted jeans; white shirt collar;
-  patterned suspenders (sliders, clips, X back); dark brown shoes.
-- Anime design (original): deep-brown skin; calm, friendly eyes with warm brown irises; straight, full brows; a tidy short beard drawn as
-  one clean shape (a band along the jaw edge, a full chin, short sideburns, a thin moustache); short black curls under the cap as round
-  curl clusters, a few fat curls under the brim. He smiles a little at rest and fully while greeting.
+- Outfit (phase 11, homage to a 1983 music-video look): blue wool flat cap (eight panels, covered button, short brim) worn slightly
+  tilted; chunky knit sweater in broad horizontal bands of navy, slate blue, grey and cream with thin gold pinstripes, the sleeves in big
+  colour blocks (a light grey-blue upper sleeve, a strong blue forearm), ribbed crew neck, cuffs and hem; a white shirt collar peeking out;
+  light cream / grey woven suspenders (sliders, clips, X back); dark jeans; dark brown shoes.
+- Drawn design (original face): a slim young man, warm brown skin, clean-shaven; calm, soft eyes with warm brown irises; straight, full
+  brows; shoulder-length loose black curls falling from under the cap and framing the face (round curl clusters, bigger and looser
+  towards the ends). A gentle, shy smile at rest; a light, graceful weight shift through the idle loop.
 - Keeps all behaviour: counter pose, greeting wave, head / eye tracking, talking (drawn mouth shapes), blink, pick proxies, chat focus.
 
 ### 6.2 Customer A (decor, browsing the crates) — a slim young man
-- Outfit unchanged: boxy stone-washed denim jacket (stand collar, yoke, flap pockets, buttons), cuffs rolled over a pale dotted lining, two
-  generic pins; pale blue / white check shirt over a dark red tee; high-waisted straight jeans, dark belt; white sneakers, plain red band.
-- Anime design (original): fair skin with a light blush; open, curious eyes with hazel-green irises; softly arched brows; swept brown 1980s
-  hair in a few large clumps (no helmet): from a parting on his left the top sweeps up, back and to his right, the tips lifting off the
-  crown; a messy, slightly wind-swept fringe across the forehead (one clump lifted at his right temple); sides brushed back over the ears;
-  flicked ends at the nape.
+- Outfit (phase 11, homage to a 1985 film hero's outfit): an oversized two-tone stonewashed denim jacket (a lighter body, darker yoke and
+  upper-sleeve panels; stand collar, flap pockets, copper snaps), cuffs rolled over a beige lining with brown polka dots; two small generic
+  pins (a tiny guitar, a round badge); a portable cassette player in the lower pocket with a thin headphone wire up to the collar; a white /
+  blue check shirt over a dark red tee; light-wash, high-waisted tapered jeans, dark belt; worn white sneakers with a plain red stripe.
+- Drawn design (original face): fair skin with a light blush; open, curious eyes; swept-back, voluminous brown hair (no fringe, a full
+  front lifting up and back off the forehead). Boyish and friendly; his signature gesture runs a hand through his hair with a cheeky grin.
 
 ### 6.3 Customer B (decor, at the wall shelves / CD cubes) — a woman
-- Outfit unchanged: mustard-yellow cropped blazer (notched lapels, one button, flap pockets, sleeves pushed up) over a white tank;
-  light-blue high-waisted jeans, slim tan belt; brown ankle boots; small gold hoops.
-- Anime design (original): warm medium-brown skin with a light blush; warm eyes with dark-brown irises, a clean upper lash line with a small
-  lifted flick; softly arched brows; big curly honey-brown hair as large round curl clusters with plump ringlets at the outline, darker
-  roots, brought forward and lower so the curls frame the face (a curly fringe over the top of the forehead, fuller temples).
+- Outfit (phase 11, homage to a mid-1980s pop look): the owner's mustard cropped blazer worn open over a white ribbed tank knotted at the
+  waist, a small silver star brooch; light-wash high-waisted jeans, slim tan belt; brown ankle boots; gold hoops.
+- Drawn design (original face): warm medium-brown skin with a light blush; warm eyes, a clean upper lash line; huge voluminous
+  auburn / copper ringlets. A radiant, laughing smile; her signatures are a hand on her hip and a friendly raised-hand wave.
+
+### Drawing the cast (phase 11: more painted, less rendered)
+- Flat cel colour: fewer, broader colours per part; the light itself painted in two tones (lit, and ONE cool shadow tone with a short soft
+  step), so the toon's gradients, rims and form shading mostly go. Clean ink with weight variation, hair as drawn masses with a few strand
+  lines, simple faces (dark iris, one or two highlights, a small nose line, an expressive mouth, a blush); mouths drawn larger for talking.
 
 ### 6.4 Street walkers
 Three passers-by in the same treatment at very low cost (~6-7k triangles, ~100 KB each): bold, simple drawn faces that read from the
@@ -154,7 +161,7 @@ They walk past in profile and turn through three-quarter drawings (front when co
 
 ### 6.5 Talking to the customers (phase 10)
 - The customers can be talked to (E / click / tap). They stop, turn to the visitor (a front "talk" drawing: A relaxed, a hand at his
-  pocket, then an easy open-hand gesture; B lively, hands up, then pointing across the shop, brows up) and talk with the mouth shapes.
+  pocket, then a hand run through his hair with a grin; B lively, laughing with a hand on her hip, then waving) and talk with the mouth shapes.
 - Their words appear in a **paper speech bubble**: the same cream paper as the cutouts' border, a wobbly dark-brown ink outline
   (#33211f) and a short tail towards the head, the shop's UI type (600 weight) in dark ink, a small ink arrow when there is more. It
   unfolds like paper (short, soft overshoot; instant with reduced motion), always faces the camera, stays crisp (no painterly smoothing)

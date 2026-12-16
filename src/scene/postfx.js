@@ -143,7 +143,12 @@ const GradeShader = {
     uPaint: { value: 0 },          // Kuwahara smoothing amount (0 = off)
     uPaintRadius: { value: 1 },    // tap spacing in buffer pixels
     uPaper: { value: 0 },          // paper / canvas tooth
-    uPaperScale: { value: 1 }
+    uPaperScale: { value: 1 },
+    // phase 11: painted aerial perspective (medium / high: needs the depth texture of the ink): far things melt into a warm, light haze
+    uHaze: { value: 0 }, uHazeNear: { value: 2 }, uHazeFar: { value: 14 }, uHazeColor: { value: new THREE.Color(.62, .55, .52) },
+    // phase 11: hand wobble (px): the painted decor is sampled through a small offset field anchored in the world, so long straight CG
+    // edges waver like brush lines (stable while the camera moves; text, covers, characters and paper cards are never displaced)
+    uWobble: { value: 0 }
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -153,7 +158,8 @@ const GradeShader = {
     uniform float uTime, uExposure, uContrast, uPivot, uSat, uVibrance, uCurve, uGrain, uGrainAnim, uVignette, uSharpen, uFxaa, uAspect, uFade;
     uniform vec3 uShadowTint, uHighlightTint, uBlack;
     uniform vec2 uResolution;
-    uniform float uPaint, uPaintRadius, uPaper, uPaperScale, uInkDone;
+    uniform float uPaint, uPaintRadius, uPaper, uPaperScale, uInkDone, uHaze, uHazeNear, uHazeFar, uWobble;
+    uniform vec3 uHazeColor;
     varying vec2 vUv;
     ${INK_GLSL}
     const vec3 LUMA = vec3(.2126, .7152, .0722);
@@ -259,13 +265,28 @@ const GradeShader = {
     }
     void main() {
       vec4 src = texture2D(tDiffuse, vUv);
+      vec2 uv = vUv;
+      if (uWobble > .001 && src.a > .9) {
+        vec3 wp = worldAt(vUv);
+        vec2 off = vec2(vnoise(wp * 5.3), vnoise(wp * 5.3 + 31.7)) - .5;
+        vec2 uv2 = vUv + off * 2. * uWobble / uResolution;
+        vec4 s2 = texture2D(tDiffuse, uv2);
+        if (s2.a > .9) { src.rgb = s2.rgb; uv = uv2; }                   // never pull text, covers or characters across their edges
+      }
       vec3 hdr = src.rgb;
       // the mask in the scene target's alpha: 1 = painted, .5 = crisp (markCrisp: covers, signs, cards, posters: no smoothing, no crease
       // lines), .25 = no ink (markNoInk: the characters, which draw their own outline: no smoothing, no line; see applyInk)
       float crisp = 1. - smoothstep(.6, .9, src.a);
       if (uFxaa > .5) hdr = fxaaLite(vUv, hdr);
-      if (uPaint > .001 && crisp < .99) hdr = mix(hdr, kuwahara(vUv, hdr), uPaint * (1. - crisp));
+      if (uPaint > .001 && crisp < .99) hdr = mix(hdr, kuwahara(uv, hdr), uPaint * (1. - crisp));
       if (uInkDone < .5) hdr = applyInk(hdr, vUv, src.a);               // (medium at rest: already drawn in the TAA resolve)
+      if (uHaze > .001) {
+        // painted depth: the back of the shop and the far street sit in a soft, warm light haze, like a background painter's aerial
+        // perspective (the sky dome, beyond 80 m, is left alone; text and covers keep more of their contrast)
+        float z = inkViewZ(vUv);
+        float k = uHaze * (1. - exp(-max(z - uHazeNear, 0.) / uHazeFar)) * (1. - step(80., z)) * (1. - .5 * crisp);
+        hdr = mix(hdr, uHazeColor * (.55 + .45 * dot(hdr, LUMA) / (dot(hdr, LUMA) + .5)), k);
+      }
       vec3 c = grade(hdr);
       if (uSharpen > .001) {
         // luminance-only unsharp mask in a display-like (compressed) domain: 4 extra taps, no colour fringes, no halo on HDR highlights
@@ -490,6 +511,8 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
     u.uEdge.value = paint.edge || 0; u.uEdgeWidth.value = Math.max(1, pixelRatio * (paint.edgeWidth || .75));
     u.uEdgeFar.value = paint.edgeFar || 9;
     u.uEdgeThick.value = paint.edgeThick || 2; u.uInkCrease.value = paint.edgeCrease ?? .5; u.uInkSoft.value = paint.edgeSoft ?? 0;
+    u.uWobble.value = (paint.wobble || 0) * Math.max(1, pixelRatio);
+    if (paint.haze) { u.uHazeNear.value = paint.haze.near; u.uHazeFar.value = paint.haze.far; u.uHazeColor.value.setRGB(...paint.haze.color); }
   }
   grade.uniforms.uPaper.value = quality.paper || 0;
   grade.uniforms.uPaperScale.value = 1 / Math.max(1, pixelRatio);
@@ -517,6 +540,8 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
         // the depth-of-field pass (high, held record) rewrites the alpha: no smoothing while it runs, so the record in hand stays crisp
         grade.uniforms.uPaint.value = state.dof > .02 ? 0 : paintBase;
         if (paint.edge && !sceneDepth) grade.uniforms.uEdge.value = 0; else if (paint.edge) grade.uniforms.uEdge.value = paint.edge;
+        grade.uniforms.uHaze.value = sceneDepth && paint.haze ? paint.haze.amount : 0;
+        if (!sceneDepth) grade.uniforms.uWobble.value = 0; else grade.uniforms.uWobble.value = (paint.wobble || 0) * Math.max(1, composer._pixelRatio || 1);
       }
       if (state.bokeh) {
         const amount = state.dof;

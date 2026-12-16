@@ -214,17 +214,21 @@ export async function createWorld({ canvas, projects, categories, applications, 
   if (baked) {
     // plants of the lounge and the back wall (procedural leaves, placed at the baked anchors), soft contact shadows under the cast
     // (no shadow maps in the baked shop: the room's shadows are in the lightmap)
-    for (const name of ["plant-lounge", "plant-window"]) {
-      const a = baked.anchors.get(name);
-      if (a) buildPlant(ctx, a.position.x, 0, a.position.z, a.scale || 1.4, name === "plant-lounge" ? 2 : 5);
-    }
+    // (phase 11: the potted plants are painted paper cutouts now: greenery.js; the 3D ones come back only if the atlas fails, below)
     for (const name of ["customer-a", "customer-b", "shopkeeper"]) {
       const p = baked.anchor(name);
       if (p) addContactShadow(ctx, { x: p.x, z: p.z, width: .8, depth: .7, opacity: .42 });
     }
-    // two planters either side of the door, on the pavement (zinc pots)
-    for (const [x, seed] of [[-.28, 3], [1.72, 7]]) buildPlant(ctx, x, 0, ROOM.zFront + .74, 1.7, seed, { pot: 0x5f6462 });
   }
+  // the procedural 3D potted plants of the baked shop: only a fallback for the painted ones (greenery.js) if the cutout atlas fails
+  const build3DPlants = () => {
+    for (const name of ["plant-lounge", "plant-window", "plant-door", "plant-counter"]) {
+      const a = baked.anchors.get(name);
+      if (a) buildPlant(ctx, a.position.x, 0, a.position.z, a.scale || 1.4, { "plant-lounge": 2, "plant-window": 5, "plant-door": 4, "plant-counter": 3 }[name]);
+    }
+    for (const [x, seed] of [[-.28, 3], [1.72, 7]]) buildPlant(ctx, x, 0, ROOM.zFront + .74, 1.7, seed, { pot: 0x5f6462 });
+    buildPlant(ctx, ROOM.x0 + .25, 1.57, -4.85, .55, 1);                  // the about corner's shelf
+  };
   // phase 9b: greenery and small life as painted paper cutouts (greenery.js, paper.js) arrive after the first frame (loadGreenery below)
   let greenery = null;
   progress("props");
@@ -327,7 +331,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // Phase 9: meshes flagged `userData.noInk` (the characters: they draw their own outline) are left out of the ink lines and the
   // smoothing (markNoInk). Characters that load later (the street walkers) are picked up by a slow re-scan during the first minute.
   const crispMaps = new Set(ctx.localized.map((l) => l.texture));
-  const CRISP_NAMES = new Set(["sleeveFace", "sleeveBack", "sleeveInner", "poster", "x_sign", "signUnlit"]);
+  const CRISP_NAMES = new Set(["sleeveFace", "sleeveBack", "sleeveInner", "poster", "x_sign", "signUnlit", "neon"]);   // phase 11: + neon lettering (no hand wobble)
   // phase 9, cel look: the dynamic props lose most of their PBR realism (clearcoat glints, strong environment reflections); vinyl, glass
   // and lenses keep a hint of it. Character materials (noInk) belong to the characters pipeline and are left alone.
   const KEEP_GLOSS = /vinyl|glass|lens|disc|neon/i;
@@ -443,6 +447,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
       // no cutouts: the plane tree gets its 3D crown back
       console.warn("Paper decor unavailable.", error);
       for (const o of treeLeaves) { o.visible = outsideShown; outsideObjects.push(o); }
+      if (baked && !disposed) build3DPlants();          // and the shop its 3D potted plants
     });
   }
 

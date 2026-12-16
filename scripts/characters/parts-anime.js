@@ -37,7 +37,8 @@ export function animeCapCurls(ctx, opt = {}) {
   const hi = q.hair.h < 0.0022;
   const line = (x, z) => bossHairline(x, z) + 0.004;
   const shell = hairShell(sk, line, { thick: 0.0062, thin: 0.0014, feather: 0.016 });
-  const capCut = fromFn((x, y, z) => smax(shell.d(x, y, z), y - (capBandY(x, z) + 0.01), 0.004), shell.c, shell.r);
+  // (the hair under the cap is cut away a little higher when the cap is worn tilted: opt.capLift)
+  const capCut = fromFn((x, y, z) => smax(shell.d(x, y, z), y - (capBandY(x, z) + 0.01 + (opt.capLift || 0)), 0.004), shell.c, shell.r);
   const surf = shell.solid;
   const C = [0, 0.03, -0.015];
   const locks = [];
@@ -61,12 +62,34 @@ export function animeCapCurls(ctx, opt = {}) {
     const n = v3.norm([x * 2, 0.3, 1]);
     locks.push(curlBall([x, y, z - 0.001], n, rr, { flat: 0.8 }));
   }
+  // phase 11 (opt.long): loose curls falling from under the cap to the shoulders, framing the face: a curtain of round curl clusters
+  // round the sides and the back, hugging the skull under the band and flaring out a little towards the ends (bigger, looser curls
+  // lower down, a soft spiral on each); none in front of the face (the curtain starts behind the cheekbones and opens towards the chin)
+  if (opt.long) {
+    const L = { top: 0.035, bottom: opt.long.bottom ?? -0.165, ...opt.long };
+    const rows = Math.round((L.top - L.bottom) / 0.016);
+    for (const layer of [0, 1]) for (let r = 0; r <= rows; r++) {
+      const t = r / rows, y = L.top + (L.bottom - L.top) * t - layer * 0.008;
+      // flares out over the ears and the jaw, then tucks its ends in a little above the shoulders; the inner layer fills the curtain
+      const rad = 0.09 + 0.048 * smoothstep(0.0, 0.75, t) - 0.016 * smoothstep(0.8, 1, t) - layer * 0.016;
+      const rr = 0.0105 + 0.0075 * t;
+      const a0 = (L.front ?? 62) - 14 * t + layer * 6;        // degrees from the front: the curtain frames the face, opening towards the chin
+      const n = Math.round(((360 - 2 * a0) * Math.PI / 180) * rad / (rr * 1.35));
+      for (let i = 0; i <= n; i++) {
+        const a = ((a0 + (360 - 2 * a0) * (i + ((r + layer) % 2) * 0.5) / (n + 0.5)) * Math.PI) / 180 + (rand() - 0.5) * 0.06;
+        const rj = rad + (rand() - 0.5) * 0.01, yj = y + (rand() - 0.5) * 0.008 - (r === rows ? rand() * 0.016 : 0);
+        const p = [Math.sin(a) * rj, yj, Math.cos(a) * rj - 0.012];
+        const nrm = v3.norm([Math.sin(a), 0.15, Math.cos(a)]);
+        locks.push(curlBall(p, nrm, rr * (0.85 + 0.3 * rand()), { flat: 0.82, spin: 1 }));
+      }
+    }
+  }
   const skinEdge = (opt.skin || [0.4, 0.255, 0.19]).map((v) => v * 0.55);
   const part = hairPart(ctx, {
-    name: "hair", cap: capCut, locks, k: 0.0022, capK: 0.003,
+    name: "hair", cap: capCut, locks, k: opt.long ? 0.003 : 0.0022, capK: 0.003, far: !!opt.long,
     color: { root: HAIR.map((v) => v * 0.7), base: HAIR, tip: HAIR.map((v) => v * 1.25), var: 0.15 },
     h: q.hair.h, tris: q.hair.tris, error: hi ? 0.01 : 0.02,
-    bounds: { min: [-0.125, -0.075, -0.16], max: [0.125, 0.1, 0.14] },
+    bounds: opt.long ? { min: [-0.18, -0.28, -0.19], max: [0.18, 0.1, 0.14] } : { min: [-0.125, -0.075, -0.16], max: [0.125, 0.1, 0.14] },
     hairline: (lp) => 1 - smoothstep(0.0, 0.004, lp[1] - line(lp[0], lp[2])), skinEdge,
     ao: { small: 0.004, large: 0.016, strength: 0.5 }
   });
@@ -132,7 +155,7 @@ export function animeHair(ctx, o) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// CUSTOMER A (phase 9): swept brown 1980s hair in a FEW LARGE CLUMPS (a thin mass under them, not a helmet): from a parting on his left the
+// CUSTOMER A (phase 9; phase 11: swept BACK, voluminous, no fringe): brown 1980s hair in a FEW LARGE CLUMPS (a thin mass under them, not a helmet): from a parting on his left the
 // top sweeps up, back and to his right in broad clumps whose tips lift off the crown (the silhouette breaks); a messy, slightly wind-swept
 // fringe of uneven clumps falls across the forehead to his right (one lifted by the wind, one short wisp at the parting); the sides are
 // brushed back over the ears; uneven clumps at the back and flicked ends at the nape.
@@ -149,14 +172,13 @@ export function animeSweptHair(ctx, { base, dark, light, seed = 3 } = {}) {
   const M = { on: "mass" }, K = { on: "skin" };
   // (elevations are measured from the skull centre: the front hairline is at about 22 deg, the brows at about -10 deg)
   const locks = [
-    // the fringe: uneven clumps across the forehead to his right, tips at different heights above the brows
-    [[[42, 50], [32, 36], [20, 22], [9, 9], [2, 3]], 0.019, 0.0046, { ...K, lift: 0.8, flick: 0.002, tip: 0.05 }],
-    [[[24, 54], [10, 40], [-6, 26], [-20, 13], [-29, 7]], 0.019, 0.005, { ...K, lift: 0.85, flick: 0.003, tip: 0.05 }],
-    [[[6, 56], [-10, 42], [-26, 29], [-40, 18]], 0.017, 0.0048, { ...K, lift: 0.9, flick: 0.004, tip: 0.04 }],
-    // the wind-lifted clump: it leaves the forehead and curls up at his right temple
-    [[[-8, 58], [-24, 46], [-40, 37], [-54, 33]], 0.0145, 0.0046, { ...M, lift: 0.7, flick: 0.009, tip: 0.04 }],
-    // a short wisp at the parting
-    [[[50, 46], [48, 32], [45, 20]], 0.0095, 0.0038, { ...K, lift: 0.8, flick: 0.003, tip: 0.06 }],
+    // phase 11: swept back, voluminous: no fringe on the forehead; the front clumps rise from the hairline and sweep up and back over a
+    // full front volume, their tips lifting off the crown; one loose clump falls a little at his right temple
+    [[[34, 26], [30, 46], [22, 68], [14, 92], [8, 116]], 0.022, 0.0062, { ...M, lift: 0.85, flick: 0.004, tip: 0.05 }],
+    [[[12, 28], [8, 50], [2, 74], [-4, 98], [-8, 122]], 0.024, 0.0066, { ...M, lift: 0.9, flick: 0.005, tip: 0.05 }],
+    [[[-12, 28], [-14, 50], [-18, 74], [-22, 98], [-26, 120]], 0.023, 0.0064, { ...M, lift: 0.9, flick: 0.005, tip: 0.05 }],
+    [[[-34, 26], [-36, 46], [-42, 68], [-50, 90]], 0.02, 0.006, { ...M, lift: 0.8, flick: 0.006, tip: 0.05 }],
+    [[[-30, 24], [-40, 14], [-46, 4]], 0.011, 0.0042, { ...K, lift: 0.85, flick: 0.004, tip: 0.05 }],
     // the top: broad clumps swept up and back from the front hairline, their tips lifting off the crown
     [[[30, 52], [16, 72], [2, 94], [-8, 114], [-12, 130]], 0.026, 0.0066, { ...M, lift: 0.6, flick: 0.0035, tip: 0.05 }],
     [[[4, 54], [-16, 70], [-34, 90], [-46, 110]], 0.026, 0.0066, { ...M, lift: 0.65, flick: 0.0045, tip: 0.05 }],
@@ -179,7 +201,8 @@ export function animeSweptHair(ctx, { base, dark, light, seed = 3 } = {}) {
   const g = (c, r) => ellipsoid(c[0], c[1], c[2], r[0], r[1], r[2]);
   return animeHair(ctx, {
     line, thick: 0.0085, thin: 0.0035, feather: 0.026, base, dark, light, skinEdge: ctx.head.colorFn([0, 0.06, 0.08]),
-    volumes: [g([-0.004, 0.1, 0.018], [0.052, 0.03, 0.062]), g([0.058, 0.046, -0.02], [0.022, 0.036, 0.055]), g([-0.058, 0.046, -0.02], [0.022, 0.036, 0.055])],
+    // (phase 11: a fuller front volume for the swept-back quiff)
+    volumes: [g([-0.002, 0.1, 0.022], [0.056, 0.036, 0.066]), g([0, 0.088, 0.062], [0.05, 0.03, 0.034]), g([0.058, 0.046, -0.02], [0.022, 0.036, 0.055]), g([-0.058, 0.046, -0.02], [0.022, 0.036, 0.055])],
     // keep the face and the eyes clear (the fringe stops above the brows, the side locks outside the eye corners)
     cut: (x, y, z) => (z > 0.03 && Math.abs(x) < 0.048 ? 0.017 - y : -1),
     locks
