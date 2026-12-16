@@ -8,7 +8,8 @@
 //      no hitch above 250 ms) whose average is at the display's refresh rate (>= 97 %) and whose 1 % low is >= 90 % of it.
 //      The refresh rate is the median frame rate snapped to a common display rate (60, 75, 90, 100, 120, 144, 165, 240 Hz); below 50 Hz
 //      (a browser capping rAF at 30 fps: battery saver) nothing is tried.
-//   2. Trial: world.js preloads and compiles the high tier, switches while the camera is still, and reports it; the first
+//   2. Trial: world.js preloads high's extra passes (GTAO / Bokeh code), switches while the camera is still (rebuilding the composer and
+//      rendering high's first frame in the same task, so no cleared canvas is ever shown), and reports it; the first
 //      UPGRADE.trialWarmup seconds are ignored, the next UPGRADE.trial seconds are measured. High is kept if its average is still at the
 //      refresh rate (>= 97 %) and its 1 % low is >= 95 % of the baseline's 1 % low (and >= 88 % of the refresh rate). Any governor
 //      decision during the trial (it would turn the filter off, lower the resolution or the tier) aborts it.

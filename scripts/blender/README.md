@@ -57,6 +57,17 @@ hand-built irregularity to the visual meshes (crates, storage boxes; colliders a
 take the texel density of their largest face, so a rounded edge does not shrink its board's island. The palette was re-graded in
 `paint_light.py RAMPS` (warm cream light, blue-green shade, violet corners) and the brick is a designed painted brick (`exterior.py`).
 
+Phase 13 (§14): **painted planks**. `save(name, a, q, low, post=fn)` runs `post` on the texture after `paint.py` has painted it;
+`build_shop.py painted_boards(srgb, boards, seed, gap, dark, joints, streak, checks)` lays each board in as its own stroke (tone and hue
+per board, dry-brush streaks from `_streaks`, optional dry cracks) with wobbly darker gaps of varying width and pressure, a light lip on
+one side and end joints. `wood`: 8 boards / m, gap 9 px of 1024, dark 0.72; `wood-dark`: 4 planks, gap 8 px, dark 0.62, cracks (its
+source is rotated with `np.rot90` so the grain runs along u like the boards; `paint.py`'s `wood-dark` preset strokes along x). The gaps
+are wider than real joints on purpose (the runtime painting filter erases thin dark lines at a distance). **Wear** (`paint_light.py`
+step 7, on the cached lightmap bake, `--stage paint`): a worn path on the floor (door → counter, door → left wall: more scuffs, a little
+lighter and greyer), a rubbed front edge and darker back / ends on the counter top (`room["counter"]` is the counter box from
+`layout.js`), a knee-height rub on its front panel. **Brick** (`exterior.py`): a browner, less saturated terracotta wash with burnt
+brown-violet patches, 60 % of the bricks drawn, each in one of four brick colours.
+
 Options of `build_shop.py` (after `--`): `--lightmap 2048|1024` (the interior atlas; the exterior one is half of it unless
 `--lightmap-ext N`), `--samples N` (bake samples; the exterior and the volume take 2/3 of it unless `--volume-samples N`),
 `--stage textures|paint|preview|scene|glb|all` (`scene` builds the scene and logs the triangles per object; `glb` also unwraps and exports

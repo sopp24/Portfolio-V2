@@ -501,3 +501,36 @@ phase 12 (section 13).
 Not done in phase 12 (next candidates): the wood planks are still the painted-photo grain (no brush-stroke planks with darker painted
 gaps, no colour-pencil detail layer); the filter runs on the raw frame while the camera moves (the TAA only resolves at rest), so it
 is calm at rest and slightly livelier in motion; low has no filter (painted textures, painted lightmaps and the haze in the fog only).
+
+## 14. Phase 13: painted wood, pencil, edge lines, wear; a browner brick (environment)
+
+> Status: implemented (December 2026). The interior was the weak part of phase 12: the planks were still painted-photo grain. Style
+> only, as before: nothing from any film or studio, no real brand, artist or cover.
+
+1. **Wood as brush strokes** (`build_shop.py painted_boards`, applied after `paint.py` paints the wood textures): each board is laid in
+   as its own stroke (a slight tone and hue shift per board, long dry-brush streaks along the grain, a few dry cracks on the dark timber),
+   separated by **darker painted gaps** that wobble, change width and pressure along their length, with a light lip on one side (the
+   board edge catching the light) and some end joints. `wood` (crates, counter top, shelves): 8 boards per metre, gap ~9 px of 1024,
+   0.72 dark; `wood-dark` (cabinets, counter front, ceiling beams): 4 wide planks, gap ~8 px, 0.62 dark. The gaps are deliberately
+   wider than a real joint: the painting filter (AKF) erases thin dark lines at a distance. The `wood-dark` source is now rotated so
+   its grain runs along the boards (it ran across them), and `paint.py`'s `wood-dark` preset strokes along x to match.
+2. **Colour-pencil / brush detail layer** (`postfx.js`, grade, `quality.paint.pencil` 0.2 on medium / high): a small tiling stroke
+   texture (drawn once on a canvas: cool darker hatching, a little cross-hatching, warm light strokes) projected in world space on the
+   decor's dominant plane, so it sticks to the walls and floor instead of the screen. Cool hatching in the shade, warm strokes in the
+   light, faded out beyond ~9 m; decor pixels only (covers, signs, characters and cards untouched). Subtle on purpose: it reads as
+   tooth on the large surfaces, not as a pattern.
+3. **Thin irregular edge lines** (`postfx.js INK_GLSL`, `quality.paint.edge` 0.6, `edgeCrease` 0.45, `edgeSoft` 0.42): the depth ink
+   now varies its weight along a line (world-anchored noise, 0.55 to 1.5 times the base width), draws creases (the inside corners of
+   beams, joinery and boxes) only where the line is heavy, and breaks off now and then, like a background painter's darker edge line
+   rather than a CG outline. On medium, the TAA resolve flags inked decor pixels (alpha 0.88) so the painting filter keeps the thin lines.
+4. **Painted wear** (`paint_light.py`, step 7, on the baked lightmap): a worn path on the floor from the door to the counter and to the
+   left wall (more scuffs, a little lighter and less saturated), a rubbed, lighter front edge in the middle of the counter top with
+   darker grime at the back and the ends, and a knee-height rub on the counter's front panel.
+5. **Street brick** (`exterior.py`): the phase-12 brick read salmon under the warm grade. The wash is now a browner, less saturated
+   terracotta with broad burnt brown-violet patches, more of the bricks are drawn, and each drawn brick takes one of four brick colours
+   (brown, ochre, burnt purple-brown, red), so the facade reads as old fired brick, not pink render.
+6. **The high tier** (what it adds over medium: MSAA x4, half-res GTAO contact shadows, planar floor reflections, depth of field in the
+   chat, 2x pixel-ratio cap, 1024 px covers, more dust and spotlights, spot shadows): its unsharp mask was applied to the whole decor
+   (fixed: the sharpening now only touches crisp pixels when the painting filter is on, as on medium), which made high look gritty next
+   to medium. TAA was tried on high and dropped: with GTAO the jittered half-resolution AO frayed every inked edge into dark specks
+   (MSAA x4 already smooths high's edges).

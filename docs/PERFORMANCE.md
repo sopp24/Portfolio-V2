@@ -15,7 +15,8 @@ measured on the device with `HEADED=1 npm run perf` (see the end).
 | Everything else (discrete GPUs, Apple Pro/Max/Ultra) | high |
 
 `?quality=high|medium|low` forces a tier, and so does the menu ("Qualité 3D", stored). The governor can step a tier down at runtime,
-never up.
+never up. Phase 13: a device that starts on medium and has headroom is offered high by the auto-upgrade (`src/scene/upgrade.js`, see
+"Auto-upgrade to high" below); a kept high is remembered and the next visit starts on high.
 
 ## Per-tier budget
 
@@ -260,6 +261,75 @@ Medium, 1280x720, SwiftShader probe (one full frame; CPU submit cost, not a fram
 - **Low haze**: three.js fog on the baked materials (`quality.lowHaze`), no pass.
 - **Payload**: baked shop 2.14 → **2.09 MB** (medium / high; the painted lightmaps compress better), 1.34 → **1.38 MB** (low, budget
   1.4 MB); GLB 374 → 454 KB.
+
+## Auto-upgrade, painted wood (phase 13)
+
+### Auto-upgrade to high (`src/scene/upgrade.js`, driven by `world.js`)
+
+Owner's measurement on medium (Apple M4, Chrome, 1920x992, `?stats=1`): 75.0 fps average, 1 % low 70.1 fps over 10 s, frame max
+14.3 ms, cpu 1.53 ms, 232 draws, 72 k triangles: at the 75 Hz display rate with room to spare, yet the detection keeps base M chips on
+medium. The auto-upgrade uses that headroom carefully:
+
+1. **Who may try**: the detected tier is medium, no manual tier (the menu's choice, `store.quality` or `?quality=` always wins), no
+   failed trial in the last 14 days, not in capture mode, and no saving hint: `prefers-reduced-data`, `navigator.connection.saveData`,
+   or a battery under 30 % and not charging (`navigator.getBattery`, where available) stop it.
+2. **Baseline** (9 s): only stable frames count: the governor quiet, full resolution (ratio at its cap), painting filter on, no
+   intro / outro transition, no hitch (> 250 ms resets the window). The display's refresh rate is the median frame rate snapped to
+   60 / 75 / 90 / 100 / 120 / 144 / 165 / 240 Hz (nothing is tried under 50 Hz: a 30 fps battery cap). It tries high only if the
+   average is >= 97 % of the refresh rate and the 1 % low >= 90 % of it (owner's M4: 75.0 / 70.1 at 75 Hz qualifies).
+3. **Switch**: high's extra pass code (GTAO, Bokeh) is loaded first; the switch waits until the camera has been still for 1 s; the
+   composer is rebuilt and high's first frame is rendered in the same task (no cleared canvas, no black flash). The shader compile for
+   the new passes still happens on that frame: one long frame while the view is at rest (a held image, not a visible hitch). Lights and
+   materials keep their shader variants (`lighting.setQuality` only ever removes lights).
+4. **Trial**: 2 s of warm-up ignored, then 7 s measured. High is **kept** if the average is still >= 97 % of the refresh rate, the
+   1 % low >= 95 % of the baseline's 1 % low and >= 88 % of the refresh rate. Otherwise (or on a hitch, or any governor decision during
+   the trial) it goes back to medium the same way and records the failure.
+5. **Remembered per device** (`localStorage` `store.autoTier`, every access in try/catch): `{ tier: "high", at, hz }` starts the next
+   visit on high (`quality.js startTier`); `{ fail, reason }` blocks new trials for 14 days. If the governor later steps a kept high
+   down, a failure is recorded too, so a device that cannot hold high in real use goes back to starting on medium.
+6. **`?stats=1`**: a new "auto tier" row (and in the copied report): `measuring`, `no headroom (61 fps, 1% low 48, 60 Hz)`,
+   `trying high`, `high kept`, `reverted (high: 66 fps, 1% low 51)` / `reverted (hitch)`, `high (kept on an earlier visit)`,
+   `medium (high did not hold, <date>)`, `manual tier`, or the reason it stopped (saving hint, low battery); `off` when not eligible.
+
+Tests: `tests/upgrade.test.mjs` (8 tests: refresh rate and 1 % low, the owner's M4 profile tries and keeps high, a dropping high
+reverts, the trial's warm-up is not judged, no headroom / 30 fps cap / unstable frames never try, abort / hitch / stop, who may try and
+the start tier, storage that throws). Live (SwiftShader, scratch `upgrade-live.cjs`, verdicts forced through `_debug.upgrade`): low ->
+high -> medium, stats rows correct, `store.autoTier` written, no console error. A real trial needs a hardware GPU: under SwiftShader
+the baseline never qualifies (as it should).
+
+### What high adds, and its fixes
+
+High over medium: MSAA x4, half-resolution GTAO contact shadows, planar floor reflections, depth of field in the chat, DPR cap 2,
+1024 px covers, 420 dust motes, 4 spotlights with shadows, street bounce, 256 px environment, 2048 shadow map.
+
+- **Sharpen fix**: high's unsharp mask (0.16) ran over the whole decor, re-sharpening what the painting filter had smoothed (gritty
+  next to medium). It now only touches crisp pixels (covers, signs) when the painting filter is on, as on medium.
+- **No TAA on high**: tried in phase 13 and dropped. With GTAO the jittered half-resolution AO frayed every inked edge into dark specks
+  (the TAA's neighbourhood clamp lets the noisy current frame through at edges), even with the AO moved before the resolve. High keeps
+  MSAA x4 for its edges, as in phase 12.
+- `crispcheck.cjs` on high: x0.99 / x1.00 / x1.00 (home / counter / left), PASS.
+
+### Painted detail cost
+
+- **Plank gaps, brick, wear**: textures and lightmap only (no runtime cost). Shop payload: **2.13 MB** on medium / high (budget 2.3),
+  **1.39 MB** on low (budget 1.4; the low lightmap and `-512` textures). `npm run check`: 0 warnings.
+- **Colour pencil** (grade): one texture fetch on the dominant world plane plus a few ALU, decor pixels within 9 m only. **Ink weight
+  and breaks**: two value-noise lookups per inked pixel (in the TAA resolve on medium, in the grade otherwise). No extra pass or draw:
+  home view 247 draws / 73.6 k triangles (as in phase 12).
+- Frame cost, medium 1280x720, SwiftShader (software: every pixel costs CPU), median of 9 frames, the phase-12 tree and this one served
+  side by side and measured alternately, twice:
+
+  | medium (home / counter / left) | filter off | filter on |
+  | --- | --- | --- |
+  | phase 12, run 1 / run 2 | 551 / 625 / 769 · 625 / 657 / 699 ms | 885 / 942 / 1250 · 943 / 1000 / 1044 ms |
+  | phase 13, run 1 / run 2 | 718 / 654 / 832 · 721 / 869 / 798 ms | 1075 / 992 / 1371 · 938 / 1302 / 1416 ms |
+
+  Run-to-run noise is +-15 % here; the trend is roughly +5-15 % of a software frame for the pencil and the ink noise. On a hardware GPU
+  that is a fraction of a millisecond at 1080p (one fetch and ~40 ALU per pixel); the owner's M4 had ~1 ms of slack per frame at 75 Hz.
+  If it shows up in a real `?stats=1` report, `paint.pencil: 0` on medium removes the pencil block (a uniform branch).
+- **With the walk-in customer inside** (scratch `walkin-perf.cjs`: the walk-in's first visit brought forward, test only; medium
+  `capture=1`, 1280x720): medium 1018 ms with the filter / 658 ms without; a manual switch to high with the walk-in still walking:
+  1346 / 863 ms (phase 12 high home: 1341 / 868). No console error; the door opened for it (progress 1) and swung shut behind it.
 
 ## Image quality at no per-frame cost (phase 4)
 

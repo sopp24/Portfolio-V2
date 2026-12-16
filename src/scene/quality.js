@@ -60,7 +60,7 @@ export const TIERS = {
   high: {
     id: "high", textureSize: 1024, coverSize: 1024, shadowMap: 2048, dprCap: 2, msaa: 4,
     ao: true, reflections: true, bloom: true, grade: 1, dof: true, shafts: true, dust: 420, spots: 4, anisotropy: 8, spotShadows: 1,
-    sharpen: .16, smaa: false, fxaa: false, taa: true, bloomStrength: .24, bloomRadius: .8, bloomThreshold: 2.2, bloomScale: 1, skyFill: true, rim: true, streetBounce: true, hazeFog: true, envSize: 256, sunSoft: 2.4, dapple: true,
+    sharpen: .16, smaa: false, fxaa: false, taa: false, bloomStrength: .24, bloomRadius: .8, bloomThreshold: 2.2, bloomScale: 1, skyFill: true, rim: true, streetBounce: true, hazeFog: true, envSize: 256, sunSoft: 2.4, dapple: true,
     aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false,
     paint: { paint: .5, radius: 1.4, edge: .6, edgeWidth: .9, edgeThick: 1.6, edgeFar: 12, edgeCrease: .45, edgeSoft: .42, haze: HAZE, wobble: 1.3, akf: AKF_HIGH, pencil: .2 }, paper: .045, look: PAINTED_LOOK, bakedShafts: true, proceduralSky: true
   },
