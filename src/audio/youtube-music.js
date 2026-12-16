@@ -1,7 +1,7 @@
 // Shop music through the official YouTube IFrame Player API (privacy-enhanced host).
 // Nothing is downloaded or re-hosted. Nothing loads until `enable()` is called from a user gesture path.
 
-export const DEFAULT_VIDEO_ID = "RSXMwOvUui4"; // https://www.youtube.com/live/RSXMwOvUui4
+export const DEFAULT_VIDEO_ID = "mM1dIwGO00w"; // https://www.youtube.com/live/mM1dIwGO00w
 
 const API_URL = "https://www.youtube.com/iframe_api";
 const API_TIMEOUT_MS = 10000;
