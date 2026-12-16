@@ -45,8 +45,8 @@
 const HAZE = { amount: .28, near: 2.6, far: 13, color: [.78, .66, .5] };   // phase 12: lighter on the interior, a warm cream-ochre
 // phase 12: the painting filter (postfx.js createPaintPass): amount over the decor, kernel radius and tap bound (half-resolution px),
 // sector hardness / sharpness, and the edge-aware upsampling's likeness weight
-const AKF_MEDIUM = { amount: .9, radius: 3, taps: 3, hard: 8, sharp: 8, edge: 30 };
-const AKF_HIGH = { amount: .9, radius: 3.5, taps: 4, hard: 8, sharp: 8, edge: 30 };
+const AKF_MEDIUM = { amount: .65, radius: 2, taps: 2, hard: 16, sharp: 10, edge: 30 };
+const AKF_HIGH = { amount: .65, radius: 2.4, taps: 3, hard: 16, sharp: 10, edge: 30 };
 // phase 12 (a hand-painted film background): more designed colour, less grey: teal / blue-green shade, clear warm cream lights, a richer
 // but soft saturation (the muted colours gain the most), a teal-violet black level
 const PAINTED_LOOK = {

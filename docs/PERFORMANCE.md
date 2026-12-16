@@ -230,20 +230,30 @@ Medium, 1280x720, SwiftShader probe (one full frame; CPU submit cost, not a fram
 - **Bevels** (`shoplib.py bevel_faces`): +3.3 k triangles on the home view, no extra draw (same merged meshes). GLB 374 → 454 KB
   (normals and the extra vertices; metal kept sharp, boards round their top edges only, the upper facade stays sharp to hold it there).
 - **The painting filter** (`postfx.js createPaintPass`, medium / high): two half-resolution passes (structure tensor 8 taps; the
-  anisotropic Kuwahara: at most ~29 taps inside the oriented ellipse, `AKF_R` 3 on medium, 4 on high) and a 4-tap edge-aware upsample in
-  the grade; it replaces the grade's former full-resolution 16-tap Kuwahara. Skipped under depth of field (the chat zoom). Measured with
-  `gl.readPixels` after each frame (median of 9, SwiftShader at 1280x720, software rasterised, so every pixel costs CPU):
+  anisotropic Kuwahara, radius 2 half-res px on medium, `AKF_R` 2, ~13 taps inside the oriented ellipse; radius 2.4, `AKF_R` 3 on high)
+  and a 4-tap edge-aware upsample in the grade; it replaces the grade's former full-resolution 16-tap Kuwahara. Skipped under depth of
+  field (the chat zoom). Measured with `gl.readPixels` after each frame (median of 9, SwiftShader at 1280x720, software rasterised, so
+  every pixel costs CPU), final settings:
 
   | | frame, filter off | frame, filter on | filter |
   | --- | --- | --- | --- |
-  | medium (home / left / right / counter) | 582 / 671 / 599 / 636 ms | 1263 / 1345 / 1287 / 1326 ms | ~+680 ms |
-  | high | 908 / 1093 / 965 / 1137 ms | 1712 / 1968 / 1886 / 1974 ms | ~+800-920 ms |
-  | low (no filter) | 290 / 259 / 280 / 309 ms | — | — |
+  | medium (home / left / counter) | 534 / 638 / 591 ms | 838 / 969 / 900 ms | +304-331 ms (+52-57 %) |
+  | high (home / left / counter) | 868 / 983 / 924 ms | 1341 / 1437 / 1407 ms | +455-484 ms |
+  | low (no filter) | 290 / 259 / 309 ms | — | — |
 
-  On SwiftShader the filter roughly doubles a medium frame, which is why low (the software-GPU tier the governor falls to) has none.
-  On a hardware GPU it is ALU-bound at half resolution: at 1920x1080 that is 0.52 M pixels x ~29 taps, about 1-2 ms on a mid-range
-  GPU (an estimate from the tap count; no hardware GPU was available here to measure it). The governor still drops to low if a
-  device cannot hold the frame.
+  (The first phase-12 cut, radius 3 / `AKF_R` 3, cost +680 ms on medium.) On a hardware GPU the filter is ALU-bound at half
+  resolution: at 1920x1080, 0.52 M pixels x ~30 fetches (tensor, smoothing, kernel), an estimated 0.5-1 ms on a mid-range GPU (from the
+  tap count; no hardware GPU was available here to measure it).
+- **The governor's first lever** (`governor.js`, `world.js`): any slow window while the filter is on turns the filter off before the
+  resolution or the tier moves; it comes back last, as a probe, once the resolution is at its cap and 4 windows were good (a slow probe
+  window turns it off again and the next probe waits 20 s, 40 s, ... 160 s). The stats overlay (`?stats=1`) has a "paint filter" row
+  (on / off (auto) / off / not on this tier), also in the copied report. Under SwiftShader the filter is off within the first second;
+  frames there are still > 48 ms, so the tier then drops to low as before.
+- **The crisp mask survives the TAA** (fix): the TAA copied its resolve back with a `MeshBasicMaterial`, and three.js forces alpha to 1
+  on opaque materials, so at rest every pixel read as "decor" (covers, signs, characters and cards were painted over and hazed like the
+  wall). The copy is now an alpha-preserving shader; the light shafts, dust and neon glow blend colour only (alpha kept). Check:
+  scratch `crispcheck.cjs` compares the sharpness (mean |laplacian|) of the crisp-mask pixels with the filter on and off: x1.00 on the
+  home, counter and left views (it was x0.73 on the island covers before the fix).
 - **Painted glints** (glass streak, vinyl wedges): a few ALU in the existing material shaders, no texture, no draw.
 - **Distant town** in the sky shader: evaluated only below 7 degrees of elevation (a handful of hashes and value-noise lookups, two
   layers); street frame cost within run-to-run noise.
@@ -269,6 +279,9 @@ Medium, 1280x720, SwiftShader probe (one full frame; CPU submit cost, not a fram
 Pure logic, unit-tested with simulated devices (`tests/governor.test.mjs`). Every frame's delta is fed in; decisions are taken on 1 s
 windows after a 2.5 s warm-up (shader compilation).
 
+0. Phase 12: the painting filter (medium / high) is the first lever. Any slow window (> 18.5 ms) while it is on turns it off (nothing
+   else moves that window); it comes back last, as a probe, once the ratio is at its cap again and 4 windows were good (backing off
+   like the ratio probes). The stats overlay shows its state.
 1. Under ~54 fps (> 18.5 ms): pixel ratio −10 % (−20 % under ~33 fps), down to a floor of 0.6.
 2. Under ~21 fps (> 48 ms): the tier steps down at once.
 3. At the floor, two windows under ~45 fps step the tier down (high → medium → low).

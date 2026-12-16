@@ -379,7 +379,13 @@ function createTAAPass() {
   const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const geo = new THREE.PlaneGeometry(2, 2);
   const resolve = new THREE.ShaderMaterial({ ...TAA_SHADER, uniforms: THREE.UniformsUtils.clone(TAA_SHADER.uniforms), depthTest: false, depthWrite: false });
-  const copy = new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false, toneMapped: false });
+  // the copy back into the composer keeps the alpha (the postfx mask: crisp, no-ink, cards). A MeshBasicMaterial would not: three.js
+  // forces alpha to 1 on opaque materials, which wiped the mask on every TAA frame (covers and signs were painted over at rest).
+  const copy = new THREE.ShaderMaterial({
+    uniforms: { map: { value: null } }, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
+    vertexShader: /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
+    fragmentShader: /* glsl */`uniform sampler2D map; varying vec2 vUv; void main() { gl_FragColor = texture2D(map, vUv); }`
+  });
   const quad = new THREE.Mesh(geo, resolve);
   const opts = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
   let a = new THREE.WebGLRenderTarget(2, 2, opts), b = new THREE.WebGLRenderTarget(2, 2, opts);
@@ -396,7 +402,7 @@ function createTAAPass() {
       u.tCurrent.value = readBuffer.texture; u.tHistory.value = a.texture; u.uWeight.value = pass.valid ? pass.weight : 1;
       quad.material = resolve;
       renderer.setRenderTarget(b); renderer.render(quad, quadCam);
-      copy.map = b.texture; quad.material = copy;
+      copy.uniforms.map.value = b.texture; quad.material = copy;
       renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); renderer.render(quad, quadCam);
       [a, b] = [b, a];
       pass.valid = true;
@@ -502,7 +508,7 @@ function createPaintPass({ radius = 3, taps = 3, hard = 8, sharp = 8 } = {}) {
   const tensor = new THREE.WebGLRenderTarget(2, 2, opts), out = new THREE.WebGLRenderTarget(2, 2, opts);
   const pass = {
     enabled: true, needsSwap: false, clear: false, renderToScreen: false, active: true,
-    texture: out.texture, size: new THREE.Vector2(2, 2),
+    texture: out.texture, size: new THREE.Vector2(2, 2), uniforms: akfMat.uniforms,
     setSize(w, h) {
       const hw = Math.max(2, Math.round(w / 2)), hh = Math.max(2, Math.round(h / 2));
       tensor.setSize(hw, hh); out.setSize(hw, hh); pass.size.set(hw, hh);
@@ -646,7 +652,7 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
     if (u.value?.isColor) u.value.setRGB(...v); else u.value = v;
   }
   const paintBase = paint?.akf ? 0 : paint?.paint || 0;     // the painting filter replaces the 16-tap smoothing
-  const akfBase = paint?.akf?.amount || 0;
+  if (paintPass) paintPass.amount = paint.akf.amount || 0;   // (the governor and the tuning scripts read / change it at runtime)
   if (paint) {
     const u = grade.uniforms;
     u.uPaint.value = paintBase; u.uPaintRadius.value = (paint.radius || 1) * Math.max(1, pixelRatio / 1.5);
@@ -682,8 +688,8 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
         // the depth-of-field pass (high, held record) rewrites the alpha: no smoothing while it runs, so the record in hand stays crisp
         grade.uniforms.uPaint.value = state.dof > .02 ? 0 : paintBase;
         if (paintPass) {
-          paintPass.active = paintPass.enabled && state.dof <= .02 && akfBase > 0;
-          grade.uniforms.uAkf.value = paintPass.active ? akfBase : 0;
+          paintPass.active = paintPass.enabled && state.dof <= .02 && paintPass.amount > 0;
+          grade.uniforms.uAkf.value = paintPass.active ? paintPass.amount : 0;
           grade.uniforms.uAkfRes.value.copy(paintPass.size);
         }
         if (paint.edge && !sceneDepth) grade.uniforms.uEdge.value = 0; else if (paint.edge) grade.uniforms.uEdge.value = paint.edge;

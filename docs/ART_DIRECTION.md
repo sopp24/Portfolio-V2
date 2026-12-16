@@ -462,6 +462,10 @@ phase 12 (section 13).
    lays it over the decor only. Text, covers and signs (`markCrisp`), the characters (`markNoInk`) and the paper cards keep their own
    pixels, and their pixels are never painted into the decor around them (their taps are skipped). It replaces the grade's 16-tap
    Kuwahara. Low keeps the painted textures and lightmaps only (no filter: software GPUs). `quality.paint.akf`.
+   After the lead's review: a small kernel (radius 2 half-res px on medium, 2.4 on high), strong edge preservation (hardness 16,
+   sharpness 10) and a 0.65 mix, so it flattens CG noise into clean patches (gouache, not oil) and keeps window bars, rails, awning
+   stripes and lettering; and the crisp mask now really survives to the grade (the TAA's copy used to reset it to "decor" at rest), so
+   covers, signs, posters and labels are as sharp as with the filter off. The 60 fps governor drops the filter first.
 2. **Ghibli-like palette and values** (`paint_light.py RAMPS`, `quality.js PAINTED_LOOK`): designed colour instead of grey. Light is a clear
    warm cream / ochre, shade a deep teal blue-green, the deepest corners violet; band edges crisper (clear light shapes against shadow
    shapes); the grade's saturation and vibrance up (the muted colours gain the most), a teal-violet black level.

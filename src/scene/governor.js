@@ -1,8 +1,13 @@
 // Adaptive quality governor, aiming at 60 fps. Pure logic (no three.js, no DOM), so it can be unit-tested with simulated frame times
 // (tests/governor.test.mjs). world.js feeds it every frame's delta and applies its decisions.
 //
-// The average frame time is sampled over 1 s windows (the first seconds after a (re)build only warm up: shader compile). Resolution is the
-// first lever (dynamic resolution between `floor` and the tier's cap), the tier the second:
+// The average frame time is sampled over 1 s windows (the first seconds after a (re)build only warm up: shader compile). An optional
+// EFFECT (the painting filter, phase 12) is the first lever, resolution the second (dynamic resolution between `floor` and the tier's
+// cap), the tier the third:
+//   * any slow window (> 18.5 ms) while the effect is on turns it off and waits a window (it is the most expensive optional pass and the
+//     least needed: the painted textures and lightmaps carry the look without it);
+//   * the effect comes back last, when the resolution is back at its cap and 4 more windows were good: a PROBE like the ratio's (back
+//     off if the next window is slow: 20 s, 40 s, ... up to 160 s);
 //   * a window under ~54 fps (> 18.5 ms) lowers the pixel ratio by 10 %, under ~33 fps (> 30 ms) by 20 %;
 //   * a window under ~21 fps (> 48 ms) steps the tier down at once (resolution alone will not rescue such a device);
 //   * at the resolution floor, two windows under ~45 fps (> 22 ms) step the tier down (high -> medium -> low);
@@ -24,6 +29,8 @@ export const GOVERNOR = {
  *   getRatio(): current pixel ratio; getCap(): the tier's ratio cap; setRatio(r): apply a ratio (clamped by the caller's renderer);
  *   canStepDown(): a cheaper tier exists; stepDown(): switch to it (the caller resets its ratio to the new cap and calls reset());
  *   onFloor({ ratio, frameMs }): the lowest tier at the floor is still too slow (called at most once).
+ *   Optional, the effect lever: effectOn(): the effect is running; canDisableEffect(): it can be turned off; disableEffect();
+ *   canEnableEffect(): it was turned off by the governor and can come back; enableEffect().
  */
 export function createGovernor(io, options = {}) {
   const G = { ...GOVERNOR, ...options };
@@ -38,6 +45,16 @@ export function createGovernor(io, options = {}) {
       s.capCheck = null;
       if (steady30) { change(from); s.capped = true; s.slow = s.verySlow = s.good = 0; return "capped"; }
       change(from * .8); s.cooldown = 1; return "ratio-down";   // it was load: carry on from one notch below where it started
+    }
+    if (s.probe?.effect && avg > G.slowMs) {
+      io.disableEffect();
+      s.probe = null; s.upBlockedUntil = s.clock + s.backoff; s.backoff = Math.min(G.maxBackoff, s.backoff * 2);
+      s.good = 0; s.cooldown = 1.5;
+      return "effect-back";
+    }
+    if (avg > G.slowMs && !s.capped && io.effectOn?.() && io.canDisableEffect?.()) {
+      io.disableEffect(); s.good = 0; s.cooldown = 1;
+      return "effect-off";
     }
     if (steady30 && s.capped) return "capped";
     if (!steady30) s.capped = false;
@@ -69,6 +86,10 @@ export function createGovernor(io, options = {}) {
     if (s.good >= G.goodWindows && io.getRatio() < io.getCap() - .01 && s.clock >= s.upBlockedUntil) {
       const from = io.getRatio();
       if (change(from * G.probeGain)) { s.probe = { from }; s.good = 0; s.cooldown = .5; return "probe-up"; }
+    }
+    if (s.good >= G.goodWindows && io.getRatio() >= io.getCap() - .01 && s.clock >= s.upBlockedUntil && io.canEnableEffect?.()) {
+      io.enableEffect(); s.probe = { effect: true }; s.good = 0; s.cooldown = .5;
+      return "effect-probe";
     }
     return "ok";
   }
