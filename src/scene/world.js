@@ -16,14 +16,15 @@ import { buildShopFit } from "./shopfit.js";
 import {
   buildTurntable, buildCounterClutter, buildSpeakers, buildLuckyCat, buildDocuments, buildAppsRack, buildAboutCorner, buildListeningCorner, buildClutter, buildPlant
 } from "./props.js";
-import { buildShopkeeper, updateShopkeeper, buildCustomers, updateCustomers } from "./people.js";
+import { buildShopkeeper, updateShopkeeper, buildCustomers, updateCustomers, CHARS_3D } from "./people.js";
+import { loadSheet } from "./cutout.js";
 import { buildLighting, HAZE } from "./lighting.js";
 import { buildDetails } from "./details.js";
 import { buildDressing } from "./dressing.js";
 import { createPostFX, loadExtraPasses, markCrisp, markNoInk } from "./postfx.js";
 import { createInteraction } from "./interaction.js";
 import { createFloorReflection } from "./reflection.js";
-import { loadBakedShop, captureShopProbe } from "./shop.js";
+import { loadBakedShop, fetchBakedShop, captureShopProbe } from "./shop.js";
 import { buildGreenery, GREENERY_COLLIDERS } from "./greenery.js";
 import { addContactShadow } from "./kit.js";
 import { createLookControls } from "../controls/look.js";
@@ -87,8 +88,20 @@ export async function createWorld({ canvas, projects, categories, applications, 
   const reducedMotion = prefersReducedMotion();
   let quality = tier || detectTier();
   let manualQuality = !!tier || !!manualTier();      // a hand-picked tier: the auto-upgrade (upgrade.js) never overrides it
-  const steps = { done: 0, total: 27 };
-  const progress = (label) => { steps.done = Math.min(steps.total, steps.done + 1); onProgress(steps.done / steps.total, label); };
+  const steps = { done: 0, total: 27, net: 0, label: "" };
+  // phase 14: the loading screen's value = the downloads (the baked shop's files, 45 %) + the build steps (55 %), both real and monotonic
+  // (the downloads now start first and overlap the CPU-bound setup, so a step-only bar would sit still while the files arrive)
+  const useBaked = !new URLSearchParams(location.search).has("procedural");
+  const report = () => onProgress(useBaked ? .45 * steps.net + .55 * steps.done / steps.total : steps.done / steps.total, steps.label);
+  const progress = (label) => { steps.done = Math.min(steps.total, steps.done + 1); steps.label = label; report(); };
+  // Phase 14: everything the first frame needs is requested at once, before the CPU-bound setup below: the baked shop's files (all of them
+  // together, shop.js fetchBakedShop), the cast's drawing sheets (cutout.js caches them: people.js picks the same promises up) and the
+  // paper decor's atlas (greenery.js: the ivy, window boxes and street trees of the intro shot).
+  const shopFiles = useBaked ? fetchBakedShop(quality, { onProgress: (f) => { steps.net = Math.max(steps.net, f); report(); } }) : null;
+  shopFiles?.catch(() => {});
+  if (!CHARS_3D) for (const id of ["shopkeeper", "visitor-a", "visitor-b"]) loadSheet(id, { low: quality.id === "low" }).catch(() => {});
+  const greeneryReady = buildGreenery({ quality, exterior: useBaked });
+  greeneryReady.catch(() => {});
 
   // --------------------------------------------------------------------------------- renderer
   // `?capture=1` = deterministic frames for screenshots/tests: keep the drawing buffer and freeze the adaptive governor (a software
@@ -139,11 +152,10 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // The baked shop (assets/shop, built and light-baked in Blender: scripts/blender/README.md). It replaces the procedural room, shop fit and
   // furniture (the builders below skip what it provides when ctx.baked is set); `?procedural=1` or a failed load keeps the procedural shop.
   let baked = null;
-  if (!new URLSearchParams(location.search).has("procedural")) {
-    // the shop's files are most of the download: report their real progress inside this step (bytes of the GLB, then files done)
-    const shopProgress = (f) => onProgress((steps.done + Math.max(0, Math.min(1, f)) * .95) / steps.total, "shop");
-    try { baked = await loadBakedShop(ctx, { onProgress: shopProgress }); } catch (error) { console.warn("Baked shop unavailable: building the procedural shop.", error); }
+  if (shopFiles) {
+    try { baked = await loadBakedShop(ctx, { files: shopFiles }); } catch (error) { console.warn("Baked shop unavailable: building the procedural shop.", error); }
   }
+  if (!baked) { steps.net = 1; report(); }
   ctx.baked = baked;
   // the procedural shop's room (painted walls, ceiling, street: room-procedural.js) is only downloaded when it is the one being built
   ctx.proceduralRoom = baked ? null : await import("./room-procedural.js");
@@ -239,10 +251,6 @@ export async function createWorld({ canvas, projects, categories, applications, 
   const shopkeeper = await buildShopkeeper(ctx);
   const customers = await buildCustomers(ctx);
   progress("people");
-  // the paper-cutout decor's atlas (~350 KB) downloads while the scene is batched, lit and compiled (the shop's own files and the cast's
-  // sheets have all arrived by now: it never competes with them); the cards join the scene after the first frame (loadGreenery)
-  const greeneryReady = buildGreenery({ quality, exterior: !!baked });
-  greeneryReady.catch(() => {});
 
   const staticRoot = new THREE.Group();
   staticRoot.name = "static";
@@ -716,10 +724,13 @@ export async function createWorld({ canvas, projects, categories, applications, 
     reflection.update();
     renderer.shadowMap.needsUpdate = (shadowFrame++ % (quality.shadowEvery || 1)) === 0;
     renderer.info.reset();
-    postfx.render(dt, elapsed);
-    if (!greeneryRequested) loadGreenery();
+    // phase 14: the governor and the auto-upgrade decide BEFORE the frame is drawn: a new resolution or tier resizes (clears) the canvas,
+    // and drawing right after it in the same task means the cleared buffer is never presented (it used to show for a frame, and for the
+    // whole shader compile of a tier step: a blank cream screen on a slow device)
     adapt(dt);
     autoUpgrade(dt);
+    postfx.render(dt, elapsed);
+    if (!greeneryRequested) loadGreenery();
     if (profiling) { const d = performance.now() - t0; cpuMs = cpuMs === null ? d : cpuMs + (d - cpuMs) * .1; }
   }
 
@@ -853,6 +864,15 @@ export async function createWorld({ canvas, projects, categories, applications, 
   const onVisibility = () => { if (!document.hidden) clock.getDelta(); };
   document.addEventListener("visibilitychange", onVisibility);
 
+  // phase 14: the paper decor is part of the intro shot (ivy, window boxes, flower clumps, the street trees): its atlas was requested first
+  // thing, so it is normally here by now; wait for it a little (6 s at most) and add it before the first frame, its shaders compiled with
+  // the rest, instead of letting it pop in over the closed shopfront. Later than that, it joins when it arrives.
+  const greeneryOnTime = await Promise.race([greeneryReady.then(() => true, () => false), new Promise((resolve) => setTimeout(() => resolve(false), 6000))]);
+  if (greeneryOnTime) {
+    loadGreenery();
+    await greeneryReady.catch(() => null);
+    if (greenery) { try { if (parallelCompile) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera); } catch { /* compiled on first use */ } }
+  }
   progress("ready");
   onProgress(1, "ready");
   clock.start();
@@ -861,7 +881,14 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // --------------------------------------------------------------------------------- public API
   const api = {
     on, getTier: () => quality.id, getTiers: () => Object.keys(TIERS),
-    setQuality: (id) => { if (!TIERS[id]) return; manualQuality = true; upgrader?.stop("manual tier"); autoHigh = false; setQuality(TIERS[id]); },
+    setQuality: (id) => {
+      if (!TIERS[id]) return;
+      manualQuality = true; upgrader?.stop("manual tier"); autoHigh = false;
+      const before = quality;
+      setQuality(TIERS[id]);
+      // the menu's choice: draw the new tier's first frame now (same task as the resize), so the canvas never shows a cleared buffer
+      if (quality !== before && !disposed && !paused && !document.hidden) { clock.getDelta(); tick(); clock.getDelta(); }
+    },
     setLanguage, openStore, closeStore, skipIntro,
     isOpening: () => state.transition?.kind === "open",
     isOpen: () => state.open && !state.transition,

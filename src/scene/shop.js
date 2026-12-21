@@ -283,51 +283,62 @@ irradiance += paintLight( volIrr * volAO, volIntensity ) * volK;
 const EXT_INSIDE = 1.0;   // how much brighter the street reads from inside the shop than from the pavement
 const MAPS_VOLUME = THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "iblIrradiance += getIBLIrradiance( geometryNormal ) * ( 1.0 - volK );");
 
-export async function loadBakedShop(ctx, { onProgress = () => {} } = {}) {
-  const { quality, assets } = ctx;
-  // real download progress for the loading screen: the GLB by bytes (most of the payload), then every other file as it completes
-  // (two phases, so the bar never moves back: the GLB + lightmaps up to 60 %, then the material textures)
-  const prog = { glb: 0, done: 0, tex: 0, texTotal: 0, phase: 0 };
-  const report = () => onProgress(prog.phase ? .6 + .4 * (prog.texTotal ? prog.tex / prog.texTotal : 1) : .6 * (.75 * prog.glb + .25 * Math.min(1, prog.done / 3)));
-  const tick = (value) => { prog.done++; report(); return value; };
+/**
+ * Phase 14: every file of the baked shop, requested at once (the manifest first, then the GLB, the lightmaps, the light volume, the sky
+ * and the material textures together: they used to wait for the GLB). world.js calls it before its CPU-bound setup (materials, sleeve
+ * artwork), so the downloads overlap that work. onProgress(f): f = 0..1, the GLB by bytes (most of the payload, 55 %), then every other
+ * file as it completes (45 %). Real progress only: 1 means every file has arrived.
+ */
+export function fetchBakedShop(quality, { onProgress = () => {} } = {}) {
   const low = quality.id === "low";
-  const manifest = await (await fetch(new URL("shop.json", BASE))).json();
-  await MeshoptDecoder.ready;
-  const gltfLoader = new GLTFLoader();
-  gltfLoader.setMeshoptDecoder(MeshoptDecoder);
-  const texLoader = new THREE.TextureLoader();
-  const lmFile = manifest.lightmap.files[low ? "1024" : "2048"] || manifest.lightmap.files["1024"];
-  const lowSet = new Set(manifest.textures.low || []);
-  const texUrl = (name) => new URL(`${manifest.textures.dir}/${name}${low && lowSet.has(name) ? manifest.textures.lowSuffix : ""}.jpg`, BASE).href;
+  const prog = { glb: 0, files: 0, total: 1 };
+  const report = () => onProgress(Math.min(1, .55 * prog.glb + .45 * (prog.files / prog.total)));
+  const done = (value) => { prog.files++; report(); return value; };
+  return (async () => {
+    const manifest = await (await fetch(new URL("shop.json", BASE))).json();
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+    const texLoader = new THREE.TextureLoader();
+    const lmFile = manifest.lightmap.files[low ? "1024" : "2048"] || manifest.lightmap.files["1024"];
+    const lowSet = new Set(manifest.textures.low || []);
+    const texUrl = (name) => new URL(`${manifest.textures.dir}/${name}${low && lowSet.has(name) ? manifest.textures.lowSuffix : ""}.jpg`, BASE).href;
+    const extDef = manifest.lightmapExt || null;
+    const extFile = extDef ? extDef.files[low ? "512" : "1024"] || extDef.files["1024"] : null;
+    const volDef = manifest.volume || null;
+    const loadImage = (url) => new Promise((resolve, reject) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = url; });
+    // textures used by the materials (normal / roughness maps are skipped on the low tier)
+    const wanted = new Map();
+    for (const def of Object.values(manifest.materials)) {
+      for (const key of ["map", "normalMap", "roughnessMap", "emissiveMap"]) {
+        if (!def[key] || (low && (key === "normalMap" || key === "roughnessMap"))) continue;
+        wanted.set(def[key], key === "map" || key === "emissiveMap");
+      }
+    }
+    prog.total = 3 + (manifest.sky ? 1 : 0) + wanted.size;
+    const textures = new Map();
+    const [gltf, lightMap, extLightMap, volImage, skyMap] = await Promise.all([
+      MeshoptDecoder.ready.then(() => gltfLoader.loadAsync(new URL(manifest.glb, BASE).href, (e) => { if (e.total > 0) { prog.glb = e.loaded / e.total; report(); } })).then((v) => { prog.glb = 1; report(); return v; }),
+      loadTexture(texLoader, new URL(lmFile, BASE).href, { srgb: true, anisotropy: 1, channel: 1 }).then(done),
+      extFile ? loadTexture(texLoader, new URL(extFile, BASE).href, { srgb: true, anisotropy: 1, channel: 1 }).catch(() => null).then(done) : done(null),
+      volDef ? loadImage(new URL(volDef.file, BASE).href).catch(() => null).then(done) : done(null),
+      manifest.sky ? loadTexture(texLoader, texUrl(manifest.sky.map), { srgb: true, anisotropy: 1 }).catch(() => null).then(done) : null,
+      ...[...wanted].map(async ([name, srgb]) => {
+        try { textures.set(name, await loadTexture(texLoader, texUrl(name), { srgb, anisotropy: quality.anisotropy })); } catch (error) { console.warn("shop texture", name, error); }
+        done();
+      })
+    ]);
+    return { manifest, gltf, lightMap, extLightMap, volImage, skyMap, textures };
+  })();
+}
 
+export async function loadBakedShop(ctx, { files = null, onProgress = () => {} } = {}) {
+  const { quality, assets } = ctx;
+  const low = quality.id === "low";
+  const { manifest, gltf, lightMap, extLightMap, volImage, skyMap, textures } = await (files || fetchBakedShop(quality, { onProgress }));
   const extDef = manifest.lightmapExt || null;
-  const extFile = extDef ? extDef.files[low ? "512" : "1024"] || extDef.files["1024"] : null;
   const volDef = manifest.volume || null;
-  const loadImage = (url) => new Promise((resolve, reject) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = url; });
-  const [gltf, lightMap, extLightMap, volImage, skyMap] = await Promise.all([
-    gltfLoader.loadAsync(new URL(manifest.glb, BASE).href, (e) => { if (e.total > 0) { prog.glb = e.loaded / e.total; report(); } }).then((v) => { prog.glb = 1; report(); return v; }),
-    loadTexture(texLoader, new URL(lmFile, BASE).href, { srgb: true, anisotropy: 1, channel: 1 }).then(tick),
-    extFile ? loadTexture(texLoader, new URL(extFile, BASE).href, { srgb: true, anisotropy: 1, channel: 1 }).catch(() => null).then(tick) : tick(null),
-    volDef ? loadImage(new URL(volDef.file, BASE).href).catch(() => null).then(tick) : tick(null),
-    manifest.sky ? loadTexture(texLoader, texUrl(manifest.sky.map), { srgb: true, anisotropy: 1 }).catch(() => null) : null
-  ]);
   lightMap.generateMipmaps = true;
   if (skyMap) { skyMap.flipY = true; skyMap.needsUpdate = true; }
-
-  // textures used by the materials (normal / roughness maps are skipped on the low tier)
-  const wanted = new Map();
-  for (const def of Object.values(manifest.materials)) {
-    for (const key of ["map", "normalMap", "roughnessMap", "emissiveMap"]) {
-      if (!def[key] || (low && (key === "normalMap" || key === "roughnessMap"))) continue;
-      wanted.set(def[key], key === "map" || key === "emissiveMap");
-    }
-  }
-  const textures = new Map();
-  prog.phase = 1; prog.texTotal = wanted.size; report();
-  await Promise.all([...wanted].map(async ([name, srgb]) => {
-    try { textures.set(name, await loadTexture(texLoader, texUrl(name), { srgb, anisotropy: quality.anisotropy })); } catch (error) { console.warn("shop texture", name, error); }
-    prog.tex++; report();
-  }));
 
   const LM_BASE = Math.PI * manifest.lightmap.scale;      // three.js: indirect diffuse = lightMap * intensity * albedo / PI
   const EXT_BASE = Math.PI * (extDef?.scale ?? 1) * (extDef?.gain ?? 1);
