@@ -190,6 +190,20 @@ dissolve into the next as the step ends); a pose change (stand -> dig, dig -> pu
 while the paper flips (the flip is the transition), not on the chat's hi bust, not while a mouth or blink patch shows. The card's quad
 covers both drawings (their union rectangle); no new drawings, no extra draw call, two more texture reads per pixel.
 
+## In the painted decor (phase 14)
+
+The drawn cast was re-styled to sit in the hand-painted animation background rather than on top of it (`scripts/sprites/illustrate.js`,
+`npm run bake:sprites`, all sheets re-baked):
+* **One cool shadow tone**: the cel snap multiplies the shadow side by a blue-violet (`[0.54, 0.51, 0.72]`), the colour of the decor's
+  shadows, instead of a neutral darkening.
+* **A warm rim where lit**: a thin cream band (`WARM_RIM`) inside the silhouette on the side facing the light (normal . light from the
+  bake's info pass), so a figure picks up the shop's warm light like the furniture does.
+* **Warm-brown line art of varying weight** (`INK` [0.29, 0.18, 0.14]): heavier silhouette, lighter inner lines and creases; never black.
+* **No sticker outline**: the paper border is a hairline (`border` .0028), in a darker paper brown, so the figure does not read as a
+  sticker pasted on the painting.
+* **Contact shadows** (`cutout.js createContactShadow`): the same cool blue-violet, denser under the feet.
+Budgets after the re-bake: drawn cast 1.27 MB on medium / high (was 1.37 MB), 507 KB on low (was 556 KB).
+
 ## Why this pipeline
 
 * No external model licences: every vertex is generated from code (signed-distance-field sculpting), so the characters are fully original

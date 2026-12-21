@@ -248,9 +248,11 @@ def _smooth(e0, e1, x):
 # Phase 12 (a hand-painted film background): designed colour instead of grey. The light is a clear warm cream / ochre, the shade a deep
 # teal blue-green (the bake's violet sky fill, kept in part, turns it violet in the deepest corners), the band edges a little crisper.
 RAMPS = {
-    "interior": dict(cool=(.76, .87, 1.2), half=(1.1, 1.0, .84), warm=(1.24, 1.04, .68), lift=.045, bands=.84, t=(.07, .16),
+    # phase 14 (a hand-painted summer film): shade painted teal / blue-violet, half tones a neutral cream, the light a cream-gold instead
+    # of orange (the phase-12 ramp, warm=(1.24, 1.04, .68), gave the whole room an orange cast)
+    "interior": dict(cool=(.7, .86, 1.24), half=(1.03, 1.0, .92), warm=(1.13, 1.05, .84), lift=.05, bands=.86, t=(.07, .16),
                      v=(.13, .26, .7), soft=.022),
-    "exterior": dict(cool=(.74, .89, 1.24), half=(1.06, 1.0, .9), warm=(1.16, 1.02, .76), lift=.03, bands=.64, t=(.09, .3),
+    "exterior": dict(cool=(.72, .88, 1.26), half=(1.04, 1.0, .93), warm=(1.12, 1.04, .84), lift=.035, bands=.66, t=(.09, .3),
                      v=(.1, .21, .62), soft=.028),
 }
 EDGE_MATS = {"wood", "wood_dark", "metal_white", "metal_black", "cardboard", "plastic_beige", "pegboard",
@@ -333,17 +335,19 @@ def paint_light(E, tri, tid, bary, *, kind="interior", room=None, seed=0, log=pr
                     g[...] = acc / 7
         glow = (lit / np.maximum(allv, 1e-3)).ravel()[flat]
         glow = np.clip(glow * 2.2, 0, .35) * (1 - .6 * kl)
-        out = out + glow[:, None] * np.array([1.0, .78, .5], np.float32) * .55
+        out = out + glow[:, None] * np.array([1.0, .88, .68], np.float32) * .6          # phase 14: a cream bounce, not an orange one
         # ---- 6. atmosphere: a warm haze of light near the storefront, the far corners and the room's edges darker and cooler
         front = np.exp(-np.maximum(zf - pz, 0) / 1.6)
-        out = out + (front * .045)[:, None] * np.array([1.0, .82, .58], np.float32)
+        out = out + (front * .05)[:, None] * np.array([1.0, .93, .8], np.float32)
         # distance to the nearest room plane other than the one a texel lies on (= to the wall / floor / ceiling junctions)
         planes = np.sort(np.stack([px - x0, x1 - px, pz - zb, (zf - pz) * 1.6, py, hgt - py], 1), 1)
         corner = 1 - _smooth(0, .9, planes[:, 1])
         back = _smooth(zf - 2, zb, pz)                                          # 0 at the front .. 1 at the back wall
         ceil_ = _smooth(hgt - 1.2, hgt, py)
         shade = 1 - .24 * corner - .2 * back * (1 - kl) - .22 * ceil_
-        out = out * shade[:, None] * (1 + (np.maximum(.24 * corner + .12 * back + .15 * ceil_, 0))[:, None] * np.array([-.01, -.07, .08], np.float32))
+        # phase 14: the deep corners painted warm-dark (a red-brown umber, like a painter's ambient occlusion), the back and the ceiling cooler
+        out = out * shade[:, None] * (1 + (.3 * corner)[:, None] * np.array([.05, -.05, -.1], np.float32)
+                                      + (np.maximum(.12 * back + .15 * ceil_, 0))[:, None] * np.array([-.02, -.04, .08], np.float32))
         # ---- 7. painted wear: plaster in soft mottled washes, a grimy warm band where the walls meet the floor, scuffed floor edges
         plaster = np.isin(matname, ["plaster", "ceiling"])
         mott = (fbm3(pos, .8, seed + 11) - .5) * 2
@@ -369,9 +373,9 @@ def paint_light(E, tri, tid, bary, *, kind="interior", room=None, seed=0, log=pr
             pd = np.minimum(pd, np.linalg.norm(q - tt[:, None] * ab[None], axis=1))
         worn = (1 - _smooth(.15, .75 + .25 * fbm3(pos, .6, seed + 15), pd)) * floor * (.55 + .45 * fbm3(pos, .3, seed + 16))
         scuff = np.clip((dabs2(px / .09, pz / .03, seed + 14) - .3) * 5, 0, 1) * floor * .7 * (1 + 1.6 * worn)
-        out = out * (1 - .14 * dirt - .06 * scuff)[:, None]
+        out = out * (1 - .14 * dirt - .08 * scuff)[:, None]
         lum_o = out.mean(1, keepdims=True)
-        out = (out + (lum_o - out) * (.22 * worn)[:, None]) * (1 + .08 * worn)[:, None]
+        out = (out + (lum_o - out) * (.3 * worn)[:, None]) * (1 + .15 * worn)[:, None]       # phase 14: the path a notch clearer
         # the counter: its top worn lighter where hands rest and cards slide (the front half, the middle), grime at its back and its ends;
         # its front panel rubbed paler at knee height
         C = room.get("counter")
@@ -382,10 +386,10 @@ def paint_light(E, tri, tid, bary, *, kind="interior", room=None, seed=0, log=pr
             fz = (pz - (cz - cd / 2)) / cd                                       # 0 back .. 1 front
             rub = _smooth(.3, .95, fz) * (1 - _smooth(.25, .5, np.abs(px - cx) / cw)) * (.6 + .4 * fbm3(pos, .12, seed + 17))
             grime_c = (1 - _smooth(.0, .22, fz)) + (1 - _smooth(.0, .12, (cw / 2 - np.abs(px - cx)) / cw))
-            out = out * (1 + (.13 * rub - .12 * np.clip(grime_c, 0, 1)) * top)[:, None]
+            out = out * (1 + (.22 * rub - .16 * np.clip(grime_c, 0, 1)) * top)[:, None]
             front = onc & (pz > cz + cd / 2 - .02) & (nrm[:, 2] > .7) & (py > .35) & (py < .75)
             knee = (1 - _smooth(.05, .2, np.abs(py - .55))) * (.5 + .5 * fbm3(pos, .1, seed + 18))
-            out = out * (1 + .08 * knee * front)[:, None]
+            out = out * (1 + .13 * knee * front)[:, None]
             log(f"counter wear: {int(top.sum())} top texels, {int(front.sum())} front texels; floor path: {int((worn > .1).sum())} texels")
 
     # ---- 8. painted edges: a warm highlight along the convex edges of the furniture and the joinery (a brush line, broken by noise)

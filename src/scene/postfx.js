@@ -615,6 +615,42 @@ function pencilTexture(renderer) {
   return pencilTex;
 }
 
+/**
+ * Phase 14: compile a post chain's shader programs ahead of its first frame (a tier switch with no held frame). Every material the passes
+ * own is compiled as a full-screen quad, into a render target (as the passes draw, except the last one, which draws to the screen: three.js
+ * keys programs by output colour space), and the scene pre-passes' override materials (GTAO normals, depth-of-field depth) are compiled
+ * on the scene's own meshes (three.js builds one program per kind of mesh: instanced, skinned...). With KHR_parallel_shader_compile the
+ * driver compiles off the main thread and the promise resolves once every program is ready.
+ */
+export async function precompilePostFX(renderer, scene, camera, postfx) {
+  const passes = postfx.composer.passes.filter((p) => p.enabled !== false);
+  const quads = new Set(), overrides = new Set(), screen = new Set();
+  const collect = (obj, into) => {
+    for (const v of Object.values(obj || {})) {
+      for (const m of Array.isArray(v) ? v : [v]) if (m?.isMaterial) (m.isMeshNormalMaterial || m.isMeshDepthMaterial ? overrides : into).add(m);
+    }
+  };
+  for (const p of passes) collect(p, quads);
+  collect(postfx.composer.copyPass, quads);
+  collect(passes[passes.length - 1], screen);
+  const geo = new THREE.PlaneGeometry(2, 2);
+  const sceneOf = (mats) => { const s = new THREE.Scene(); for (const m of mats) { const q = new THREE.Mesh(geo, m); q.frustumCulled = false; s.add(q); } return s; };
+  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+  const prev = renderer.getRenderTarget(), waits = [];
+  try {
+    renderer.setRenderTarget(rt);
+    waits.push(renderer.compileAsync(sceneOf(quads), camera));
+    for (const m of overrides) {
+      const swapped = [];
+      scene.traverse((o) => { if (o.isMesh && o.material) { swapped.push([o, o.material]); o.material = m; } });
+      try { waits.push(renderer.compileAsync(scene, camera)); } finally { for (const [o, mat] of swapped) o.material = mat; }
+    }
+    renderer.setRenderTarget(null);
+    waits.push(renderer.compileAsync(sceneOf(screen), camera));
+  } finally { renderer.setRenderTarget(prev); }
+  try { await Promise.all(waits); } finally { rt.dispose(); geo.dispose(); }
+}
+
 export function createPostFX({ renderer, scene, camera, quality, width, height, pixelRatio, aoHide = [], reducedMotion = false }) {
   const paint = quality.paint || null;            // the paint stage of this tier (quality.js); null = grade + paper only
   const target = new THREE.WebGLRenderTarget(width * pixelRatio, height * pixelRatio, {

@@ -195,6 +195,22 @@ They walk past in profile and turn through three-quarter drawings (front when co
   dither elsewhere), so a walk step or a breath is an in-between rather than a cut, and a change of pose is a quick dissolve; the paper
   flip stays the transition between views.
 
+### 6.7 Records in hand and the painted-film UI (phase 14)
+- **The record is the object, not a web sheet.** Clicking a sleeve pulls it up out of its slot (tilted back a little, the filler sleeves
+  beside it part and lean), then it flies to the camera on a soft arc with a slight paper wobble and settles, large enough to read. It
+  turns over for real (drag / swipe, F, the dock button): a rigid sleeve with a painted spine, a slit open edge, front and back faces.
+  "Open" slides the black disc partly out (its label in the project's colours, the painted groove glint), and the liner notes unfold
+  beside it (below it on a phone) one block after another. Putting it back plays the same motion in reverse, into exactly its slot.
+- **Sleeves look painted, covers stay crisp.** Gouache cardboard with rubbed edges, corners and a faint ring (`sleeveWear`), a painted
+  spine strip; the front and back art keep their full resolution (the crisp mask). A soft cool shadow darkens the slot while it is empty.
+- **The cast sits in the decor** (re-baked sprites): flat cel colour with ONE cool blue-violet shadow tone (the decor's shadow colour),
+  a warm cream rim where the light comes from, thin warm-brown line art of varying weight (heavier on the silhouette, light inside,
+  never black), and only a hairline of paper at the edge (no white sticker outline). Contact shadows are the same cool blue-violet.
+- **UI as part of the film**: the record dock, liner notes, tips, HUD chips, hover labels, toasts, menu button and speech bubbles use
+  warm paper (`#fbf0da`), warm-brown ink (`#3a2620`, never black), a brown hairline, slightly uneven radii and a soft warm drop shadow;
+  a yellow gouache stroke under the liner headings. Text contrast stays AA; `prefers-contrast` and forced colours fall back to plain
+  high-contrast panels.
+
 ## 7. Definition of done (visual)
 
 - Side-by-side with the owner's target renders (`images/35, 27, 28, 30`), the shopkeeper shows the same outfit, finish and silhouette at the hero zoom (chat focus) and still reads well at shop distance; the faces are original. The customers read at shop distance (denim jacket + check shirt + red-panel sneakers; mustard blazer + white tank + light jeans + big curly hair).
@@ -514,7 +530,7 @@ is calm at rest and slightly livelier in motion; low has no filter (painted text
    0.72 dark; `wood-dark` (cabinets, counter front, ceiling beams): 4 wide planks, gap ~8 px, 0.62 dark. The gaps are deliberately
    wider than a real joint: the painting filter (AKF) erases thin dark lines at a distance. The `wood-dark` source is now rotated so
    its grain runs along the boards (it ran across them), and `paint.py`'s `wood-dark` preset strokes along x to match.
-2. **Colour-pencil / brush detail layer** (`postfx.js`, grade, `quality.paint.pencil` 0.2 on medium / high): a small tiling stroke
+2. **Colour-pencil / brush detail layer** (`postfx.js`, grade, `quality.paint.pencil` 0.2 on medium / high; 0.28 since phase 14): a small tiling stroke
    texture (drawn once on a canvas: cool darker hatching, a little cross-hatching, warm light strokes) projected in world space on the
    decor's dominant plane, so it sticks to the walls and floor instead of the screen. Cool hatching in the shade, warm strokes in the
    light, faded out beyond ~9 m; decor pixels only (covers, signs, characters and cards untouched). Subtle on purpose: it reads as
@@ -534,3 +550,35 @@ is calm at rest and slightly livelier in motion; low has no filter (painted text
    (fixed: the sharpening now only touches crisp pixels when the painting filter is on, as on medium), which made high look gritty next
    to medium. TAA was tried on high and dropped: with GTAO the jittered half-resolution AO frayed every inked edge into dark specks
    (MSAA x4 already smooths high's edges).
+
+## 15. Phase 14: inside a painted summer film (environment)
+
+> Status: implemented (December 2026). The owner's brief: the shop should feel like walking into a hand-painted animation background,
+> not a CG render under a paint filter. Style only, as before: nothing from any film or studio, no real brand, artist or cover.
+
+1. **Palette and light** (no orange cast): every shop texture goes through a per-material palette pass after the painting
+   (`build_shop.py PALETTE` / `palette()`: hue shift, saturation and value per material, and a slow warm / cool drift inside each surface),
+   so the wood is an ochre and not orange, the plaster a cream, the floor and ceiling quieter. The painted light ramp (`paint_light.py
+   RAMPS`) puts the shade in teal / blue-violet, keeps the half tones neutral cream and the light cream-gold (it was orange); the corners
+   are a warm dark, not grey. The runtime lights follow (`lighting.js`: a cream-gold sun and spots, a cool sky hemisphere) and the grade
+   (`quality.js PAINTED_LOOK`: more saturation and vibrance, cool shadow tint) and the aerial haze is a soft cream-grey air.
+2. **Air**: the window sunbeams are stronger (shaft intensity 0.4, colour cream-gold), the dust motes in them larger, brighter and more
+   numerous (300 on medium, 90 on low, which had none).
+3. **Lived in**: festoon string lights scalloped along two ceiling cross beams (`festoon.js`: warm glass bulbs, a soft halo each, a dark
+   flex; they follow the shop lights), cushions on the lounge sofa, a plant hanging over the counter, delivery boxes by the back wall
+   (with a collider), on top of the plants, cuttings, notes and boxes of phase 11.
+4. **A lush street through the windows**: the facades across the street (`exterior.py`) get flower boxes under most windows, ivy up two
+   buildings, potted shrubs at the shop doors, striped awnings over two shops and ground-floor glass that catches the sky and a warm-lit
+   room (it was a black hole); they are lit a little brighter (a luminous shade). Three more painted trees across the street and a row of
+   shrubs, hydrangeas and grasses along its shopfronts (`greenery.js`, tint `GLOW_OUT`: backlit by the low sun). Through the back window,
+   the courtyard's tree crown now fills the top of the view in summer greens (`courtyard.js`).
+5. **Paper cards, no stickers** (`decor_sprites.py`): the 5 px cream paper border is gone; the cards get the cast's treatment
+   (`docs/CHARACTERS.md`): a warm brown hand-drawn hairline (its colour varies with the pen's pressure), shade pulled toward the shop's
+   blue-violet and lights a touch warmer, so the plants sit in the painting instead of on it. The leaves' own gaps now show (the border
+   filled them). Covers, posters and signs stay crisp (`crispcheck` PASS on medium and high).
+6. **Detail that reads**: wider, darker plank gaps on the crates and the counter (`wood`: 14 px of 1024, 0.62 dark; they read at mid
+   distance), the colour-pencil layer up from 0.2 to 0.28, the floor path and counter wear in the painted light a notch stronger.
+7. **The loading screen is the shopfront itself** (`index.html #loading .loading-art`, `assets/loading/`): the closed shop at the intro's
+   own framing (captured from the live scene, wide and tall versions), first as a pencil under-drawing, coloured in from left to right
+   by the real loading progress, then cross-faded into the live 3D intro at the same framing. The progress card is a small label at the
+   foot of the picture.

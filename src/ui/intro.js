@@ -43,6 +43,7 @@ export function createIntro({ onEnter, onDirect, onTwoD, onLanguage }) {
       fill.style.strokeDashoffset = String(100 - pct);
       percent.textContent = pct + "%";
       ring.setAttribute("aria-valuenow", String(pct));
+      loading.style.setProperty("--p", (pct / 100).toFixed(2));   // the painted shopfront colours in with it (styles/app.css)
       if (key) { const text = t("loading." + key); label.textContent = text === "loading." + key ? "" : text; }
     },
     hideLoading() { loading.classList.add("is-done"); setTimeout(() => { loading.hidden = true; }, 800); },

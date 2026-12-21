@@ -28,9 +28,11 @@ varying vec3 vWorld;
 const float XL = -4.3, HL = 2.5;            // left garden wall (brick), x and height
 const float XR = 3.6, HR = 6.0;             // right: the neighbour's extension (render)
 const float DG = 8.0, HG = 1.85;            // low garden wall across the courtyard: distance from the back wall, height
-const float DT = 13.0;                      // the tree's plane
+const float DT = 11.5;                      // the tree's plane
 const float DF = 24.0, HF = 12.0;           // the far facades
-const vec4 TREE = vec4( 0.4, 0.0, 7.6, 10.4 );  // tree card: x0, y0, width, height (to the right: the home view keeps the sunlit facades)
+// tree card: x0, y0, width, height (phase 14: a bigger crown, filling the top of the window from the home view - a green summer garden -
+// with the sunlit facades still showing below and to the right of it)
+const vec4 TREE = vec4( -6.2, -4.3, 10.6, 12.6 );   // (its foot is below the garden wall: the crown comes down to ~1.6 m)
 const float DP = 7.7;                       // the props card (bins, a bicycle, pots) just in front of the garden wall
 const vec4 PROPS = vec4( -4.2, 0.0, 7.6, 1.9 );
 
@@ -184,8 +186,9 @@ function treeTexture() {
     const cx = .45 + Math.cos(a) * rad * .42, cy = .72 + Math.sin(a) * rad * .25;
     if (cy < .46) continue;
     const top = (cy - .47) / .5;
-    const k = .6 + .4 * top + (r() - .5) * .25;
-    const gr = [Math.round(96 * k), Math.round(124 * k + 8), Math.round(58 * k)];
+    const k = .42 + .7 * top + (r() - .5) * .4;     // (phase 14: more light and shade in the crown: it read as one flat green)
+    // phase 14: a summer film's greens (saturated, sap to yellow-green on the sunlit top), not olive
+    const gr = [Math.min(255, Math.round(58 * k + 40 * top * top)), Math.min(255, Math.round(140 * k + 12)), Math.min(255, Math.round(50 * k + 6))];
     g.fillStyle = `rgb(${gr[0]},${gr[1]},${gr[2]})`;
     g.beginPath(); g.ellipse(X(cx), Y(cy), 6 + r() * 12, 5 + r() * 9, r() * 3, 0, Math.PI * 2); g.fill();
   }

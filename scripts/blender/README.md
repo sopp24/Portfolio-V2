@@ -68,6 +68,16 @@ lighter and greyer), a rubbed front edge and darker back / ends on the counter t
 `layout.js`), a knee-height rub on its front panel. **Brick** (`exterior.py`): a browner, less saturated terracotta wash with burnt
 brown-violet patches, 60 % of the bricks drawn, each in one of four brick colours.
 
+Phase 14 (§15): **a painted summer palette**. `save()` runs `palette(name, a)` after `post`: `PALETTE[name] = (hue shift deg,
+saturation x, value x, drift)`, an HSV remap per material plus a slow warm / cool drift inside the surface (exterior textures too).
+`paint_light.py RAMPS`: shade teal / blue-violet, half tones neutral cream, light cream-gold (no orange), warm-dark corners; the floor
+path and counter wear a notch stronger. `wood` gaps 14 px, dark 0.62 (they read at mid distance). `exterior.py`: the facades across
+the street get flower boxes, ivy, potted shrubs, awnings and lit ground-floor glass (`paint_clump`, `paint_flowers`), the back-window
+view a green courtyard; `x-facades` now has a `-512` version (low tier: `save()` makes one when either side exceeds 512 px). `--stage
+textures` also refreshes `shop.json`'s material table and low-tier texture list, so a texture change needs no re-bake.
+`decor_sprites.py` (`npm run sprites:decor`): the cards' cream paper border is replaced by a warm brown hairline, the shade pulled
+toward blue-violet (lossy alpha 70: the leaves' gaps now show).
+
 Options of `build_shop.py` (after `--`): `--lightmap 2048|1024` (the interior atlas; the exterior one is half of it unless
 `--lightmap-ext N`), `--samples N` (bake samples; the exterior and the volume take 2/3 of it unless `--volume-samples N`),
 `--stage textures|paint|preview|scene|glb|all` (`scene` builds the scene and logs the triangles per object; `glb` also unwraps and exports

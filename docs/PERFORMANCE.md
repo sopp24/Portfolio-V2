@@ -331,6 +331,57 @@ High over medium: MSAA x4, half-resolution GTAO contact shadows, planar floor re
   `capture=1`, 1280x720): medium 1018 ms with the filter / 658 ms without; a manual switch to high with the walk-in still walking:
   1346 / 863 ms (phase 12 high home: 1341 / 868). No console error; the door opened for it (progress 1) and swung shut behind it.
 
+## Loading, tier switch, phones (phase 14)
+
+### Loading
+
+- **Everything requested at once.** `index.html` carries a generated block (`scripts/sync-static.mjs preloadBlock`, between
+  `PRELOAD:BEGIN` / `END`, refreshed by `npm run sync`) that turns the whole ES module graph (main app 28 modules, then the 3D world's 41,
+  three.js first) into `modulepreload` hints, and low-priority `preload as=fetch` hints for `shop.json`, `shop.glb` and `decor.json`. The
+  baked shop's files are fetched together (`shop.js fetchBakedShop`: the GLB, the lightmaps, the light volume, the sky and every material
+  texture in parallel; they used to wait for the GLB) and requested before the CPU-bound world setup, along with the cast's drawing
+  sheets and the decor atlas. The 3D tree's leaf texture (`x-leaves`, 47 KB) is no longer part of the first load (its meshes are hidden;
+  fetched only if the decor atlas fails).
+- **Real progress.** The loading percentage is 45 % network (the shop files by bytes and count) + 55 % build steps (27 of them).
+- **Painted first frame.** The loading screen is a painted picture of the shopfront (`assets/loading/shopfront-wide.webp` 54 KB, `-tall`
+  23 KB, preloaded with `fetchpriority=high`, one of the two by aspect ratio), coloured in by the real progress (CSS `--p`).
+- **Measured** (`loadrun.cjs`: cold cache, a GitHub-Pages-like server with gzip, Chrome "Fast 3G" 562 ms / 180 KB/s and 4x CPU
+  throttling, SwiftShader: software WebGL, so the CPU phases are far longer than on a real GPU):
+
+  | | first contentful paint | 3D intro ready (interactive) | Enter -> inside | longest task |
+  | --- | --- | --- | --- | --- |
+  | desktop 1280x720, phase 13 | 1.67 s | 41.9 s | 13.9 s | 8.6 s |
+  | desktop 1280x720, phase 14 | 1.90 s (painted shopfront) | 37.5 s | 12.8 s | 13.7 s |
+  | phone 390x844 DPR 3, phase 13 | 1.77 s | 37.0 s | 9.4 s | - |
+  | phone 390x844 DPR 3, phase 14 | 1.84 s (painted shopfront) | 34.5 s | 11.1 s | 10.5 s |
+
+  Unthrottled tablet (768x1024): FCP 0.21 s, intro 11.8 s. Bytes before the intro: 2.82 MB -> 2.74-2.82 MB. Network is no longer on the
+  critical path (every file is in by ~26 s on Fast 3G); what remains is module evaluation and the world build on a 4x-throttled
+  software renderer, and the one synchronous shader compile (SwiftShader has no parallel shader compile; on a GPU with
+  `KHR_parallel_shader_compile` the compile runs off the main thread). Enter -> inside is noisy (+-2 s) under this throttling.
+- **Payload**: baked shop 2.18 MB on medium / high (budget 2.3), **1.36 MB on low** (budget 1.4: ~40 KB of margin, up from ~10: the
+  facades across the street get a 512 px version for low, `x-leaves` is deferred). `npm run check`: 0 warnings.
+
+### The tier switch (medium -> high) without a held frame
+
+The auto-upgrade (phase 13) used to build high's post chain and compile its shaders in the switch frame. Now `world.js switchTier`
+first builds the high chain in the background and compiles all its programs (`postfx.js precompilePostFX`: every pass material as a
+full-screen quad into a render target, the last pass to the screen, and the GTAO / depth-of-field override materials on the scene's own
+meshes) with `renderer.compileAsync`, while medium keeps rendering; the switch then reuses that chain (setQuality 1 ms instead of 17 ms,
+no compile). Only with `KHR_parallel_shader_compile` (otherwise the compile would block anyway, and the old path is kept). SwiftShader
+lacks the extension, so this was verified with the extension faked (`switchframe.cjs FAKEPAR=1`): the first high frame costs what a
+normal high frame costs. Also: the governor and the auto-upgrade now decide before the frame is drawn (a resize clears the canvas: it
+used to show a blank frame), and a manual tier change draws its first frame in the same task.
+Other first-use programs: the scene's own materials (hidden ones included: walk-ins, records) are compiled with the scene before the
+intro; the chat's depth of field is part of high's precompiled chain.
+
+### Phones: idle frame cap
+
+On the low tier, a view at rest (the camera still for 1.5 s, or the closed shop's slow drift on the intro) is drawn on every other
+display frame (30 fps at 60 Hz); any movement or transition restores the full rate on the next frame, and the governor ignores the
+capped frames. A hidden tab draws nothing (as before). Measured (`capcheck.cjs`, phone, low): intro 23 draws / 45 rAF, inside at rest
+47 / 95, inside while turning 49 / 50.
+
 ## Image quality at no per-frame cost (phase 4)
 
 - **Temporal anti-aliasing at rest** (medium, `quality.taa`, `postfx.js`). The camera stands still most of the time (it only turns and

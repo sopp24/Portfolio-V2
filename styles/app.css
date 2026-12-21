@@ -204,6 +204,26 @@ input[type="range"]:focus-visible::-moz-range-thumb { outline: 2px solid var(--i
 .loading-meta { width: 100%; display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin: .5rem 0 0; padding-top: .8rem; border-top: 1px dashed rgba(255, 246, 227, .24); }
 .loading-label { min-width: 0; flex: 1; text-align: left; font: 500 .72rem/1.45 var(--f-mono); letter-spacing: .04em; color: rgba(255, 246, 227, .74); overflow-wrap: anywhere; }
 .loading-percent { flex: none; font: 800 1.3rem/1 var(--f-display); color: var(--sun); font-variant-numeric: tabular-nums; }
+/* phase 14: the loading screen is the painted shopfront itself (the intro's framing, captured from the live scene: assets/loading/), first
+   as a pencil under-drawing, coloured in from left to right by the REAL progress (--p, set by intro.js), then cross-faded into the live
+   scene at the same framing. The card shrinks to a label at the foot of the picture. */
+@property --p { syntax: "<number>"; inherits: true; initial-value: 0; }
+.loading { --p: 0; place-items: end center; padding-bottom: calc(1.2rem + var(--safe-bottom)); transition: opacity .7s var(--ease), visibility .7s, --p .9s var(--ease); }
+.loading::before { display: none; }
+.loading::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(0deg, rgba(36, 22, 32, .62), transparent 38%); }
+.loading-art { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: #efe2c8; }
+.loading-art > div { position: absolute; inset: 0; background: url("../assets/loading/shopfront-wide.webp") 50% 50% / cover no-repeat; }
+@media (max-aspect-ratio: 999/1000) { .loading-art > div { background-image: url("../assets/loading/shopfront-tall.webp"); } }
+.loading-sketch { filter: grayscale(1) sepia(.3) contrast(1.55) brightness(1.3) blur(.5px); opacity: .55; }
+.loading-paint { -webkit-mask-image: linear-gradient(100deg, #000 calc(var(--p) * 140% - 40%), transparent calc(var(--p) * 140% - 6%)); mask-image: linear-gradient(100deg, #000 calc(var(--p) * 140% - 40%), transparent calc(var(--p) * 140% - 6%)); }
+.loading-card { z-index: 1; width: min(420px, 100%); padding: .9rem 1.1rem 1rem; grid-template-columns: auto minmax(0, 1fr); justify-items: start; align-items: center; column-gap: 1rem; row-gap: .15rem; text-align: left; background: rgba(36, 22, 32, .7); border-radius: 22px; }
+.loading-card .loading-hud { display: none; }
+.loading-card .loading-ring { grid-row: 1 / span 3; width: 84px; height: 84px; margin: 0; }
+.loading-card .vinyl { inset: 9px; }
+.loading-card .vinyl span { font-size: .75rem; }
+.loading-card .loading-brand { font-size: clamp(1.1rem, 4.6vw, 1.4rem); }
+.loading-card .loading-title { font-size: .85rem; }
+.loading-card .loading-meta { margin: .2rem 0 0; padding-top: .45rem; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 50% { opacity: .35; } }
 
@@ -704,3 +724,74 @@ button,input,select{touch-action:manipulation;-webkit-tap-highlight-color:transp
 .stats-copy:hover { background: rgba(244, 236, 216, .14); }
 .stats-copy:focus-visible { outline: 2px solid var(--sun); outline-offset: 2px; }
 .stats-copy-area { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+
+/* ------------------------------------------------------------------ record viewer (phase 14)
+   The liner notes unfold beside the record when its sleeve opens, like an insert unfolded from it: the panel swings open from the record's
+   side (phones: rises from below), then its sections come in one after another (panels.js gives each its --i). */
+.liner-panel.is-unfolding { animation: linerUnfold .62s cubic-bezier(.2, .8, .25, 1) both; transform-origin: left center; }
+.liner-panel.is-unfolding .liner > * { animation: linerSection .5s cubic-bezier(.2, .8, .25, 1) both; animation-delay: calc(.34s + var(--i, 0) * 75ms); }
+@keyframes linerUnfold { from { opacity: 0; transform: perspective(1100px) rotateY(-62deg) translateX(-30px); } 55% { opacity: 1; } }
+@keyframes linerSection { from { opacity: 0; transform: translateY(12px); } }
+@media (max-width: 860px) {
+  .liner-panel.is-unfolding { transform-origin: center bottom; animation-name: linerRise; }
+  @keyframes linerRise { from { opacity: 0; transform: perspective(1100px) rotateX(48deg) translateY(40px); } 55% { opacity: 1; } }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .liner-panel.is-unfolding { transform-origin: left center; animation-name: linerUnfold; }
+}
+.liner .pending { font-style: italic; color: var(--ink-mute); }
+#liner-title:focus { outline: none; }
+#liner-title:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; border-radius: 4px; }
+@media (prefers-reduced-motion: reduce) {
+  .liner-panel.is-unfolding, .liner-panel.is-unfolding .liner > * { animation: none !important; }
+}
+@media (max-width: 860px) {
+  /* phones: the notes take the lower part, the record and its disc stay in sight above them */
+  .liner-panel { height: 58vh; height: 58dvh; }
+}
+
+/* ------------------------------------------------------------------ the painted film (phase 14)
+   The in-store interface belongs to the same hand-painted film as the shop: gouache paper (a warm cream with a soft painted wash and the
+   grain), warm-brown ink instead of navy, hand-cut corners (slightly uneven radii), soft cool shadows like the decor's blue-violet shade
+   instead of hard offset blocks. Contrast stays AA or better: ink #3a2620 on the cream ~12:1, muted #5a463c ~7:1 (docs/ART_DIRECTION §6.7).
+   Scoped to the shop's own layers (record viewer, tips, HUD chips, labels, toasts, the menu button); dialogs and the 2D collection keep
+   their look. */
+.record-dock, .liner-panel, .hud-chip, .hint-item, .hover-label, .toast, .menu-button {
+  --ink: #3a2620;
+  --ink-2: #4a3128;
+  --ink-mute: #5a463c;
+  --paper: #fbf0da;
+  --paper-2: #f6e2bd;
+  --paper-3: #fdf6e8;
+  --glass: rgba(251, 240, 218, .93);
+  --glass-strong: rgba(251, 240, 218, .97);
+  --hair: 1.5px solid rgba(58, 38, 32, .78);
+  --film-shadow: 2px 3px 0 rgba(58, 38, 32, .16), 0 16px 34px -16px rgba(52, 46, 96, .5);
+  --film-wash: radial-gradient(120% 90% at 12% 0%, rgba(255, 249, 236, .9), rgba(255, 249, 236, 0) 60%), radial-gradient(90% 80% at 100% 100%, rgba(214, 186, 150, .28), rgba(214, 186, 150, 0) 70%);
+  color: var(--ink);
+}
+.record-dock, .liner-panel { background-color: var(--glass-strong); background-image: var(--film-wash), var(--paper-grain); box-shadow: var(--film-shadow); border-radius: 22px 26px 20px 28px / 26px 20px 28px 22px; }
+.liner-panel { border-radius: 24px 18px 26px 20px / 20px 26px 18px 24px; }
+.hud-chip, .hint-item, .toast, .menu-button { background-image: var(--film-wash), var(--paper-grain); }
+.hint-item, .hud-chip { box-shadow: 1px 2px 0 rgba(58, 38, 32, .14), 0 8px 18px -12px rgba(52, 46, 96, .45); }
+.hover-label { box-shadow: 2px 3px 0 rgba(58, 38, 32, .5); border-radius: 15px 18px 16px 5px / 17px 14px 18px 5px; background-image: var(--film-wash), var(--paper-grain); }
+.toast { box-shadow: var(--film-shadow); }
+.menu-button { --sh: 2px 3px 0 rgba(58, 38, 32, .55); }
+.record-dock .btn, .liner-panel .btn { --sh: 2px 3px 0 rgba(58, 38, 32, .55); border-color: rgba(58, 38, 32, .8); border-radius: 15px 17px 14px 18px / 17px 14px 18px 15px; background-image: var(--paper-grain); }
+.record-dock .btn:hover, .liner-panel .btn:hover { --sh: 3px 4px 0 rgba(58, 38, 32, .6); background-color: var(--paper-3); }
+.record-dock .btn-ghost { --btn-bd: rgba(58, 38, 32, .45); }
+/* hand-lettered touches: the titles get a painted underline stroke in the project's sun yellow, the kickers a brush dab */
+.record-dock h2, .liner h2 { color: var(--ink); text-shadow: .5px .5px 0 rgba(58, 38, 32, .18); }
+.liner h2 { background: linear-gradient(transparent 72%, rgba(255, 200, 61, .5) 72%, rgba(255, 200, 61, .5) 92%, transparent 92%) no-repeat 0 0 / 100% 100%; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.liner h3::before, .dock-eyebrow::before { border-color: var(--ink); border-radius: 3px 5px 2px 6px; }
+.liner .chip { border-color: rgba(58, 38, 32, .6); }
+.dock-disc { box-shadow: 0 0 0 1.5px var(--ink), 2px 3px 0 rgba(58, 38, 32, .22); }
+.hint-item kbd, .record-dock kbd { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.liner-close { border-color: rgba(58, 38, 32, .8); }
+@media (prefers-contrast: more) {
+  .record-dock, .liner-panel, .hud-chip, .hint-item, .hover-label, .toast, .menu-button { --ink: #24160f; --ink-mute: #3a2a22; --glass: #fbf0da; --glass-strong: #fbf0da; --hair: 2px solid #24160f; }
+}
+@media (forced-colors: active) {
+  .record-dock, .liner-panel, .hud-chip, .hint-item, .hover-label, .toast, .menu-button { background-image: none; }
+  .liner h2 { background: none; }
+}

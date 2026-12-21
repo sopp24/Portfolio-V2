@@ -87,25 +87,32 @@ export async function boot() {
   const liner = $("#liner-panel");
   let linerRef = null;
   let sheetOpener = null;
-  function showSheet(held) {
+  // phase 14: with a record in hand the notes unfold beside it when the sleeve opens (record-dock.js asks, `unfold`: staggered sections);
+  // the dock hands the covered part of the screen to the scene itself
+  function showSheet(held, { unfold = false } = {}) {
     const entity = findEntity(held.kind, held.id);
     if (!entity) return;
     if (liner.hidden) sheetOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     linerRef = { kind: held.kind, id: held.id };
     const index = held.kind === "project" ? PROJECTS.indexOf(entity) : 20 + MUSIC_PROJECTS.indexOf(entity);
     $("#liner-content").replaceChildren(renderProjectSheet(entity, CATEGORIES, { index, kind: held.kind }));
+    liner.classList.toggle("is-unfolding", !!unfold && !reducedMotion);
     liner.hidden = false; liner.scrollTop = 0;
     experience.classList.add("has-sheet"); // lets the CSS move the record dock out from under the sheet
-    world && world.setPresentShift(window.innerWidth > 860 ? -.2 : 0);
   }
-  function hideSheet() {
+  function hideSheet({ keepFocus = false } = {}) {
     const wasOpen = !liner.hidden;
-    liner.hidden = true; linerRef = null; world && world.setPresentShift(0);
+    const hadFocus = liner.contains(document.activeElement);
+    liner.hidden = true; linerRef = null; liner.classList.remove("is-unfolding");
     experience.classList.remove("has-sheet");
-    if (wasOpen && sheetOpener && sheetOpener.isConnected && !sheetOpener.hidden) sheetOpener.focus({ preventScroll: true });
+    if (wasOpen && (!keepFocus || hadFocus)) {
+      const dockOpen = $("#dock-open");
+      const back = keepFocus && dockOpen && !$("#record-dock").hidden ? dockOpen : sheetOpener;
+      if (back && back.isConnected && !back.hidden) back.focus({ preventScroll: true });
+    }
     sheetOpener = null;
   }
-  $("#liner-close").addEventListener("click", hideSheet);
+  $("#liner-close").addEventListener("click", () => { if (world && world.getHeld() && dock) dock.sheetClosed(); else hideSheet(); });
 
   const showAbout = () => openInfo(renderAbout(PROFILE, { onCv: showCv, onContact: showContact, onAsk: () => { info.close(); assistant && assistant.open(); } }));
   const showCv = () => openInfo(renderCv(PROFILE, { onAbout: showAbout, onAsk: () => { info.close(); assistant && assistant.open(); } }));
@@ -369,12 +376,18 @@ export async function boot() {
     }
     if (!inStore || typing || info.open) return;
     // letter shortcuts must not fire while a control (chip, menu or dock button, link) has the focus
-    if (e.target && e.target.closest && e.target.closest("button, a, [role=dialog], #assistant, #site-header")) return;
+    // (except the record dock's own buttons, which take the focus when a record is pulled out with the keyboard: F / O / D / R
+    // still work from there; Enter / Space stay with the focused button)
+    const inDock = !!(e.target && e.target.closest && e.target.closest("#record-dock"));
+    if (!inDock && e.target && e.target.closest && e.target.closest("button, a, [role=dialog], #assistant, #site-header")) return;
     const held = world.getHeld();
     if (held && held.kind !== "app") {
       if (e.key === "f" || e.key === "F") world.flipRecord();
       if (e.key === "o" || e.key === "O") world.toggleSleeve();
-      if (e.key === "d" || e.key === "D") showSheet(held);
+      if (e.key === "d" || e.key === "D") dock.read();
+      // Enter / Space: one key walks through the record (front -> verso -> open -> closed)
+      // (only once it is in hand: the Enter that took it out of the crate must not also turn it)
+      if (!inDock && (e.key === "Enter" || e.key === " ") && !e.repeat && ["inspect", "flipped", "open"].includes(held.state)) { e.preventDefault(); world.nextRecordStep?.(); }
     }
     if (held && (e.key === "r" || e.key === "R")) world.releaseHeld();
   });

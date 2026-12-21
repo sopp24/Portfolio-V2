@@ -12,9 +12,10 @@ import * as THREE from "three";
 import { FONT } from "./artwork.js";
 import { wrapText } from "./talk-core.js";
 
-const INK = "#33211f", PAPER = "#fcf4e4", HAIR = "#c9b99f", CARD = "#fbf2df";
+// phase 14 (the painted film): the paper margin round the card is a thin cream lip now (not a sticker border), the card a gouache cream
+const INK = "#3a2620", PAPER = "#fbf0da", HAIR = "#a88c72", CARD = "#fbf0da";
 // the bubble's layout in CSS pixels (the texture is drawn at DPR 2)
-const L = { dpr: 2, font: 19, lineH: 24, maxText: 250, minText: 64, padX: 15, padY: 11, radius: 15, ink: 2.4, margin: 5.5, tailW: 20, tailH: 17, tailAt: 22, more: 9 };
+const L = { dpr: 2, font: 19, lineH: 24, maxText: 250, minText: 64, padX: 15, padY: 11, radius: 15, ink: 2.4, margin: 2.6, tailW: 20, tailH: 17, tailAt: 22, more: 9 };
 
 // the height of a one-line card (CSS px, tail included): the reference of the world-size clamp
 const ONE_LINE = L.lineH + 2 * L.padY + L.tailH + 2 * (L.margin + L.ink);

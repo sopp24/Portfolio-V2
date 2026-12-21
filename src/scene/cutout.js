@@ -399,7 +399,8 @@ function blobTexture() {
   if (blobTex) return blobTex;
   const c = document.createElement("canvas"); c.width = c.height = 64;
   const g = c.getContext("2d"), grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grad.addColorStop(0, "rgba(40,30,50,0.55)"); grad.addColorStop(0.55, "rgba(40,30,50,0.28)"); grad.addColorStop(1, "rgba(40,30,50,0)");
+  // phase 14: the cool blue-violet of the painted decor's shadows (not a grey smudge), with a denser core under the feet
+  grad.addColorStop(0, "rgba(44,36,86,0.62)"); grad.addColorStop(0.35, "rgba(48,40,92,0.4)"); grad.addColorStop(0.7, "rgba(52,44,96,0.14)"); grad.addColorStop(1, "rgba(52,44,96,0)");
   g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
   blobTex = new THREE.CanvasTexture(c); blobTex.colorSpace = THREE.SRGBColorSpace;
   return blobTex;

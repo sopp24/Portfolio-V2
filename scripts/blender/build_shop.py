@@ -67,6 +67,62 @@ def smooth(e0, e1, x):
 
 
 # =================================================================================================== 1. textures
+# Phase 14 ("a real hand-painted film, in 3D"): the palette pass. After painting, each albedo is pulled toward a summer-film palette:
+# (hue shift in degrees, saturation x, value x, warm/cool drift). The phase-13 wood read saturated orange (hue 24, saturation .85) and
+# muddy under the warm light; painted backgrounds use warm ochre timber, cream plaster, natural greens, small red / teal accents. The
+# drift paints broad warmer / cooler patches inside a surface (a gouache wash is never one flat colour).
+PALETTE = {
+    "wood": (8, .62, 1.16, .07), "wood-dark": (8, .7, 1.12, .06), "leather": (4, .72, 1.05, .05), "cardboard": (3, .8, 1.04, .05),
+    "plaster": (5, .66, 1.04, .06), "ceiling": (3, .78, 1.0, .05), "pegboard": (5, .66, 1.02, .05), "floor": (3, .8, 1.02, .05),
+    "rug": (0, .9, 1.04, .04), "stack": (0, .9, 1.0, .03), "spines": (0, .92, 1.0, .0),
+    "x-brick": (3, .82, .98, .06), "x-pave": (0, 1.0, 1.0, .05), "x-facades": (0, 1.08, 1.03, .05), "x-paint": (0, 1.05, 1.0, .03),
+    "x-awning": (0, 1.05, 1.02, .0), "street": (-4, .9, 1.02, .04),
+}
+
+
+def _rgb2hsv(a):
+    mx, mn = a.max(-1), a.min(-1)
+    d = mx - mn
+    h = np.zeros_like(mx)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    nz = d > 1e-6
+    hr = np.where(mx == r, ((g - b) / np.maximum(d, 1e-6)) % 6, 0)
+    hg = np.where(mx == g, (b - r) / np.maximum(d, 1e-6) + 2, 0)
+    hb = np.where(mx == b, (r - g) / np.maximum(d, 1e-6) + 4, 0)
+    h = np.where(nz, np.where(mx == r, hr, np.where(mx == g, hg, hb)), 0) / 6
+    sat = np.where(mx > 1e-6, d / np.maximum(mx, 1e-6), 0)
+    return h, sat, mx
+
+
+def _hsv2rgb(h, sat, v):
+    i = np.floor(h * 6).astype(int) % 6
+    f = h * 6 - np.floor(h * 6)
+    p, q, t = v * (1 - sat), v * (1 - f * sat), v * (1 - (1 - f) * sat)
+    choices = [np.stack(c, -1) for c in ((v, t, p), (q, v, p), (p, v, t), (p, q, v), (t, p, v), (v, p, q))]
+    out = np.zeros(h.shape + (3,), np.float32)
+    for k in range(6):
+        out = np.where((i == k)[..., None], choices[k], out)
+    return out
+
+
+def palette(name, a):
+    """The phase-14 palette pass on an sRGB albedo (float 0..1 or 0..255): see PALETTE."""
+    if name not in PALETTE or a.ndim != 3 or a.shape[2] < 3:
+        return a
+    dh, ks, kv, drift = PALETTE[name]
+    scale = 255.0 if a.max() > 1.5 else 1.0
+    x = np.clip(a[..., :3].astype(np.float32) / scale, 0, 1)
+    h, sat, v = _rgb2hsv(x)
+    h = (h + dh / 360.0) % 1.0
+    y = _hsv2rgb(h, np.clip(sat * ks, 0, 1), np.clip(v * kv, 0, 1))
+    if drift:
+        n = S.fbm(max(a.shape[0], a.shape[1]), 3, 4000 + sum(map(ord, name)), 3)[:a.shape[0], :a.shape[1]]
+        w = (n - .5) * 2 * drift
+        y = y * (1 + w[..., None] * np.array([1.0, .25, -1.0], np.float32))
+    out = np.clip(y, 0, 1) * scale
+    return out if a.shape[2] == 3 else np.concatenate([out, a[..., 3:]], -1)
+
+
 def _streaks(h, w, seed, along=96, across=2):
     """Long soft brush streaks along x (0..1, mean ~.5): noise stretched along the grain."""
     rng = np.random.default_rng(seed)
@@ -145,8 +201,9 @@ def make_textures():
         a = PAINT.apply(name, a)          # phase 8: every albedo is painted (paint.py), normal maps keep only their broad relief
         if post is not None:
             a = post(a)                   # phase 13: drawn over the painting (plank gaps, brush streaks: they must stay crisp)
+        a = palette(name, a)              # phase 14: the summer-film palette (see PALETTE)
         sizes[name] = S.save_image(a, os.path.join(TEX, name + ".jpg"), q)
-        if low and a.shape[0] > 512:      # the low tier loads the 512 px versions
+        if low and max(a.shape[:2]) > 512:   # the low tier loads the 512 px versions (wide ones too: phase 14)
             sizes[name + "-512"] = S.save_image(S.resize(a, 512, int(512 * a.shape[0] / a.shape[1])), os.path.join(TEX, name + "-512.jpg"), q)
 
     # ---- walls: warm grey-beige plaster with a large-scale patina
@@ -221,7 +278,7 @@ def make_textures():
     # see painted_boards). 1 m per repeat: 8 boards of ~12.5 cm (crates, counter, shelves), 4 wide planks for the dark timber.
     w = S.load_image(ph("wood_table_worn", "Diffuse"))
     wl = S.srgb_to_linear(w) * np.array([1.2, 1.0, .82]) * 1.2      # phase 8: warm honey (painted palette)
-    save("wood", S.linear_to_srgb(wl), post=lambda a: painted_boards(a, boards=8, seed=31, gap=9, dark=.72, joints=.7, streak=.16))
+    save("wood", S.linear_to_srgb(wl), post=lambda a: painted_boards(a, boards=8, seed=31, gap=14, dark=.62, joints=.7, streak=.16))   # phase 14: wider, darker gaps (they read at mid distance)
     save("wood-n", S.resize(S.load_image(ph("wood_table_worn", "nor_gl")), 512), 90, low=False)
     wd = S.srgb_to_linear(S.load_image(ph("wood_table_001", "Diffuse")))
     wd = np.ascontiguousarray(np.rot90(wd))                      # phase 13: its grain along u, like the boards it covers (was across them)
@@ -353,7 +410,7 @@ MATERIALS = {
     "neon_cyan":  {"emissive": [.1, .84, .91], "intensity": 3.4, "neon": True},
     # outside (exterior.py): lightmapped by the exterior atlas; the facades across the street are pre-shaded and unlit (they cast no shadow)
     **EXT.MATERIALS,
-    "x_facades":  {"emissiveMap": "x-facades", "emissive": [.86, .84, 1.0], "intensity": 1.0, "fog": True},   # phase 9: backlit by the low sun (cool)
+    "x_facades":  {"emissiveMap": "x-facades", "emissive": [.92, .93, 1.0], "intensity": 1.16, "fog": True},   # phase 9: backlit by the low sun (cool; phase 14: lighter, a luminous summer shade)
 }
 LIT = [k for k, v in MATERIALS.items() if "emissive" not in v and "emissiveMap" not in v]
 # the day: the runtime sun of lighting.js (DAY_SUN.direction, the direction the light travels), the sun of the bake
@@ -1260,6 +1317,14 @@ def main():
         tex_sizes = make_textures()
         log(f"textures: {len(tex_sizes)} files, {sum(tex_sizes.values()) / 1024:.0f} KB, {time.time() - t0:.0f}s")
         if args.stage == "textures":
+            # phase 14: keep the shipped manifest in step (the material table and the low tier's texture list) without a re-bake
+            path = os.path.join(OUT, "shop.json")
+            if os.path.exists(path):
+                man = json.load(open(path))
+                man["materials"] = MATERIALS
+                man["textures"]["low"] = sorted(f[:-8] for f in os.listdir(TEX) if f.endswith("-512.jpg"))
+                with open(path, "w") as f:
+                    json.dump(man, f, indent=1)
             return
     if args.stage == "paint":
         paint_lights()
