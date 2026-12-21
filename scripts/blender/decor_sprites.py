@@ -3,7 +3,7 @@
 Greenery and small life drawn as flat painted cards (2D gouache cutouts placed in 3D, src/scene/paper.js + greenery.js): potted and
 hanging plants for the shop, ivy, window boxes and flower clumps (daisies, lavender, hydrangeas, geraniums) for the storefront, a bench,
 painted tree canopies, a sparrow-like bird and butterflies. Everything is original and drawn here in code (PIL shapes at 2x, then a gouache
-pass in numpy and a cream paper edge); no image is copied from anywhere.
+pass in numpy and a warm brown hairline: phase 14, it was a cream paper edge); no image is copied from anywhere.
 
 Output: assets/sprites/decor/decor.webp (2048 wide), decor-1k.webp (half size, low tier) and decor.json (frame rects in pixels, pivots).
 Run: `npm run sprites:decor` (system python3 with numpy + Pillow; no Blender needed). Deterministic (fixed seeds).
@@ -18,10 +18,13 @@ from PIL import Image, ImageDraw
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "assets", "sprites", "decor")
 SS = 3                     # supersampling of the PIL drawing
-EDGE = 5                   # paper edge, px (final resolution)
+EDGE = 2                   # the outline, px (final resolution); phase 14: a hairline (it was a 5 px cream paper edge: a sticker)
 PAD = 4 + EDGE             # inner margin of every frame: room for the edge
-PAPER = np.array([248, 241, 222]) / 255.0
-PAPER_RIM = np.array([214, 202, 176]) / 255.0
+# phase 14 (a painted film, the cast's treatment: scripts/sprites/illustrate.js): a warm brown hand-drawn hairline instead of the cream
+# paper border, the shade pulled toward the shop's blue-violet, the lights a touch warmer
+INK = np.array([.29, .18, .14])
+INK_LIGHT = np.array([.42, .29, .23])
+SHADE = np.array([.86, .88, 1.14])
 
 
 def hx(h, a=255):
@@ -637,7 +640,7 @@ def box_blur(a, r):
 
 
 def finish(card, rng):
-    """Downsample, gouache texture (soft value wash, dry-brush streaks, paper tooth), then the cream paper edge."""
+    """Downsample, gouache texture (soft value wash, dry-brush streaks, paper tooth), the painted light, then the hairline."""
     im = card.im.resize((card.w, card.h), Image.LANCZOS)
     a = np.asarray(im).astype(np.float32) / 255
     rgb, al = a[..., :3], a[..., 3]
@@ -649,20 +652,24 @@ def finish(card, rng):
     streak = (streak + np.roll(streak, (sy, sx), (0, 1)) + np.roll(streak, (-sy, -sx), (0, 1))) / 3 - .5
     tooth = rng.random((h, w)).astype(np.float32) - .5
     rgb = rgb * (1 + .09 * wash[..., None] + .07 * streak[..., None] + .025 * tooth[..., None])
-    # warm the lights, cool the darks a touch (gouache)
+    # the painted light (phase 14): shade toward the shop's blue-violet, lights a touch warmer (cream-gold), as the decor's painted ramp
     lum = rgb.mean(-1, keepdims=True)
-    rgb = rgb + (lum - .45) * np.array([.04, .0, -.05]) * 1.0
-    # pre-multiply away the dark fringe of the downsample: un-premultiply where partly covered
+    k_sh = np.clip((.5 - lum) / .35, 0, 1) ** 1.2 * .55
+    k_li = np.clip((lum - .62) / .3, 0, 1) * .5
+    rgb = rgb * (1 + k_sh * (SHADE - 1)) * (1 + k_li * (np.array([1.05, 1.02, .93]) - 1))
     rgb = np.clip(rgb, 0, 1)
+    # the line: a hand-drawn warm brown hairline round the silhouette (pressure varies along it), drawn just outside the painted shape and
+    # over its anti-aliased rim; the cards' own painted marks stay as they are
     solid = (al > .5).astype(np.float32)
-    paper = dilate(solid, EDGE)
-    rim = paper - dilate(solid, EDGE - 1)
-    paper_s = np.clip(box_blur(paper, 1) * 1.15, 0, 1)
-    edge_col = PAPER + (PAPER_RIM - PAPER) * rim[..., None] * .8
-    tooth2 = (rng.random((h, w, 1)).astype(np.float32) - .5) * .03
-    edge_col = np.clip(edge_col + tooth2, 0, 1)
-    out_rgb = edge_col * (1 - al[..., None]) + rgb * al[..., None]
-    out_a = np.maximum(paper_s, al)
+    ring = np.clip(box_blur(dilate(solid, 1), 1) * 1.6 - box_blur(solid, 1) * .55, 0, 1) * (1 - solid * .85)
+    pressure = .62 + .38 * vnoise(h, w, 9, rng)
+    line_a = np.clip(ring * 1.1, 0, 1)                                        # (the pressure is in the colour: a noisy alpha compresses badly)
+    line_col = INK + (INK_LIGHT - INK) * (1 - pressure)[..., None]
+    out_rgb = line_col * (1 - al[..., None]) + rgb * al[..., None]
+    rim = np.clip(al * (1 - solid) + (al > .05) * (al < .95), 0, 1)[..., None] * .6          # the shape's own soft rim: half line
+    out_rgb = out_rgb * (1 - rim) + line_col * rim
+    out_a = np.maximum(line_a, al)
+    out_rgb = np.where(out_a[..., None] < .02, INK, out_rgb)                    # empty texels: one flat colour (no noise to compress)
     return np.concatenate([out_rgb, out_a[..., None]], -1)
 
 
@@ -701,7 +708,7 @@ def build():
         shelf = max(shelf, h)
     H = int(math.ceil((y + shelf) / 64) * 64)
     atlas = np.zeros((H, W, 4), np.float32)
-    atlas[..., :3] = PAPER                        # transparent texels carry the paper colour: no dark fringes when filtered
+    atlas[..., :3] = INK                          # transparent texels carry the line's colour: no light fringes when filtered
     meta = {"size": [W, H], "edge": EDGE, "frames": {}}
     for k, (name, pivot, img) in enumerate(images):
         x, y, w, h = rects[k]
@@ -712,9 +719,10 @@ def build():
             atlas[y:y + h, x:x + w] = img
         meta["frames"][name] = {"rect": [x, y, w, h], "pivot": pivot}
     rgba = (np.clip(atlas, 0, 1) * 255 + .5).astype(np.uint8)
-    # quality 80 / 76: the gouache flats compress well; the pair stays under 400 KB (decor.webp ~215 KB, decor-1k.webp ~125 KB)
-    Image.fromarray(rgba, "RGBA").save(os.path.join(OUT, "decor.webp"), quality=80, method=6)
-    Image.fromarray(rgba, "RGBA").resize((W // 2, H // 2), Image.LANCZOS).save(os.path.join(OUT, "decor-1k.webp"), quality=76, method=6)
+    # quality 80 / 76: the gouache flats compress well; the pair stays under ~400 KB (phase 14: decor.webp ~250 KB, decor-1k.webp ~150 KB)
+    # phase 14: the hairline lets the leaves' own gaps show (the old 5 px paper edge filled them): a richer alpha, compressed lossy (70)
+    Image.fromarray(rgba, "RGBA").save(os.path.join(OUT, "decor.webp"), quality=80, method=6, alpha_quality=70)
+    Image.fromarray(rgba, "RGBA").resize((W // 2, H // 2), Image.LANCZOS).save(os.path.join(OUT, "decor-1k.webp"), quality=76, method=6, alpha_quality=70)
     with open(os.path.join(OUT, "decor.json"), "w") as f:
         json.dump(meta, f, indent=1)
     print(f"[decor] {len(images)} frames, atlas {W}x{H}")

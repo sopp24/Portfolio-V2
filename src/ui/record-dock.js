@@ -164,7 +164,12 @@ export function createRecordDock({ world, findEntity, categories, onShowSheet, o
   return {
     update, rerender: () => { render(); remeasure(); }, read, isHeld: () => !!held, getHeld: () => held,
     /** the notes were closed with their own button: close the sleeve too */
-    sheetClosed() { if (held && held.open) world.toggleSleeve(); sheetFor = null; remeasure(); },
+    sheetClosed() {
+      if (held && held.open) world.toggleSleeve();
+      // fold the notes away now: once sheetFor is cleared, update() would no longer hide them when the sleeve closes
+      if (sheetFor) { sheetFor = null; onHideSheet({ keepFocus: true }); }
+      remeasure();
+    },
     remeasure
   };
   void sfx; void isSheetOpen;
