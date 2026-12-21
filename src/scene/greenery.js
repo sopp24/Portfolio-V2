@@ -13,13 +13,15 @@ const SHADE_IN = [.86, .87, .97];       // inside the shop, away from the sun pa
 const SUNLIT_IN = [1.02, .97, .88];     // by the storefront, in the afternoon sun
 const SUN_OUT = [1.08, 1.02, .9];       // the storefront and the pavement in full sun
 const SHADE_OUT = [.84, .86, .98];      // under the awnings, the far pavement
+const GLOW_OUT = [.94, 1.0, .97];       // phase 14: the greenery across the street, backlit (a luminous painted shade)
 
 // Footprints of the paper plants standing on the shop floor (x0, z0, x1, z1 metres): world.js adds them to the baked shop's colliders at
 // load (the walk controls and the walking customers keep out of them). Keep in step with the floor cards of insideCards().
 export const GREENERY_COLLIDERS = [
   { name: "plant-paper-left", x0: -3.7, z0: 2.72, x1: -3.12, z1: 3.18 },
   { name: "plant-paper-window", x0: 3.12, z0: 4.18, x1: 3.7, z1: 4.75 },
-  { name: "plant-paper-about", x0: -3.7, z0: -3.34, x1: -3.22, z1: -2.86 }
+  { name: "plant-paper-about", x0: -3.7, z0: -3.34, x1: -3.22, z1: -2.86 },
+  { name: "boxes-paper-back", x0: .74, z0: -5.5, x1: 1.3, z1: -4.98 }
 ];
 
 function insideCards() {
@@ -54,7 +56,12 @@ function insideCards() {
     // storage boxes and a rolled poster on the staff-picks unit (nothing new on the floor: the aisles stay walkable), hand-written notes taped to the CD shelf's end
     { frame: "cuttings", position: [1.76, 1.02, -3.5], height: .26, yaw: Y(-8), mode: "turn", turn: .6, sway: .004, shadow: "ground", shadowSize: [.16, .07], tint: SHADE_IN },
     { frame: "boxes", position: [3.22, 2.2, -5.27], height: .62, yaw: 0, mode: "turn", turn: .5, sway: 0, shadow: "drop", shadowOffset: [.05, -.03, -.06], tint: SHADE_IN },
-    { frame: "notes", position: [3.52, 1.32, -2.135], height: .26, yaw: 0, sway: 0, shadowOffset: [.02, -.02, -.008], tint: SHADE_IN }
+    { frame: "notes", position: [3.52, 1.32, -2.135], height: .26, yaw: 0, sway: 0, shadowOffset: [.02, -.02, -.008], tint: SHADE_IN },
+    // phase 14 (lived in): cushions on the lounge sofa, a plant hanging over the counter, the delivery boxes waiting by the back wall
+    { frame: "cushion", position: [-2.98, .43, -5.1], height: .34, yaw: Y(8), mode: "turn", turn: .6, sway: 0, shadow: "drop", shadowOffset: [.04, -.03, -.05], tint: SHADE_IN },
+    { frame: "cushion", position: [-1.64, .43, -5.12], height: .3, yaw: Y(-10), mode: "turn", turn: .6, sway: 0, shadow: "drop", shadowOffset: [.04, -.03, -.05], tint: SHADE_IN, flip: true },
+    { frame: "hanging", position: [3.3, 3.08, -3.75], height: .7, mode: "turn", sway: .025, shadow: "none", tint: SHADE_IN },
+    { frame: "boxes", position: [1.02, 0, -5.22], height: .56, yaw: 0, mode: "turn", turn: .5, sway: 0, shadow: "ground", shadowSize: [.55, .3], tint: SHADE_IN }
   ];
 }
 
@@ -98,9 +105,17 @@ function outsideCards() {
     { frame: "canopy_b", position: [-5.6, 4.1, kerb - .3], height: 2.0, mode: "billboard", sway: .016, speed: .58, shadow: "none", tint: [.92, .93, .99] },
     // street trees: one further along this pavement, three across the street
     { frame: "tree", position: [9.6, 0, kerb - .55], height: 6.4, mode: "billboard", sway: .01, speed: .45, shadow: "ground", shadowSize: [3.6, 1.6], tint: SUN_OUT },
-    { frame: "tree", position: [-11.5, 0, kerb + 11.3], height: 7.0, mode: "billboard", sway: .01, speed: .4, shadow: "ground", shadowSize: [3.8, 1.6], tint: SHADE_OUT },
-    { frame: "tree", position: [-1.8, 0, kerb + 11.4], height: 6.6, mode: "billboard", sway: .01, speed: .42, shadow: "ground", shadowSize: [3.6, 1.6], tint: SHADE_OUT, flip: true },
-    { frame: "tree", position: [7.4, 0, kerb + 11.2], height: 6.9, mode: "billboard", sway: .01, speed: .44, shadow: "ground", shadowSize: [3.7, 1.6], tint: SHADE_OUT },
+    { frame: "tree", position: [-11.5, 0, kerb + 11.3], height: 7.0, mode: "billboard", sway: .01, speed: .4, shadow: "ground", shadowSize: [3.8, 1.6], tint: GLOW_OUT },
+    { frame: "tree", position: [-1.8, 0, kerb + 11.4], height: 6.6, mode: "billboard", sway: .01, speed: .42, shadow: "ground", shadowSize: [3.6, 1.6], tint: GLOW_OUT, flip: true },
+    { frame: "tree", position: [7.4, 0, kerb + 11.2], height: 6.9, mode: "billboard", sway: .01, speed: .44, shadow: "ground", shadowSize: [3.7, 1.6], tint: GLOW_OUT },
+    // phase 14 (a lush painted summer street, seen through the door and the windows): more trees across the street, between and behind
+    // the first ones, and shrubs, hydrangeas and flower clumps along the far shopfronts (backlit by the low sun: a luminous shade, not grey)
+    { frame: "tree", position: [2.9, 0, kerb + 11.9], height: 7.4, mode: "billboard", sway: .01, speed: .41, shadow: "ground", shadowSize: [3.7, 1.6], tint: GLOW_OUT, flip: true },
+    { frame: "tree", position: [-6.6, 0, kerb + 12.1], height: 7.8, mode: "billboard", sway: .01, speed: .43, shadow: "ground", shadowSize: [3.8, 1.6], tint: GLOW_OUT },
+    { frame: "tree", position: [12.2, 0, kerb + 11.8], height: 7.1, mode: "billboard", sway: .01, speed: .46, shadow: "ground", shadowSize: [3.7, 1.6], tint: GLOW_OUT, flip: true },
+    ...[[-9.2, "leafy", 1.25], [-4.3, "hydrangea", 1.0], [-.2, "leafy", 1.3], [1.3, "geranium", .75], [4.9, "hydrangea", 1.05], [9.8, "leafy", 1.2], [-13.4, "hydrangea", .95]]
+      .map(([x, frame, h], i) => ({ frame, position: [x, 0, kerb + 12.85], height: h, yaw: Y(180), mode: "turn", turn: .6, sway: .015, shadow: "ground", tint: GLOW_OUT, flip: i % 2 === 1 })),
+    ...[-7.6, -2.4, 6.2, 11.0].map((x, i) => ({ frame: "tuft", position: [x, 0, kerb + 12.9], height: .34, yaw: Y(20 * i), cross: true, sway: .04, speed: 1.4, shadow: "none", tint: GLOW_OUT })),
     // a bird on an awning bar, one on the lamp post, one on the bench
     { frame: "bird", position: [-2.2, 2.485, zo + 1.04], height: .13, yaw: 0, mode: "turn", sway: 0, shadow: "none", tint: SUN_OUT },
     { frame: "bird", position: [5.2, 4.765, kerb - .35], height: .15, yaw: 0, mode: "turn", sway: 0, shadow: "none", tint: SUN_OUT, flip: true },

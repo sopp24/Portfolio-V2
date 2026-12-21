@@ -195,6 +195,22 @@ They walk past in profile and turn through three-quarter drawings (front when co
   dither elsewhere), so a walk step or a breath is an in-between rather than a cut, and a change of pose is a quick dissolve; the paper
   flip stays the transition between views.
 
+### 6.7 Records in hand and the painted-film UI (phase 14)
+- **The record is the object, not a web sheet.** Clicking a sleeve pulls it up out of its slot (tilted back a little, the filler sleeves
+  beside it part and lean), then it flies to the camera on a soft arc with a slight paper wobble and settles, large enough to read. It
+  turns over for real (drag / swipe, F, the dock button): a rigid sleeve with a painted spine, a slit open edge, front and back faces.
+  "Open" slides the black disc partly out (its label in the project's colours, the painted groove glint), and the liner notes unfold
+  beside it (below it on a phone) one block after another. Putting it back plays the same motion in reverse, into exactly its slot.
+- **Sleeves look painted, covers stay crisp.** Gouache cardboard with rubbed edges, corners and a faint ring (`sleeveWear`), a painted
+  spine strip; the front and back art keep their full resolution (the crisp mask). A soft cool shadow darkens the slot while it is empty.
+- **The cast sits in the decor** (re-baked sprites): flat cel colour with ONE cool blue-violet shadow tone (the decor's shadow colour),
+  a warm cream rim where the light comes from, thin warm-brown line art of varying weight (heavier on the silhouette, light inside,
+  never black), and only a hairline of paper at the edge (no white sticker outline). Contact shadows are the same cool blue-violet.
+- **UI as part of the film**: the record dock, liner notes, tips, HUD chips, hover labels, toasts, menu button and speech bubbles use
+  warm paper (`#fbf0da`), warm-brown ink (`#3a2620`, never black), a brown hairline, slightly uneven radii and a soft warm drop shadow;
+  a yellow gouache stroke under the liner headings. Text contrast stays AA; `prefers-contrast` and forced colours fall back to plain
+  high-contrast panels.
+
 ## 7. Definition of done (visual)
 
 - Side-by-side with the owner's target renders (`images/35, 27, 28, 30`), the shopkeeper shows the same outfit, finish and silhouette at the hero zoom (chat focus) and still reads well at shop distance; the faces are original. The customers read at shop distance (denim jacket + check shirt + red-panel sneakers; mustard blazer + white tank + light jeans + big curly hair).

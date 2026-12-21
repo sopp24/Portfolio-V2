@@ -45,7 +45,7 @@ import { readRecord, startTier } from "./upgrade.js";
 
 // (phase 9: punchier and warmer for the golden afternoon: more contrast and colour, warm lights, violet shade)
 // phase 11: painted aerial perspective (postfx.js uHaze): amount at infinity, start and falloff distances (m), the haze colour (linear)
-const HAZE = { amount: .28, near: 2.6, far: 13, color: [.78, .66, .5] };   // phase 12: lighter on the interior, a warm cream-ochre
+const HAZE = { amount: .3, near: 2.6, far: 13, color: [.8, .78, .72] };   // phase 14: a soft cream-grey air (it was ochre: part of the orange cast)
 // phase 12: the painting filter (postfx.js createPaintPass): amount over the decor, kernel radius and tap bound (half-resolution px),
 // sector hardness / sharpness, and the edge-aware upsampling's likeness weight
 const AKF_MEDIUM = { amount: .65, radius: 2, taps: 2, hard: 16, sharp: 10, edge: 30 };
@@ -53,7 +53,8 @@ const AKF_HIGH = { amount: .65, radius: 2.4, taps: 3, hard: 16, sharp: 10, edge:
 // phase 12 (a hand-painted film background): more designed colour, less grey: teal / blue-green shade, clear warm cream lights, a richer
 // but soft saturation (the muted colours gain the most), a teal-violet black level
 const PAINTED_LOOK = {
-  uExposure: .92, uContrast: 1.32, uPivot: .3, uSat: 1.28, uVibrance: .55, uShadowTint: [.86, .93, 1.16], uHighlightTint: [1.07, 1.01, .88],
+  // phase 14 (a summer film): cream lights instead of orange ones, teal-blue shade, a touch less exposure (the floor was blowing to cream)
+  uExposure: .88, uContrast: 1.3, uPivot: .3, uSat: 1.24, uVibrance: .65, uShadowTint: [.84, .94, 1.2], uHighlightTint: [1.02, 1.0, .95],
   uCurve: .15, uBlack: [.05, .058, .072], uVignette: .15, uGrain: .016
 };
 export const TIERS = {
@@ -62,18 +63,18 @@ export const TIERS = {
     ao: true, reflections: true, bloom: true, grade: 1, dof: true, shafts: true, dust: 420, spots: 4, anisotropy: 8, spotShadows: 1,
     sharpen: .16, smaa: false, fxaa: false, taa: false, bloomStrength: .24, bloomRadius: .8, bloomThreshold: 2.2, bloomScale: 1, skyFill: true, rim: true, streetBounce: true, hazeFog: true, envSize: 256, sunSoft: 2.4, dapple: true,
     aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false,
-    paint: { paint: .5, radius: 1.4, edge: .6, edgeWidth: .9, edgeThick: 1.6, edgeFar: 12, edgeCrease: .45, edgeSoft: .42, haze: HAZE, wobble: 1.3, akf: AKF_HIGH, pencil: .2 }, paper: .045, look: PAINTED_LOOK, bakedShafts: true, proceduralSky: true
+    paint: { paint: .5, radius: 1.4, edge: .6, edgeWidth: .9, edgeThick: 1.6, edgeFar: 12, edgeCrease: .45, edgeSoft: .42, haze: HAZE, wobble: 1.3, akf: AKF_HIGH, pencil: .28 }, paper: .045, look: PAINTED_LOOK, bakedShafts: true, proceduralSky: true
   },
   medium: {
     id: "medium", textureSize: 1024, coverSize: 768, shadowMap: 1024, dprCap: 1.5, msaa: 0,
-    ao: false, reflections: false, bloom: true, grade: 1, dof: false, shafts: true, dust: 220, spots: 3, anisotropy: 4, spotShadows: 0,
+    ao: false, reflections: false, bloom: true, grade: 1, dof: false, shafts: true, dust: 300, spots: 3, anisotropy: 4, spotShadows: 0,
     sharpen: 0, smaa: false, fxaa: true, taa: true, probe: true, bloomStrength: .22, bloomRadius: .75, bloomThreshold: 2.2, bloomScale: .5, skyFill: true, rim: true, streetBounce: false, hazeFog: true, envSize: 128, sunSoft: 2, dapple: true,
     aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false,
-    paint: { paint: .45, radius: 1.2, edge: .6, edgeWidth: .8, edgeThick: 1.5, edgeFar: 10, edgeCrease: .45, edgeSoft: .42, haze: HAZE, wobble: 1.3, akf: AKF_MEDIUM, pencil: .2 }, paper: .042, look: PAINTED_LOOK, bakedShafts: true, proceduralSky: true
+    paint: { paint: .45, radius: 1.2, edge: .6, edgeWidth: .8, edgeThick: 1.5, edgeFar: 10, edgeCrease: .45, edgeSoft: .42, haze: HAZE, wobble: 1.3, akf: AKF_MEDIUM, pencil: .28 }, paper: .042, look: PAINTED_LOOK, bakedShafts: true, proceduralSky: true
   },
   low: {
     id: "low", textureSize: 512, coverSize: 512, shadowMap: 1024, dprCap: 1.25, msaa: 0,
-    ao: false, reflections: false, bloom: false, grade: 1, dof: false, shafts: true, dust: 0, spots: 1, anisotropy: 2, spotShadows: 0,
+    ao: false, reflections: false, bloom: false, grade: 1, dof: false, shafts: true, dust: 90, spots: 1, anisotropy: 2, spotShadows: 0,
     sharpen: 0, smaa: false, fxaa: true, bloomStrength: 0, bloomRadius: .5, bloomThreshold: 1.2, skyFill: true, rim: false, streetBounce: false, hazeFog: true, envSize: 64, sunSoft: 1.5, dapple: false,
     aoScale: .5, reflScale: .5, shadowEvery: 3, casterMin: .22, lowDetail: true,
     paint: null, paper: .02, look: PAINTED_LOOK, proceduralSky: true, lowHaze: { color: [.5, .43, .41], near: 2.2, far: 60 }

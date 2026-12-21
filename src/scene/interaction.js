@@ -1,14 +1,16 @@
 // Picking + physical handling of records and application cases.
 //  - pointer ray picking (mouse hover / tap) against registered pick roots, or a centre ray (the walking crosshair, `setAim("center")`)
 //  - subtle hover reaction (records lift, cases slide out) — no outlines, no icons
-//  - "present": a record is slid out of its bin, arcs to the camera, can be dragged (springs to a face),
-//    flipped to Side B, opened (gatefold flap swings, disc slides out) and returned to its slot.
+//  - "present" (phase 14): a record is pulled up out of its bin, flies to the camera, can be turned over by hand (drag / swipe) or with
+//    F, opened (the disc slides out, the liner notes unfold beside it) and put back into exactly its slot (record-core.js drives it).
 import * as THREE from "three";
-import { SLEEVE, ensureRecordDetail, setRecordInterior } from "./records.js";
+import { SLEEVE, ensureRecordDetail, ensureRecordHiBack, dropRecordHiBack, setRecordInterior, createSlotShadows, fillerSystems } from "./records.js";
+import { createRecordMachine } from "./record-core.js";
 import { softDotTexture } from "./textures.js";
 
 const ease = (t) => t * t * (3 - 2 * t);
 const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const easeInOut = (t) => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 function findPick(object) {
@@ -147,7 +149,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
   function activateAimed() {
     if (!active || held) return false;
     const root = hovered || pick();
-    if (root) { activate(root); return true; }
+    if (root) { activate(root, { keyboard: true }); return true; }
     return advanceTalk();
   }
   function setAim(mode) {
@@ -158,7 +160,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     setHovered(null);
   }
 
-  function activate(root) {
+  function activate(root, opts = {}) {
     const info = root.userData.pick;
     if (talkRoot && root !== talkRoot) closeTalk();
     if (info.kind === "customer") {
@@ -168,195 +170,327 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     }
     if (info.kind === "project" || info.kind === "music") {
       const record = recordByGroup.get(root);
-      if (record) present(root, record);
-    } else if (info.kind === "app") present(root, null);
+      if (record) present(root, record, opts);
+    } else if (info.kind === "app") present(root, null, opts);
     else { onSound("click"); onSelect(info, root); }
   }
 
   canvas.addEventListener("click", handleClick);
 
   // ------------------------------------------------------------------------------------------
-  // presentation (held object)
+  // presentation (held object), phase 14
+  //  A record-core.js machine per object in hand drives four channels; this turns them into poses:
+  //  - carry 0..P: the sleeve tilts toward the visitor (a finger hooks its top) and rises straight out of its slot; the sleeves behind it
+  //    part and settle (records.js createNudge); its slot shadow fades
+  //  - carry P..1: an arc from above the slot to the hands, with a slight paper wobble, settling with a small sway
+  //  - in hand: it faces the camera inside the part of the screen the interface leaves free (setScreenShift insets), follows the pointer
+  //    with a gentle tilt, pans when zoomed (wheel / pinch); flip = a real half turn (the thickness, spine and open edge show), dragged
+  //    or swiped by hand; open = the disc slides out of the open edge, rolling a little, then the liner notes unfold beside it (the UI)
+  //  - the way back runs the same path in reverse, down into exactly its slot
   // ------------------------------------------------------------------------------------------
-  const tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion(), tmpE = new THREE.Euler();
-  const homeFov = 55;
+  const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion(), tmpE = new THREE.Euler();
+  const camFwd = new THREE.Vector3(), camRight = new THREE.Vector3(), camUp = new THREE.Vector3();
+  const handPos = new THREE.Vector3(), handQ = new THREE.Quaternion();
+  const ctrl = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1), X_AXIS = new THREE.Vector3(1, 0, 0);
+  const S = SLEEVE.size;
+  const LIFT = S * .68;                      // how far a record rises out of its slot before it flies
+  let insets = { left: 0, right: 0, top: 0, bottom: 120 };   // css px the interface covers (record-dock.js keeps it current)
   let drag = null;
-  let screenShift = 0;
+  const pointers = new Map();
+  let pinch = null;
+  let panX = 0, panY = 0;                    // touch pan when zoomed (-1..1, like the mouse tilt)
+  const slotShadows = createSlotShadows(records);
+  if (slotShadows.mesh.geometry.index && slotShadows.mesh.geometry.index.count) scene.add(slotShadows.mesh);
+  const filler = () => fillerSystems[0] || null;
+  let timeScale = 1;                         // debug / shots only (world._debug.interaction.setTimeScale): slow the handling down
 
-  function presentationDistance(open) {
-    const vfov = THREE.MathUtils.degToRad(look.getHome().fov);
-    const aspect = camera.aspect;
-    const height = held.record ? SLEEVE.size : .38;
-    const width = held.record ? (SLEEVE.size * (1 + open * 1.25) + open * .12) : .3;
-    const byHeight = height / (2 * Math.tan(vfov / 2) * .5);
-    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * aspect);
-    const byWidth = width / (2 * Math.tan(hfov / 2) * .86);
-    return Math.max(byHeight, byWidth, .42);
-  }
-
-  function present(root, record) {
+  function present(root, record, { keyboard = false } = {}) {
     if (held || destroyed) return;
     look.setPointerLock(true);
     look.setZoom?.(look.getHome().fov);
     setHovered(null);
+    const home = root.userData.home;
+    const homeUp = new THREE.Vector3(0, 1, 0).applyQuaternion(home.quaternion);
+    const machine = createRecordMachine({ reduced: reducedMotion, canFlip: !!record, canOpen: !!record });
+    const pulledPos = record
+      ? home.position.clone().addScaledVector(homeUp, LIFT)
+      : home.position.clone().add(new THREE.Vector3(0, .015, .14).applyQuaternion(home.quaternion));
+    const pulledQ = record ? home.quaternion.clone().multiply(new THREE.Quaternion().setFromAxisAngle(X_AXIS, .14)) : home.quaternion.clone();
+    let nudge = null;
+    if (record && !reducedMotion) {
+      const col = filler()?.findColumn(home.position.x, home.position.z);
+      if (col) nudge = filler().createNudge(col, 3);
+    }
     held = {
-      root, record, kind: root.userData.pick.kind, id: root.userData.pick.id,
-      t: 0, state: "lifting", flipped: false, open: 0, openTarget: 0, spin: 0, spinTarget: 0, tiltX: 0, tiltY: 0,
-      start: { position: root.position.clone(), quaternion: root.quaternion.clone(), scale: root.scale.clone() },
-      fromWorld: { position: root.getWorldPosition(new THREE.Vector3()), quaternion: root.getWorldQuaternion(new THREE.Quaternion()) }
+      root, record, kind: root.userData.pick.kind, id: root.userData.pick.id, machine, homeUp, pulledPos, pulledQ, nudge,
+      phase: "bin", settle: 0, tiltX: 0, tiltY: 0, time: 0, keyboard, hiTimer: 0
     };
-    if (record) { ensureRecordDetail(record, getLanguage(), quality); setRecordInterior(record, true); }
+    if (record) {
+      ensureRecordDetail(record, getLanguage(), quality);
+      // the crates' baked light volume darkens a sleeve's faces pressed against the stack (shop.js patchVolumeMaterial): out of the bin,
+      // both faces are in the open
+      for (const mat of [record.frontMat, record.backMat]) {
+        const e = mat.userData.volExposed;
+        if (e) { mat.userData.volExposedHome ??= e.clone(); e.set(1, 1); }
+      }
+    }
     root.userData.hover = 0;
-    onSound(record ? "vinyl-pull" : "click");
+    root.position.copy(home.position); root.quaternion.copy(home.quaternion); root.scale.copy(home.scale);
+    machine.take();
     fx()?.setFocus?.(presentationDistance(0));
     notify();
   }
 
+  // the distance at which the object in hand fills the free part of the screen, and that part's centre (camera-plane offsets at 1 m)
+  const view = { dist: .5, ox: 0, oy: 0, tanV: .5, tanH: .8 };
+  function frame(open) {
+    const rect = canvas.getBoundingClientRect();
+    const W = Math.max(1, rect.width), H = Math.max(1, rect.height);
+    const x0 = Math.min(insets.left, W * .5), x1 = Math.max(W - insets.right, x0 + W * .35);
+    const y0 = Math.min(insets.top, H * .5), y1 = Math.max(H - insets.bottom, y0 + H * .3);
+    const fracW = (x1 - x0) / W, fracH = (y1 - y0) / H;
+    const tanV = Math.tan(THREE.MathUtils.degToRad(look.getHome().fov) / 2), tanH = tanV * camera.aspect;
+    const objW = held.record ? S * (1 + SLEEVE.slide * open) : .3, objH = held.record ? S : .38;
+    const dist = Math.max(objH / (2 * tanV * fracH * .8), objW / (2 * tanH * fracW * .82), .4);
+    view.dist = dist; view.tanV = tanV; view.tanH = tanH;
+    view.ox = (((x0 + x1) / 2) / W * 2 - 1) * tanH * dist;
+    view.oy = -(((y0 + y1) / 2) / H * 2 - 1) * tanV * dist;
+    return view;
+  }
+  function presentationDistance(open) { return held ? frame(open).dist : .6; }
+
+  function flipAngle(f, dragging) {
+    if (dragging) return Math.PI * f;
+    const a = Math.abs(f), sgn = f < 0 ? -1 : 1;
+    return sgn * Math.PI * (a <= 1 ? easeInOut(a) : a);
+  }
+
+  // the pose in the hands (handPos / handQ), recomputed every frame from the camera (frozen while something is held)
+  function computeHand(dt) {
+    const h = held, s = h.machine.state;
+    camera.updateMatrixWorld();
+    camFwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    camRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    camUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    const open = h.record ? easeInOut(clamp01((s.open - .05) / .95)) : 0;
+    const v = frame(open);
+    // zoomed in (wheel / pinch): the record is magnified around the screen centre; the pointer (or a finger) pans across it
+    const zoom = clamp01(1 - camera.fov / look.getHome().fov);
+    const px = pointer.type === "mouse" ? h.tiltX : panX, py = pointer.type === "mouse" ? h.tiltY : panY;
+    const panK = Math.min(1, zoom * 2.2);
+    const pairShift = h.record ? -SLEEVE.slide * S * open / 2 : 0;
+    const fa = Math.abs(s.flip), turning = Math.sin(Math.PI * Math.min(1, fa));
+    handPos.copy(camera.position).addScaledVector(camFwd, v.dist)
+      .addScaledVector(camRight, v.ox + pairShift - px * panK * v.tanH * v.dist * .8)
+      .addScaledVector(camUp, v.oy + .008 + py * panK * v.tanV * v.dist * .8 + turning * .012);
+    const still = 1 - panK;
+    tmpE.set(py * .075 * still + turning * .16 + Math.sin(h.time * 13) * .045 * h.settle, flipAngle(s.flip, s.dragging) - px * .11 * still + open * .12, 0, "YXZ");
+    handQ.copy(camera.quaternion).multiply(tmpQ2.setFromEuler(tmpE));
+    void dt;
+  }
+
+  function updateHeld(dt) {
+    const h = held, m = h.machine, s = m.state, root = h.root, home = root.userData.home;
+    h.time += dt;
+    m.update(dt * timeScale);
+    for (const e of m.drain()) onMachineEvent(typeof e === "string" ? e : e.name, e);
+    if (!held) return;
+    h.settle *= Math.exp(-4.5 * dt);
+    computeHand(dt);
+    const P = m.P, carry = s.carry;
+    if (carry <= P) {
+      // in / out of the slot
+      const u = P > 0 ? carry / P : 1;
+      const tilt = easeOut(clamp01(u / .3)) * .14 * (h.record ? 1 : 0);
+      const rise = easeInOut(clamp01((u - .12) / .88));
+      root.position.copy(home.position).lerp(h.pulledPos, rise);
+      root.quaternion.copy(home.quaternion).multiply(tmpQ.setFromAxisAngle(X_AXIS, tilt));
+      root.scale.copy(home.scale);
+      h.nudge?.update(u > 0 && u < 1 ? Math.pow(Math.sin(Math.PI * u), .8) : 0, dt);
+    } else if (carry < 1) {
+      // the arc between the slot and the hands (the same curve both ways)
+      const t = (carry - P) / (1 - P), e = easeInOut(t);
+      ctrl.copy(h.pulledPos).lerp(handPos, .45); ctrl.y += .2;
+      const a = 1 - e;
+      root.position.copy(h.pulledPos).multiplyScalar(a * a).addScaledVector(ctrl, 2 * a * e).addScaledVector(handPos, e * e);
+      root.quaternion.slerpQuaternions(h.pulledQ, handQ, easeInOut(clamp01(t * 1.12)));
+      if (!reducedMotion) {
+        const env = Math.sin(Math.PI * t);
+        tmpE.set(.1 * env * Math.sin(t * Math.PI * 2.6 + .4), 0, .06 * env * Math.sin(t * Math.PI * 3.4), "XYZ");
+        root.quaternion.multiply(tmpQ.setFromEuler(tmpE));
+      }
+      root.scale.lerpVectors(home.scale, ONE, e);
+      h.nudge?.update(0, dt);
+    } else {
+      // in hand: follow the hand pose (a short smoothing, so a drag or a flip reads as a hand, not a snap)
+      const k = s.dragging ? 1 - Math.exp(-30 * dt) : 1 - Math.exp(-16 * dt);
+      root.position.lerp(handPos, k);
+      root.quaternion.slerp(handQ, k);
+      root.scale.copy(ONE);
+      h.nudge?.update(0, dt);
+      fx()?.setFocus?.(root.position.distanceTo(camera.position));
+    }
+    // the disc
+    if (h.record) {
+      const open = easeInOut(clamp01((s.open - .05) / .95));
+      setRecordInterior(h.record, s.open > 0);
+      h.record.disc.position.x = h.record.discHome.x + SLEEVE.slide * S * open;
+      h.record.disc.rotation.z = -open * 1.15;
+      slotShadows.set(h.record, 1 - clamp01(carry / P * 1.6));
+    }
+    const ph = m.phase();
+    if (ph !== h.phase) { h.phase = ph; notify(); }
+    const hold = easeOut(clamp01((carry - P * .5) / (1 - P * .5)));
+    // printed paper under the reading lamp: the faces in hand stay readable whatever the shop's light does behind the visitor
+    if (h.record) { h.record.frontMat.emissive.setScalar(.1 * hold); h.record.backMat.emissive.setScalar(.3 * hold); }
+    fx()?.setDof?.(hold);
+    onHold?.(hold);
+  }
+
+  function onMachineEvent(name, e) {
+    const h = held;
+    const rec = !!h.record;
+    switch (name) {
+      case "take": onSound(rec ? "crate-flip" : "click"); break;
+      case "lifted": if (rec) onSound("vinyl-pull"); break;
+      case "in-hand":
+        h.settle = reducedMotion ? 0 : 1;
+        // a sharper verso for the record in hand (drawn after it has landed, so the flight never hitches)
+        if (rec) { clearTimeout(h.hiTimer); h.hiTimer = setTimeout(() => { if (held === h && h.record) { try { ensureRecordHiBack(h.record, getLanguage(), quality); } catch (error) { console.warn("verso", error); } } }, 120); }
+        notify(); break;
+      case "flip": onSound("flip"); notify(); break;
+      case "side": notify(); break;
+      case "open": onSound("sleeve-open"); notify(); break;
+      case "disc-out": onSound("disc-slide"); break;
+      case "opened": case "revealed": case "closed": notify(); break;
+      case "close": onSound("sleeve-close"); notify(); break;
+      case "back": look.setPointerLock(false); look.setZoom?.(look.getHome().fov); notify(); break;
+      case "over-slot": onSound(rec ? "vinyl-return" : "click"); break;
+      case "in-slot": {
+        const root = h.root, home = root.userData.home;
+        root.position.copy(home.position); root.quaternion.copy(home.quaternion); root.scale.copy(home.scale);
+        if (rec) {
+          clearTimeout(h.hiTimer);
+          dropRecordHiBack(h.record);
+          h.record.disc.position.copy(h.record.discHome); h.record.disc.rotation.z = 0; setRecordInterior(h.record, false);
+          slotShadows.set(h.record, 1);
+          for (const mat of [h.record.frontMat, h.record.backMat]) if (mat.userData.volExposedHome) mat.userData.volExposed.copy(mat.userData.volExposedHome);
+          h.record.frontMat.emissive.setScalar(0); h.record.backMat.emissive.setScalar(0);
+        }
+        h.nudge?.reset();
+        if (rec) onSound("sleeve-rustle");
+        held = null; drag = null; pinch = null; pointers.clear(); panX = panY = 0;
+        canvas.style.cursor = "";
+        fx()?.setDof?.(0);
+        onHold?.(0);
+        look.setPointerLock(false);
+        notify();
+        break;
+      }
+      default: break;
+    }
+    void e;
+  }
+
   function notify() {
     if (!held) { onHeldChange(null); return; }
+    const m = held.machine, s = m.state;
     onHeldChange({
-      kind: held.kind, id: held.id, state: held.state, flipped: held.flipped, open: held.openTarget > .5,
-      canFlip: !!held.record, canOpen: !!held.record
+      kind: held.kind, id: held.id, state: m.phase(), side: m.side(), flipped: s.flipTarget !== 0, open: s.openTarget === 1,
+      revealed: s.reveal >= 1, inHand: s.carry >= 1 && s.carryTarget === 1, canFlip: !!held.record, canOpen: !!held.record, keyboard: held.keyboard
     });
   }
 
-  function flip() {
-    if (!held || !held.record || held.state === "returning") return;
-    held.flipped = !held.flipped;
-    held.spinTarget = held.flipped ? Math.PI : 0;
-    if (held.flipped && held.openTarget) held.openTarget = 0;
-    onSound("flip");
-    notify();
-  }
-  function toggleOpen() {
-    if (!held || !held.record || held.state === "returning") return;
-    if (held.flipped) { held.flipped = false; held.spinTarget = 0; }
-    ensureRecordDetail(held.record, getLanguage(), quality);
-    held.openTarget = held.openTarget ? 0 : 1;
-    onSound(held.openTarget ? "sleeve-open" : "sleeve-close");
-    if (held.openTarget) setTimeout(() => { if (held && held.openTarget) onSound("disc-slide"); }, 380);
-    notify();
-  }
-  function release() {
-    if (!held || held.state === "returning") return;
-    held.state = "returning"; held.t = 0; held.openTarget = 0; held.flipped = false; held.spinTarget = 0;
-    held.start = { position: held.root.position.clone(), quaternion: held.root.quaternion.clone(), scale: held.root.scale.clone() };
-    onSound(held.record ? "vinyl-return" : "click");
-    look.setPointerLock(false);
-    notify();
-  }
+  function flip(dir = 1) { if (held) held.machine.flip(dir); }
+  function toggleOpen() { if (held) held.machine.toggleOpen(); }
+  function setOpen(on) { if (held) held.machine.setOpen(on); }
+  function next() { return held ? held.machine.next() : false; }
+  function release() { if (held) held.machine.back(); }
   function refreshLanguage() {
-    if (held && held.record) { held.record.detailLang = null; ensureRecordDetail(held.record, getLanguage(), quality); }
+    if (held && held.record) {
+      held.record.detailLang = null;
+      ensureRecordDetail(held.record, getLanguage(), quality);
+      if (held.record.hiBack) ensureRecordHiBack(held.record, getLanguage(), quality);
+    }
   }
 
-  // pointer drag on the held object spins it
+  // ---- hands on the object: drag / swipe to turn it, tap or click it to open / close, pinch to zoom, drag to pan when zoomed
+  const overHeld = (x, y) => {
+    if (!held) return false;
+    const rect = canvas.getBoundingClientRect();
+    ndc.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera); raycaster.far = 40;
+    return raycaster.intersectObject(held.root, true).length > 0;
+  };
   function onDown(event) {
-    if (!held || held.state !== "held" || event.button > 0) return;
-    drag = { x: event.clientX, base: held.spin, moved: 0 };
+    if (!held || held.machine.state.carry < 1 || held.machine.state.carryTarget !== 1 || event.button > 0) return;
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, fov: look.getTargetFov?.() ?? camera.fov };
+      if (drag?.mode === "turn") held.machine.dragEnd(0);
+      drag = null;
+      return;
+    }
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, t: performance.now(), moved: 0, mode: null, vel: 0, lastX: event.clientX, lastT: performance.now(), panX, panY };
     canvas.setPointerCapture?.(event.pointerId);
   }
   function onMove(event) {
     if (!held) return;
     const rect = canvas.getBoundingClientRect();
-    held.tiltX = ((event.clientX - rect.left) / rect.width - .5) * 2;
-    held.tiltY = ((event.clientY - rect.top) / rect.height - .5) * 2;
-    if (!drag) return;
-    drag.moved += Math.abs(event.movementX || 0);
-    if (held.record) held.spin = drag.base + (event.clientX - drag.x) * .012;
-    else held.spin = THREE.MathUtils.clamp(drag.base + (event.clientX - drag.x) * .01, -.8, .8);
+    if (event.pointerType === "mouse") {
+      pointer.type = "mouse";
+      held.tiltX = THREE.MathUtils.clamp(((event.clientX - rect.left) / rect.width - .5) * 2, -1, 1);
+      held.tiltY = THREE.MathUtils.clamp(((event.clientY - rect.top) / rect.height - .5) * 2, -1, 1);
+      if (!drag && held.machine.state.carry >= 1) canvas.style.cursor = overHeld(event.clientX, event.clientY) && held.record ? "grab" : "";
+    } else pointer.type = event.pointerType || "touch";
+    if (pointers.has(event.pointerId)) pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pinch && pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      look.setZoom?.(pinch.fov * pinch.d / d);
+      return;
+    }
+    if (!drag || drag.id !== event.pointerId) return;
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
+    if (!drag.mode && drag.moved > 8) {
+      const zoomed = camera.fov < look.getHome().fov * .9;
+      if (zoomed && event.pointerType !== "mouse") drag.mode = "pan";
+      else if (Math.abs(dx) >= Math.abs(dy) * .8 && held.machine.dragStart()) { drag.mode = "turn"; canvas.style.cursor = "grabbing"; }
+      else drag.mode = "none";
+    }
+    const turnPx = Math.max(160, Math.min(rect.width, rect.height) * .42);
+    if (drag.mode === "turn") {
+      held.machine.dragTo(dx / turnPx);
+      const now = performance.now(), ddt = Math.max(1, now - drag.lastT) / 1000;
+      drag.vel = drag.vel * .6 + ((event.clientX - drag.lastX) / turnPx / ddt) * .4;
+      drag.lastX = event.clientX; drag.lastT = now;
+    } else if (drag.mode === "pan") {
+      panX = THREE.MathUtils.clamp(drag.panX - dx / (rect.width * .5), -1, 1);
+      panY = THREE.MathUtils.clamp(drag.panY - dy / (rect.height * .5), -1, 1);
+    }
   }
   function onUp(event) {
-    if (!drag || !held) { drag = null; return; }
+    pointers.delete(event.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (!drag || drag.id !== event.pointerId) return;
     canvas.releasePointerCapture?.(event.pointerId);
-    if (held.record) {
-      // snap to nearest face
-      const turns = Math.round(held.spin / Math.PI);
-      const wasFlipped = held.flipped;
-      held.spinTarget = turns * Math.PI;
-      held.flipped = Math.abs(turns) % 2 === 1;
-      if (held.flipped && held.openTarget) held.openTarget = 0;
-      if (held.flipped !== wasFlipped) { onSound("flip"); notify(); }
-    } else held.spinTarget = 0;
-    drag = null;
+    const d = drag; drag = null;
+    if (!held) return;
+    if (d.mode === "turn") { held.machine.dragEnd(performance.now() - d.lastT > 120 ? 0 : d.vel); canvas.style.cursor = "grab"; return; }
+    // a tap / click on the record opens or closes it (a tap beside it does nothing: the dock puts it back)
+    if (!d.mode && d.moved < 8 && performance.now() - d.t < 450 && held.record && overHeld(event.clientX, event.clientY)) held.machine.toggleOpen();
+  }
+  function onCancel(event) {
+    pointers.delete(event.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (drag && drag.id === event.pointerId) { if (drag.mode === "turn") held?.machine.dragEnd(0); drag = null; }
   }
   canvas.addEventListener("pointerdown", onDown);
   canvas.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
-
-  function updateHeld(dt) {
-    const h = held;
-    const root = h.root;
-    const k = 1 - Math.exp(-9 * dt);
-    h.open += (h.openTarget - h.open) * (1 - Math.exp(-5.5 * dt));
-    if (h.record) {
-      h.spin += (h.spinTarget - h.spin) * (drag ? 0 : 1 - Math.exp(-8 * dt));
-      h.record.flap.rotation.y = -Math.PI * .99 * easeInOut(THREE.MathUtils.clamp(h.open, 0, 1));
-      const slide = ease(THREE.MathUtils.clamp((h.open - .55) / .45, 0, 1));
-      h.record.disc.position.x = h.record.discHome.x + slide * .29;
-      h.record.disc.position.y = h.record.discHome.y + slide * .0;
-      h.record.disc.rotation.z = slide * .35;
-    } else {
-      if (!drag) h.spin += (h.spinTarget - h.spin) * (1 - Math.exp(-8 * dt));
-    }
-
-    camera.updateMatrixWorld();
-    const forward = tmpV.set(0, 0, -1).applyQuaternion(camera.quaternion);
-    const dist = presentationDistance(h.open);
-    const shift = h.record ? SLEEVE.size * .5 * h.open - .02 * h.open : 0;
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-    const target = camera.position.clone().addScaledVector(forward, dist).addScaledVector(up, .035).addScaledVector(right, shift + screenShift * dist * 1.1);
-
-    // orientation: face the camera, then spin (user drag / flip) and a gentle tilt following the pointer
-    tmpQ.copy(camera.quaternion);
-    tmpE.set(h.tiltY * .09, h.spin + h.tiltX * -.12, 0, "YXZ");
-    tmpQ2.setFromEuler(tmpE);
-    const targetQuat = tmpQ.clone().multiply(tmpQ2);
-
-    if (h.state === "lifting") {
-      h.t = Math.min(1, h.t + dt / (reducedMotion ? .35 : .9));
-      const e = easeInOut(h.t);
-      // arc: rise out of the bin first, then fly to the camera
-      const from = h.start.position;
-      const lift = Math.min(1, h.t * 2.4);
-      const fly = easeInOut(Math.max(0, (h.t - .12) / .88));
-      root.position.copy(from).lerp(target, fly);
-      root.position.y += Math.sin(Math.min(1, h.t * 1.7) * Math.PI * .5) * .22 * (1 - fly) + easeOut(lift) * .12 * (1 - fly);
-      root.quaternion.slerpQuaternions(h.start.quaternion, targetQuat, e);
-      root.scale.lerpVectors(h.start.scale, new THREE.Vector3(1, 1, 1), e);
-      if (h.t >= 1) { h.state = "held"; notify(); }
-    } else if (h.state === "held") {
-      root.position.lerp(target, 1 - Math.exp(-14 * dt));
-      root.quaternion.slerp(targetQuat, k);
-      fx()?.setFocus?.(root.position.distanceTo(camera.position));
-    } else if (h.state === "returning") {
-      h.t = Math.min(1, h.t + dt / (reducedMotion ? .35 : .85));
-      const e = easeInOut(h.t);
-      const home = root.userData.home;
-      // from current held pose, arc back above the slot, then settle
-      const homePos = home.position;
-      root.position.copy(h.start.position).lerp(homePos, e);
-      root.position.y += Math.sin(Math.min(1, h.t) * Math.PI) * .16;
-      root.quaternion.slerpQuaternions(h.start.quaternion, home.quaternion, e);
-      root.scale.lerpVectors(h.start.scale, home.scale, e);
-      if (h.record) {
-        h.record.flap.rotation.y *= .86;
-        h.record.disc.position.x += (h.record.discHome.x - h.record.disc.position.x) * .2;
-        h.record.disc.rotation.z *= .85;
-      }
-      if (h.t >= 1) {
-        root.position.copy(home.position); root.quaternion.copy(home.quaternion); root.scale.copy(home.scale);
-        if (h.record) { h.record.flap.rotation.y = 0; h.record.disc.position.copy(h.record.discHome); h.record.disc.rotation.z = 0; setRecordInterior(h.record, false); }
-        held = null;
-        fx()?.setDof?.(0);
-        onHold?.(0);
-        notify();
-      }
-    }
-    const holdAmount = held ? (held.state === "returning" ? Math.max(0, 1 - held.t * 1.6) : easeOut(Math.min(1, held.t * 1.4 + (held.state === "held" ? 1 : 0)))) : 0;
-    fx()?.setDof?.(holdAmount);
-    onHold?.(holdAmount);
-  }
+  window.addEventListener("pointercancel", onCancel);
 
   // ------------------------------------------------------------------------------------------
   // per-frame
@@ -417,12 +551,19 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     closeTalk,
     setAim, getAim: () => aim, activateAimed,
     getHovered: () => (hovered ? { ...hovered.userData.pick } : null),
-    present: (id) => { const root = pickRoots.find((r) => r.userData.pick && r.userData.pick.id === id && (r.userData.pick.kind === "project" || r.userData.pick.kind === "music" || r.userData.pick.kind === "app")); if (root && !held) activate(root); return !!root; },
-    flip, toggleOpen, release, refreshLanguage,
+    present: (id, opts) => { const root = pickRoots.find((r) => r.userData.pick && r.userData.pick.id === id && (r.userData.pick.kind === "project" || r.userData.pick.kind === "music" || r.userData.pick.kind === "app")); if (root && !held) activate(root, opts); return !!root; },
+    flip, toggleOpen, setOpen, next, release, refreshLanguage,
     isHeld: () => !!held,
-    getHeld: () => (held ? { kind: held.kind, id: held.id, state: held.state, flipped: held.flipped, open: held.openTarget > .5 } : null),
+    getHeld: () => (held ? { kind: held.kind, id: held.id, state: held.machine.phase(), side: held.machine.side(), flipped: held.machine.state.flipTarget !== 0, open: held.machine.state.openTarget === 1, revealed: held.machine.state.reveal >= 1 } : null),
+    setTimeScale(k) { timeScale = Math.max(0, +k || 0); },
+    /** debug / tests: the channels of the record in hand */
+    getHeldState: () => (held ? { ...held.machine.state, phase: held.machine.phase() } : null),
     setHints(v) { hints = !!v; },
-    setScreenShift(v) { screenShift = v; },
+    // the part of the screen the interface covers, in css px ({ left, right, top, bottom }; a bare number is the old sideways shift)
+    setScreenShift(v) {
+      if (v && typeof v === "object") insets = { left: +v.left || 0, right: +v.right || 0, top: +v.top || 0, bottom: +v.bottom || 0 };
+      else insets = { ...insets, right: v < 0 ? canvas.clientWidth * -v * 2 : 0 };
+    },
     pulse(kind, id, seconds = 5) {
       const root = pickRoots.find((r) => r.userData.pick && r.userData.pick.id === id && (!kind || r.userData.pick.kind === kind));
       if (!root) return null;
@@ -436,6 +577,8 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
       canvas.removeEventListener("pointerdown", onDown);
       canvas.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      slotShadows.mesh.removeFromParent(); slotShadows.dispose();
       for (const m of markers.values()) { m.material.dispose(); m.removeFromParent(); }
     }
   };

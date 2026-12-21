@@ -7,6 +7,7 @@ import { mergeGeometries } from "three-addons";
 import { createCanvas, textureFrom, rng } from "./util.js";
 import { shaftTexture, softDotTexture } from "./textures.js";
 import * as ART from "./artwork.js";
+import { buildFestoons } from "./festoon.js";
 
 // Additive glows (light shafts, dust, the neon backing) add colour only: the destination alpha is the postfx mask (postfx.js markCrisp:
 // covers and signs under a shaft must stay crisp), so it is kept as is (AdditiveBlending would add the glow's alpha to it).
@@ -25,7 +26,7 @@ export const DAY_SUN = {
   // phase 9 (golden late afternoon, ART_DIRECTION.md section 11): a low sun (~16 deg) straight through the storefront, so the window
   // patches stretch down the shop; = export_layout.mjs SUN_DIR (the sun of the bake)
   direction: new THREE.Vector3(.288, -.276, -.917).normalize(),
-  color: 0xffc98e,   // warm summer gold (phase 9b: less orange): the patches read as warm light against the violet shade
+  color: 0xffe0b0,   // phase 14: a summer sun, warm cream-gold (it was 0xffc98e: orange): the patches read as warm light against the violet shade
   intensity: 12
 };
 const SUN_DISTANCE = 30;
@@ -170,7 +171,7 @@ function dappleTexture() {
 function bakedSpots() {
   const tiers = { low: 0, medium: 1, high: 2 };
   return TRACKS.spots.filter((s) => s.live).sort((a, b) => tiers[a.live] - tiers[b.live]).map((s) => ({
-    pos: [s.at[0], TRACKS.y - .12, s.at[1]], at: s.aim, intensity: 16, angle: .5, tier: s.live, color: 0xffd9b0
+    pos: [s.at[0], TRACKS.y - .12, s.at[1]], at: s.aim, intensity: 16, angle: .5, tier: s.live, color: 0xffeacc
   }));
 }
 
@@ -298,7 +299,7 @@ export function buildLighting(ctx) {
   // Hero rim light: a cool, narrow spot from behind-right that outlines the shopkeeper's hair and shoulder against the warm key
   // (game-hub "kicker"). Only medium/high; it follows the shop-lights ramp like the track spots.
   if (quality.rim) {
-    const rim = new THREE.SpotLight(baked ? 0xffd2a0 : 0x9fe6ff, baked ? 7 : 12, 6.5, .34, 1, 2);
+    const rim = new THREE.SpotLight(baked ? 0xffe4c2 : 0x9fe6ff, baked ? 7 : 12, 6.5, .34, 1, 2);
     rim.userData.minTier = "high";
     rim.position.set(3.45, 2.7, -5.3);
     rim.target.position.set(2.6, 1.5, -4.35);
@@ -309,7 +310,7 @@ export function buildLighting(ctx) {
   }
 
   // counter lamp (practical)
-  const counterLamp = new THREE.PointLight(0xffc27a, 1.4, 4.5, 2);
+  const counterLamp = new THREE.PointLight(0xffd8a4, 1.4, 4.5, 2);
   counterLamp.position.set(2.5, 1.9, -3.1);
   addLit(counterLamp);
   ctx.lights.counter = counterLamp;
@@ -317,14 +318,14 @@ export function buildLighting(ctx) {
   // ---------------------------------------------------------------- bounce
   // Warm floor bounce (sunlit boards re-emit) near the storefront so the window side never goes black; the cool street bounce
   // (high tier) tints undersides and floor edges blue. The hemisphere is a whisper of sky-vs-ground colour for every tier.
-  const fill = new THREE.HemisphereLight(0xdfe6ff, 0xffddb0, HEMI);
+  const fill = new THREE.HemisphereLight(0xd8e6ff, 0xf4e4c8, HEMI);
   addLit(fill);
   ctx.lights.fill = fill;
-  const bounce = new THREE.PointLight(0xffe0ac, BOUNCE, 8, 2);
+  const bounce = new THREE.PointLight(0xffeccc, BOUNCE, 8, 2);
   bounce.position.set(-1.2, 1.4, 3.9);
   bounce.userData.base = BOUNCE;
   addLit(bounce);
-  const bounce2 = new THREE.PointLight(0xffe0ac, BOUNCE, 8, 2);
+  const bounce2 = new THREE.PointLight(0xffeccc, BOUNCE, 8, 2);
   bounce2.position.set(2.2, 1.4, 3.6);
   bounce2.userData.base = BOUNCE;
   bounce2.userData.minTier = "high";
@@ -420,7 +421,7 @@ export function buildLighting(ctx) {
   const openings = [FRONT.windowA, FRONT.windowB, { x0: FRONT.door.x0, x1: FRONT.door.x1 }];
   const rand = rng(5);
   // phase 9: the baked shop gets its sunbeams back (golden late afternoon: medium / high, `quality.bakedShafts`), warmer and softer
-  const SHAFT_BASE = baked ? .3 : .46;
+  const SHAFT_BASE = baked ? .4 : .46;    // phase 14: the sunbeams a little more present (painted air)
   if (quality.shafts && (!baked || quality.bakedShafts)) {
     for (const win of openings) {
       const count = Math.max(3, Math.round((win.x1 - win.x0) / .38));
@@ -454,7 +455,7 @@ export function buildLighting(ctx) {
     g.setIndex(shaftIndex);
     const mat = new THREE.ShaderMaterial({
       vertexShader: SHAFT_VERT, fragmentShader: SHAFT_FRAG, transparent: true, depthWrite: false, ...ADD_KEEP_MASK, side: THREE.DoubleSide,
-      uniforms: { map: { value: shaftTex }, uColor: { value: baked ? new THREE.Color(1, .72, .42) : new THREE.Color(1, .86, .6) }, uIntensity: { value: SHAFT_BASE }, uTime: { value: 0 } }
+      uniforms: { map: { value: shaftTex }, uColor: { value: baked ? new THREE.Color(1, .88, .66) : new THREE.Color(1, .9, .7) }, uIntensity: { value: SHAFT_BASE }, uTime: { value: 0 } }
     });
     const mesh = new THREE.Mesh(g, mat);
     mesh.frustumCulled = false; mesh.renderOrder = 4;
@@ -475,7 +476,7 @@ export function buildLighting(ctx) {
       const t = rand() * (y / -dir.y) * .95;
       const p = new THREE.Vector3(x, y, ROOM.zFront - .1).addScaledVector(dir, t);
       positions.set([p.x, Math.max(.15, p.y), p.z], i * 3);
-      phases[i] = rand(); sizes[i] = .6 + rand() * 1.4;
+      phases[i] = rand(); sizes[i] = .8 + rand() * 1.8;          // phase 14: a little larger and brighter (painted air)
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
@@ -483,12 +484,15 @@ export function buildLighting(ctx) {
     geo.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
     const mat = new THREE.ShaderMaterial({
       vertexShader: DUST_VERT, fragmentShader: DUST_FRAG, transparent: true, depthWrite: false, ...ADD_KEEP_MASK,
-      uniforms: { map: { value: softDotTexture(64) }, uTime: { value: 0 }, uScale: { value: 46 }, uIntensity: { value: .75 } }
+      uniforms: { map: { value: softDotTexture(64) }, uTime: { value: 0 }, uScale: { value: 46 }, uIntensity: { value: .95 } }
     });
     dust = new THREE.Points(geo, mat);
     dust.frustumCulled = false; dust.renderOrder = 5;
     scene.add(dust);
   }
+
+  // phase 14: festoon string lights along two cross beams (festoon.js), following the shop lights
+  const festoons = buildFestoons({ scene, quality });
 
   // ---------------------------------------------------------------- state
   const state = { level: 0, target: 0, neon: 0, neonTarget: 0, flicker: 0, hold: 0, inside: baked ? 0 : 1 };
@@ -503,6 +507,7 @@ export function buildLighting(ctx) {
     ctx.baked?.setLevel(level);
     m.tube.color.setRGB(.96, 1, .98).multiplyScalar(.3 + 3.4 * level);
     m.bulb.color.setRGB(1, .86, .62).multiplyScalar(.25 + 3.8 * level);
+    festoons.setLevel(level);
     const neonOn = state.neon;
     neonMat.color.setScalar(.05 + 3.6 * neonOn);   // faint tube outlines while off, white-hot tubes on
     neonLight.intensity = 3.6 * neonOn; neonLight2.intensity = 2.2 * neonOn;
@@ -557,6 +562,7 @@ export function buildLighting(ctx) {
   out.setInside = (k) => { if (!baked || Math.abs(k - state.inside) < 1e-3) return; state.inside = k; sun.intensity = sunLevel(); };
   out.setShaftIntensity = (v) => { for (const mat of shaftMats) mat.uniforms.uIntensity.value = v; };
   out.dust = dust;
+  out.festoons = festoons.group;
   out.shafts = shaftGroup;
   out.sun = sun;
   out.skyFill = skyFill;

@@ -21,10 +21,10 @@ import { loadSheet } from "./cutout.js";
 import { buildLighting, HAZE } from "./lighting.js";
 import { buildDetails } from "./details.js";
 import { buildDressing } from "./dressing.js";
-import { createPostFX, loadExtraPasses, markCrisp, markNoInk } from "./postfx.js";
+import { createPostFX, precompilePostFX, loadExtraPasses, markCrisp, markNoInk } from "./postfx.js";
 import { createInteraction } from "./interaction.js";
 import { createFloorReflection } from "./reflection.js";
-import { loadBakedShop, fetchBakedShop, captureShopProbe } from "./shop.js";
+import { loadBakedShop, fetchBakedShop, loadShopTexture, captureShopProbe } from "./shop.js";
 import { buildGreenery, GREENERY_COLLIDERS } from "./greenery.js";
 import { addContactShadow } from "./kit.js";
 import { createLookControls } from "../controls/look.js";
@@ -288,7 +288,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   reflection.setEnabled(!!quality.reflections);
   // --------------------------------------------------------------------------------- post + controls + interaction
   await loadExtraPasses(quality);   // (high tier only: GTAO / depth of field, a separate vendored bundle)
-  const makePostFX = () => createPostFX({ renderer, scene, camera, quality, width: window.innerWidth, height: window.innerHeight, pixelRatio: ratio, aoHide: [lighting.shafts], reducedMotion });
+  const makePostFX = (q = quality, pixelRatio = ratio) => createPostFX({ renderer, scene, camera, quality: q, width: window.innerWidth, height: window.innerHeight, pixelRatio, aoHide: [lighting.shafts], reducedMotion });
   let postfx = makePostFX();
   progress("postfx");
 
@@ -457,6 +457,11 @@ export async function createWorld({ canvas, projects, categories, applications, 
       // no cutouts: the plane tree gets its 3D crown back
       console.warn("Paper decor unavailable.", error);
       for (const o of treeLeaves) { o.visible = outsideShown; outsideObjects.push(o); }
+      const leafMat = treeLeaves[0]?.material;            // (their texture is not part of the first load: shop.js DEFERRED_TEXTURES)
+      if (leafMat && !leafMat.map) {
+        leafMat.color.setRGB(.2, .36, .16);
+        loadShopTexture("x-leaves").then((t) => { if (disposed) return t.dispose(); leafMat.map = t; leafMat.color.setRGB(1, 1, 1); leafMat.needsUpdate = true; }, () => {});
+      }
       if (baked && !disposed) build3DPlants();          // and the shop its 3D potted plants
     });
   }
@@ -680,10 +685,22 @@ export async function createWorld({ canvas, projects, categories, applications, 
   }
 
   let profiling = false, cpuMs = null;   // the stats overlay (?stats=1, src/ui/stats.js) turns the CPU timing of the frame on
-  function frame() {
+  // phase 14 (phones, battery and heat): on the low tier, a view at rest (the camera still for 1.5 s, or the closed shop's slow drift) is
+  // drawn on every other display frame (30 fps on a 60 Hz screen); any movement, a transition or a tier change restores the full rate on
+  // the next frame. The governor ignores the capped frames (adapt). A hidden tab draws nothing at all (as before).
+  const capPose = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
+  let capped = false, capSkip = false, capStill = 0, capLast = 0;
+  function frame(now = performance.now()) {
     raf = requestAnimationFrame(frame);
-    if (document.hidden || disposed || paused) return;
+    if (document.hidden || disposed || paused) { capped = false; return; }
+    if (capped && (capSkip = !capSkip)) return;
     tick();
+    const moved = camera.position.distanceToSquared(capPose.p) > 1e-8 || 1 - Math.abs(camera.quaternion.dot(capPose.q)) > 1e-9;
+    capPose.p.copy(camera.position); capPose.q.copy(camera.quaternion);
+    const dtCap = capLast ? Math.min(.1, (now - capLast) / 1000) : 0;
+    capLast = now;
+    capStill = moved ? 0 : capStill + dtCap;
+    capped = quality.id === "low" && !captureMode && !state.transition && (capStill > 1.5 || !state.open);
   }
   function tick() {
     const t0 = profiling ? performance.now() : 0;
@@ -760,6 +777,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     lastDecision = null;
     if (captureMode) return;
     if (state.transition && state.transition.t < 0) return;   // waiting on the doors: nothing is being rendered at full cost yet
+    if (capped) return;                                       // a 30 fps frame of a view at rest (frame): not a sign of a slow device
     lastDecision = governor.sample(dt);
   }
 
@@ -808,11 +826,21 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // (up to 30 s), then the new tier's chain is built and its first frame rendered in the same task, so the canvas never shows a cleared
   // buffer and the one longer frame (the new passes' shaders compile) is a still image. A medium <-> high switch keeps the scene's lights
   // (lighting.setQuality never adds lights back), so the scene's own shaders are already compiled.
+  // phase 14: the next tier's chain, built and its programs compiled in the background while the current one keeps rendering (needs
+  // KHR_parallel_shader_compile: without it the compile would block the main thread anyway, so the switch frame keeps it, as before)
+  let prebuilt = null;
+  async function prebuildChain(next) {
+    if (!parallelCompile || prebuilt?.quality === next) return;
+    const pf = makePostFX(next, Math.min(deviceRatio, next.dprCap));
+    prebuilt = { quality: next, postfx: pf };
+    try { await precompilePostFX(renderer, scene, camera, pf); } catch { /* compiled on its first frame */ }
+  }
   async function switchTier(next, reason) {
     if (switching || disposed) return false;
     switching = true;
     try {
       if (!(await loadExtraPasses(next))) return false;
+      await prebuildChain(next);
       const t0 = performance.now();
       while (!disposed && (stillFor < 1 || state.transition || document.hidden) && performance.now() - t0 < 30000) await nextFrame();
       if (disposed || manualQuality || quality.id === next.id) return false;
@@ -843,7 +871,9 @@ export async function createWorld({ canvas, projects, categories, applications, 
     room.setSkyQuality?.(next);
     ratio = Math.min(deviceRatio, quality.dprCap);
     postfx.dispose();
-    postfx = makePostFX();
+    postfx = prebuilt?.quality === next ? prebuilt.postfx : makePostFX();
+    if (prebuilt && prebuilt.postfx !== postfx) prebuilt.postfx.dispose();
+    prebuilt = null;
     paintOffByGovernor = false;      // a fresh chain starts with its tier's painting filter on (the governor may turn it off again)
     // a manual step up to high: its extra passes arrive a moment later, then the chain is rebuilt with them
     if (postfx.missingExtras) loadExtraPasses(next).then((ok) => { if (ok && !disposed && quality === next && postfx.missingExtras) { postfx.dispose(); postfx = makePostFX(); applySize(); } });
@@ -908,6 +938,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     isGyroEnabled: () => look.isGyroEnabled(),
     flipRecord: () => interaction.flip(),
     toggleSleeve: () => interaction.toggleOpen(),
+    nextRecordStep: () => interaction.next(),        // phase 14 (interaction.js): Enter / Space walks through the record in hand
     releaseHeld: () => interaction.release(),
     getHeld: () => interaction.getHeld(),
     presentProject: (id) => interaction.present(id),
@@ -980,7 +1011,8 @@ export async function createWorld({ canvas, projects, categories, applications, 
     _debug: {
       scene, camera, renderer, look, walk, interaction, state, postfx: () => postfx, lighting, room, ctx, reflection,
       // tests: drive the auto-upgrade's verdicts without a 60 fps GPU (a software renderer never qualifies on its own)
-      upgrade: { verdict: (d) => { upgrader ??= createUpgrader(); if (d.action === "try") upgrader.stop("test"); applyVerdict({ hz: 60, ...d }); }, status: autoStatus, switching: () => switching }
+      upgrade: { verdict: (d) => { upgrader ??= createUpgrader(); if (d.action === "try") upgrader.stop("test"); applyVerdict({ hz: 60, ...d }); }, status: autoStatus, switching: () => switching },
+      frameCap: () => capped
     },
     dispose() {
       disposed = true;
@@ -988,7 +1020,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
       window.removeEventListener("resize", onResize);
       document.removeEventListener("visibilitychange", onVisibility);
       canvas.removeEventListener("webglcontextlost", onContextLost);
-      interaction.destroy(); look.destroy(); walk.destroy(); postfx.dispose();
+      interaction.destroy(); look.destroy(); walk.destroy(); postfx.dispose(); prebuilt?.postfx.dispose();
       greenery?.dispose();
       disposeObject(scene);
       materials.dispose();

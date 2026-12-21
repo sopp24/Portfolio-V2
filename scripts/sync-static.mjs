@@ -415,6 +415,11 @@ async function preloadBlock() {
     `      var shop = [${list(shop)}];`,
     "      var files = /[?&]mode=2d/.test(location.search) ? app : shop.slice(0, 1).concat(app, shop.slice(1));",
     "      for (var i = 0; i < files.length; i++) { var l = document.createElement(\"link\"); l.rel = \"modulepreload\"; l.href = files[i]; document.head.appendChild(l); }",
+    "      // the baked shop's tier-independent files (its manifest and geometry, the paper decor's frame table), at low priority: they fill the",
+    "      // network while the modules are evaluated and the 3D engine starts, instead of waiting for world.js to ask for them",
+    "      if (files === app || /[?&]procedural/.test(location.search)) return;",
+    "      var data = [\"assets/shop/shop.json\", \"assets/shop/shop.glb\", \"assets/sprites/decor/decor.json\"];",
+    "      for (var j = 0; j < data.length; j++) { var d = document.createElement(\"link\"); d.rel = \"preload\"; d.as = \"fetch\"; d.crossOrigin = \"anonymous\"; d.setAttribute(\"fetchpriority\", \"low\"); d.href = data[j]; document.head.appendChild(d); }",
     "    })();",
     "  </script>"
   ].join("\n");

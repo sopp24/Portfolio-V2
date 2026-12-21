@@ -289,6 +289,13 @@ const MAPS_VOLUME = THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradianc
  * artwork), so the downloads overlap that work. onProgress(f): f = 0..1, the GLB by bytes (most of the payload, 55 %), then every other
  * file as it completes (45 %). Real progress only: 1 means every file has arrived.
  */
+// textures of meshes hidden from the start, fetched only if they are ever shown (the plane tree's 3D leaf masses: world.js shows them, and
+// loads their texture with loadShopTexture, only when the painted decor atlas fails)
+const DEFERRED_TEXTURES = new Set(["x-leaves"]);
+export function loadShopTexture(name) {
+  return loadTexture(new THREE.TextureLoader(), new URL(`tex/${name}.jpg`, BASE).href, { srgb: true, anisotropy: 1 });
+}
+
 export function fetchBakedShop(quality, { onProgress = () => {} } = {}) {
   const low = quality.id === "low";
   const prog = { glb: 0, files: 0, total: 1 };
@@ -310,7 +317,7 @@ export function fetchBakedShop(quality, { onProgress = () => {} } = {}) {
     const wanted = new Map();
     for (const def of Object.values(manifest.materials)) {
       for (const key of ["map", "normalMap", "roughnessMap", "emissiveMap"]) {
-        if (!def[key] || (low && (key === "normalMap" || key === "roughnessMap"))) continue;
+        if (!def[key] || (low && (key === "normalMap" || key === "roughnessMap")) || DEFERRED_TEXTURES.has(def[key])) continue;
         wanted.set(def[key], key === "map" || key === "emissiveMap");
       }
     }

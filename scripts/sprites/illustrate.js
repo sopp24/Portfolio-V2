@@ -14,9 +14,12 @@
 // Runs in the browser (scripts/sprites/sprite-bake.html) on a WebGL2 context.
 import * as THREE from "three";
 
-export const INK = [0.2, 0.13, 0.12];          // sRGB 0..1, the warm sepia line
-export const PAPER = [0.988, 0.957, 0.894];    // the cream paper border
-export const PAPER_EDGE = [0.80, 0.74, 0.64];  // the hairline of the paper's thickness
+// phase 14 (the painted-film cast): a warm brown line (not black), the paper border down to a soft hairline of the same brown (the
+// figures sit in the painted decor like drawn animation characters, not stickers), a cooler shadow tone, a warm rim on the lit edge
+export const INK = [0.29, 0.18, 0.14];         // sRGB 0..1, the warm brown line
+export const PAPER = [0.52, 0.38, 0.31];       // the hairline border: a lighter brown that melts into the line
+export const PAPER_EDGE = [0.42, 0.29, 0.23];  // its outer edge
+export const WARM_RIM = [1.0, 0.87, 0.68];     // the warm light caught on the lit edge (sRGB)
 
 // ------------------------------------------------------------------------------------------------ small helpers
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -613,7 +616,7 @@ export function createIllustrator(renderer, character, opts = {}) {
    * drawn with a margin, cropped after) }.
    */
   function frame(view, ppm, o = {}) {
-    const style = { sil: 1.15, inner: 0.62, crease: 0.42, creaseDot: 0.6, depthStep: 0.02, border: 0.012, weight: 1, ...(opts.style || {}), ...(o.style || {}) };
+    const style = { sil: 0.98, inner: 0.55, crease: 0.38, creaseDot: 0.6, depthStep: 0.02, border: 0.0028, weight: 1, rim: 0.016, rimK: 0.42, ...(opts.style || {}), ...(o.style || {}) };
     const ss = o.ss || 3;
     const margin = style.border + 0.012;
     let rect = o.rect;
@@ -645,6 +648,14 @@ export function createIllustrator(renderer, character, opts = {}) {
       mouthW: fsMul("mouthW", 0.5, 0.78), mouthOpenW: fsMul("mouthOpenW", 0.3, 1), mouthWeight: fsMul("mouthWeight", 0.5, 1),
       lowerLid: Math.min(1, fsMul("lowerLid", 0.6, 0.75))
     } : faceStyle0;
+    // phase 14: the warm rim: a band just inside the silhouette, on the side the key lights (n.l), as if the shop's warm light caught it
+    const rimA = new Float32Array(W * H);
+    if (style.rimK > 0) {
+      const outside = new Uint8Array(W * H);
+      for (let i = 0; i < W * H; i++) outside[i] = buf.info0[i * 4] > 0.5 ? 0 : 1;
+      const dIn = distanceField(outside, W, H), rw = Math.max(1.5 * ss, style.rim * ppm * ss);
+      for (let i = 0; i < W * H; i++) if (!outside[i]) rimA[i] = (1 - smooth(0, rw, dIn[i])) * smooth(0.2, 0.65, buf.info1[i * 4]) * style.rimK;
+    }
     const composite = (faceState) => {
       // colour + face layer + ink at the supersampled size
       const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
@@ -656,6 +667,8 @@ export function createIllustrator(renderer, character, opts = {}) {
       const img = g.createImageData(W, H), d = img.data, col = buf.col;
       for (let i = 0; i < W * H; i++) {
         let r = col[i * 4], gg = col[i * 4 + 1], b = col[i * 4 + 2], a = col[i * 4 + 3];
+        const rk = rimA[i];
+        if (rk > 0) { r += (WARM_RIM[0] * 255 - r) * rk; gg += (WARM_RIM[1] * 255 - gg) * rk; b += (WARM_RIM[2] * 255 - b) * rk; }
         const fa = (face[i * 4 + 3] / 255) * headMask[i];
         if (fa > 0) { r += (face[i * 4] - r) * fa; gg += (face[i * 4 + 1] - gg) * fa; b += (face[i * 4 + 2] - b) * fa; }
         const k = ink[i];
@@ -777,7 +790,8 @@ function celSnap(lit, alb, snapOf, albBlur, info0, W, H, base = {}) {
     // phase 11 (`flat`): the light itself is painted in two tones as well: the lit side flat, the shadow side ONE cool tone, with a short
     // soft step between them (the toon's gradients, rim and form shading mostly go: a cel painted by hand, not a render)
     // phase 12: the shadow tone is deeper and cooler (~25 % darker on screen, blue kept higher), so the drawings read as shaded
-    const { flat = 0.85, split = 0.9, soft = 0.06, shadow = [0.53, 0.53, 0.69] } = { ...base, ...(snapOf(gid) || {}) };
+    // phase 14: the shadow tone takes the decor's blue-violet shade (a touch more violet, as cool as the painted shop's shadows)
+    const { flat = 0.85, split = 0.9, soft = 0.06, shadow = [0.54, 0.51, 0.72] } = { ...base, ...(snapOf(gid) || {}) };
     for (const i of idx) {
       const a = [Math.max(0, alb[i * 4]), Math.max(0, alb[i * 4 + 1]), Math.max(0, alb[i * 4 + 2])];
       const t = CL[near(toS(i))];

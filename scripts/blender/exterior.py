@@ -44,6 +44,52 @@ def _smooth(e0, e1, x):
     return t * t * (3 - 2 * t)
 
 
+def paint_clump(img, cx, cy, rx, ry, rng, cols, n=28, rmin=.28, rmax=.5, hl=.55):
+    """Phase 14 (a hand-painted summer street): a clump of foliage painted like a film background's bush, a union of round leaf masses
+    in three or four flat greens, the lit ones on top and to the sun side (upper left), each with a lighter cap. img: HxWx3 linear (in
+    place); cx, cy, rx, ry in pixels; cols: (dark, mid, light, highlight) linear."""
+    H, W = img.shape[:2]
+    blobs = []
+    for _ in range(n):
+        a = rng.random() * 2 * math.pi
+        d = math.sqrt(rng.random())
+        bx, by = cx + math.cos(a) * d * rx * .78, cy + math.sin(a) * d * ry * .78
+        r = (rmin + (rmax - rmin) * rng.random()) * min(rx, ry)
+        lit = float(np.clip(.5 - .55 * (by - cy) / max(ry, 1) - .25 * (bx - cx) / max(rx, 1) + (rng.random() - .5) * .35, 0, 1))
+        blobs.append((lit, bx, by, r))
+    blobs.sort()
+    for lit, bx, by, r in blobs:
+        y0, y1 = int(max(0, by - r - 2)), int(min(H, by + r + 2))
+        x0, x1 = int(max(0, bx - r - 2)), int(min(W, bx + r + 2))
+        if y1 <= y0 or x1 <= x0:
+            continue
+        yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+        wob = 1 + .12 * np.sin(np.arctan2(yy - by, xx - bx) * 5 + bx)
+        dd = np.hypot(xx - bx, yy - by) / (r * wob)
+        k = np.clip((1 - dd) * r * .9, 0, 1)[..., None]
+        c = cols[0] + (cols[1] - cols[0]) * min(1, lit * 2) + (cols[2] - cols[1]) * max(0, lit * 2 - 1)
+        img[y0:y1, x0:x1] = img[y0:y1, x0:x1] * (1 - k) + c * k
+        if lit > hl:                                    # the sunlit cap of the leaf mass
+            dc = np.hypot(xx - (bx - r * .22), yy - (by - r * .3)) / (r * .55 * wob)
+            kc = np.clip((1 - dc) * r * .6, 0, 1)[..., None] * (lit - hl) / (1 - hl)
+            img[y0:y1, x0:x1] = img[y0:y1, x0:x1] * (1 - kc) + cols[3] * kc
+
+
+def paint_flowers(img, x0, x1, y, h, rng, n, palette):
+    """Small painted flower heads (dots with a lighter centre) over a band of foliage (pixels)."""
+    H, W = img.shape[:2]
+    for _ in range(n):
+        fx, fy = x0 + rng.random() * (x1 - x0), y - rng.random() * h
+        c = palette[int(rng.random() * len(palette))]
+        r = 1.1 + rng.random() * 1.3
+        ya, yb, xa, xb = int(max(0, fy - r - 1)), int(min(H, fy + r + 2)), int(max(0, fx - r - 1)), int(min(W, fx + r + 2))
+        if yb <= ya or xb <= xa:
+            continue
+        yy, xx = np.mgrid[ya:yb, xa:xb].astype(np.float32)
+        k = np.clip(r + .5 - np.hypot(xx - fx, yy - fy), 0, 1)[..., None]
+        img[ya:yb, xa:xb] = img[ya:yb, xa:xb] * (1 - k) + c * k
+
+
 # =================================================================================================== textures
 def make_textures(save, ph):
     """Compose the exterior textures into assets/shop/tex/ (save(name, srgb_array, quality, low) as in build_shop.make_textures)."""
@@ -209,17 +255,57 @@ def make_textures(save, ph):
                     m[Y(ya + .95):Y(ya + .92), X(x0 - .1):X(x1 + .1)] = .02
                     for xr in np.arange(x0 - .05, x1 + .1, .12):
                         m[Y(ya + .95):Y(ya), X(xr):X(xr) + 1] = .03
+        # phase 14 (a lush painted summer street): the ground floor glass catches the sky and a warm-lit room instead of a black hole,
+        # striped awnings over two of the shops, flower boxes under most windows, ivy up two of the buildings, potted shrubs by the doors
+        for r_ in range(Y(2.85), Y(.5)):
+            t = (r_ - Y(2.85)) / max(1, Y(.5) - Y(2.85))
+            m[r_, X(.55):X(3.6)] = lin(np.array([.46, .55, .6])) * (1 - t) ** 1.5 * .8 + lin(np.array([.5, .38, .24])) * t * .55 + .01
+        if k in (1, 3):
+            awc = (lin(np.array([.86, .82, .7])), lin(np.array([.62, .16, .12]) if k == 1 else np.array([.12, .4, .42])))
+            for xs in range(X(.2), X(5.8)):
+                stripe = awc[int((xs - X(.2)) / (.3 * ppm)) % 2]
+                m[Y(3.0):Y(2.35), xs] = stripe * np.linspace(1.08, .82, Y(2.35) - Y(3.0))[:, None]
+                sc = int(3 * abs(math.sin((xs - X(.2)) / (.3 * ppm) * math.pi)))          # scalloped edge
+                m[Y(2.35):Y(2.35) + sc, xs] = stripe * .8
+            m[Y(2.35) + 3:Y(2.35) + 9, X(.2):X(5.8)] *= .6                                 # its soft shadow on the glass
+        leaf = [lin(np.array(c)) for c in ([.09, .22, .16], [.2, .42, .22], [.42, .64, .27], [.7, .8, .4])]
+        flowers = [lin(np.array(c)) for c in ([.86, .2, .16], [.95, .55, .62], [.96, .93, .86], [.95, .72, .2])]
+        for fl in range(3):
+            y0 = 4.4 + fl * 2.6
+            for wx in (1.1, 3.6):
+                if rng2.random() < .75:
+                    bx0, bx1 = X(wx - .05), X(wx + 1.2)
+                    paint_clump(m, (bx0 + bx1) / 2, Y(y0 - .02), (bx1 - bx0) * .55, 6, rng2, leaf, n=14, rmin=.5, rmax=.9)
+                    m[Y(y0 - .08):Y(y0 - .3), bx0:bx1] = lin(np.array([.36, .22, .14]) if k != 1 else np.array([.2, .34, .26]))
+                    paint_flowers(m, bx0 + 2, bx1 - 2, Y(y0 - .02), 6, rng2, 14, flowers)
+        if k in (0, 3):                                                       # ivy up one side, from the pavement to the second floor
+            xs = X(.35) if k == 0 else X(5.65)
+            for yv in np.arange(.3, 9.5, .55):
+                w = 1.1 - yv / 12
+                paint_clump(m, xs + (rng2.random() - .5) * 8, Y(yv), w * ppm * .5, .5 * ppm, rng2, leaf, n=6, rmin=.4, rmax=.75)
+        for dx in (.25, 5.75):                                                # potted shrubs either side of the shop door / window
+            paint_clump(m, X(dx), Y(.55), .38 * ppm, .5 * ppm, rng2, leaf, n=14)
+            m[Y(.32):Y(0.0), X(dx - .2):X(dx + .2)] = lin(np.array([.6, .32, .2]))
         # parapet and roof line
         m[Y(12.0):Y(11.6)] = m[Y(12.0):Y(11.6)] * 1.1 + .015
         m[Y(11.62):Y(11.55)] *= .5
         out[:, k * FW:(k + 1) * FW] = m
     out[:, ::FW] *= .7                                                      # party walls between buildings
-    save("x-facades", srgb(out), 84, False)
+    save("x-facades", srgb(out), 84)      # phase 14: a 512 px version for the low tier (it is ~15 m away)
 
     # the view through the back window (an emissive plane behind it): a defocused courtyard facade in daylight (from the module above)
     st = np.zeros((384, 512, 3), np.float32)
     mod = out[int(FH * .25):int(FH * .25) + 384, FW:FW * 3]
     st[:] = S.resize(mod, 512, 384)
+    # phase 14: a green courtyard - a sunlit tree crown over the far wall and climbing plants (a summer film's window, not a grey wall)
+    rngc = np.random.default_rng(23)
+    leafc = [lin(np.array(c)) for c in ([.1, .26, .18], [.24, .5, .24], [.5, .72, .3], [.8, .88, .48])]
+    sky = lin(np.array([.62, .78, .92]))
+    for r_ in range(0, 110):
+        st[r_] = st[r_] * (r_ / 110) ** 2 + sky * (1 - (r_ / 110) ** 2)
+    paint_clump(st, 330, 70, 230, 120, rngc, leafc, n=70, rmin=.16, rmax=.32)
+    paint_clump(st, 40, 150, 90, 160, rngc, leafc, n=34, rmin=.2, rmax=.38)
+    paint_clump(st, 470, 300, 80, 110, rngc, leafc, n=28, rmin=.2, rmax=.4)
     st = st * .9 + lin(np.array([.55, .62, .72])) * .1
     st = S.box_blur(st, 3, 3, wrap=False)
     save("street", srgb(st * 1.1), 86, False)

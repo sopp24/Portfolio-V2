@@ -42,6 +42,11 @@ export function renderProjectSheet(project, categories, { index = null, kind = "
   if (hasText(project.short)) root.append(h("p", { text: L(project.short) }));
   if (hasText(project.context)) root.append(section(t("liner.context"), h("p", { text: L(project.context) })));
   if (hasText(project.challenge)) root.append(section(t("liner.challenge"), h("p", { text: L(project.challenge) })));
+  // goals (brief §6.4): shown from the data when it has them; otherwise said to be confirmed, never made up
+  const goals = list(project.goals);
+  if (Array.isArray(goals) && goals.length) root.append(section(t("liner.goals"), h("ul", null, goals.map((g) => h("li", { text: g })))));
+  else if (typeof goals === "string" && goals) root.append(section(t("liner.goals"), h("p", { text: goals })));
+  else root.append(section(t("liner.goals"), h("p", { class: "pending", text: t("liner.goalsTbc") })));
   if (hasText(project.role)) root.append(section(t("liner.role"), h("p", { text: L(project.role) })));
   const work = list(project.work);
   if (work.length) root.append(section(t("liner.work"), h("ol", null, work.map((item) => h("li", null, h("span", { text: item }))))));
@@ -71,6 +76,8 @@ export function renderProjectSheet(project, categories, { index = null, kind = "
   if (project.visualStatus === "provisional") notes.push(t("liner.provisionalNote"));
   if (!project.year) notes.push(t("liner.pendingNote"));
   if (notes.length) root.append(h("p", { class: "note", text: notes.join(" ") }));
+  // phase 14: the order the sections unfold in when the sleeve opens (styles: .liner-panel.is-unfolding)
+  [...root.children].forEach((el, i) => el.style.setProperty("--i", String(i)));
   return root;
 }
 
