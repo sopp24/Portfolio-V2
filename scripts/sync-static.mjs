@@ -404,7 +404,8 @@ export async function moduleGraph(entry) {
   return [...seen.keys()].sort((a, b) => (b.startsWith("vendor/") - a.startsWith("vendor/")) || seen.get(a) - seen.get(b) || a.localeCompare(b));
 }
 async function preloadBlock() {
-  const app = await moduleGraph("src/main.js");
+  // (main.js imports app.js dynamically since phase 15, to request the shop's images first: app.js and its graph are still boot-critical)
+  const app = [...new Set([...(await moduleGraph("src/main.js")), ...(await moduleGraph("src/app.js"))])];
   const shop = (await moduleGraph("src/scene/world.js")).filter((f) => !app.includes(f));
   const list = (files) => files.map((f) => JSON.stringify(f)).join(", ");
   return [
@@ -418,8 +419,9 @@ async function preloadBlock() {
     "      // the baked shop's tier-independent files (its manifest and geometry, the paper decor's frame table), at low priority: they fill the",
     "      // network while the modules are evaluated and the 3D engine starts, instead of waiting for world.js to ask for them",
     "      if (files === app || /[?&]procedural/.test(location.search)) return;",
+    "      // (phase 15: the two small manifests at the normal priority: src/scene/prefetch.js reads shop.json to request the tier's images early)",
     "      var data = [\"assets/shop/shop.json\", \"assets/shop/shop.glb\", \"assets/sprites/decor/decor.json\"];",
-    "      for (var j = 0; j < data.length; j++) { var d = document.createElement(\"link\"); d.rel = \"preload\"; d.as = \"fetch\"; d.crossOrigin = \"anonymous\"; d.setAttribute(\"fetchpriority\", \"low\"); d.href = data[j]; document.head.appendChild(d); }",
+    "      for (var j = 0; j < data.length; j++) { var d = document.createElement(\"link\"); d.rel = \"preload\"; d.as = \"fetch\"; d.crossOrigin = \"anonymous\"; if (j === 1) d.setAttribute(\"fetchpriority\", \"low\"); d.href = data[j]; document.head.appendChild(d); }",
     "    })();",
     "  </script>"
   ].join("\n");

@@ -51,6 +51,7 @@ export async function boot() {
   const audio = createAudioEngine();
   const client = createShopkeeperClient({ endpoint: readEndpointFromDocument(), getLanguage });
   let world = null;
+  let pendingEntry = null;   // phase 15: Enter pressed on the intro before the 3D shop was ready ({ sound, direct })
   let inStore = false;
   let contextLost = false; // set when WebGL reports a lost context: the 3D store can no longer be re-entered without a reload
   let presentTimer = 0;
@@ -156,7 +157,7 @@ export async function boot() {
     directory.hide();
     setUnderlayInert(false);
     $("#skip-link").hidden = false;
-    if (!world) return;
+    if (!world) { if (!contextLost && supportsWebGL2()) intro.show({ returning: isReturningVisitor(), pending: true }); return; }   // (still loading: back to the intro)
     world.setPaused(false);
     if (inStore) {
       hud.setVisible(true); world.setActive(true);
@@ -197,17 +198,24 @@ export async function boot() {
     return;
   }
   intro.showLoading();
+  // phase 15: the intro is interactive at once, over the painted shopfront (the loading art becomes its backdrop) while the 3D shop is
+  // built behind it; an Enter pressed before it is ready is queued (the buttons show the real progress) and goes on by itself
+  intro.backdrop();
+  intro.show({ returning: isReturningVisitor(), pending: true });
+  wireLanguage();
   try {
     const { createWorld } = await import("./scene/world.js");
+    const language = getLanguage();
     world = await createWorld({
-      canvas: $("#world"), projects: PROJECTS, categories: CATEGORIES, applications: APPLICATIONS, profile: PROFILE, language: getLanguage(),
+      canvas: $("#world"), projects: PROJECTS, categories: CATEGORIES, applications: APPLICATIONS, profile: PROFILE, language,
       onProgress: (p, key) => intro.progress(p, key)
     });
+    if (getLanguage() !== language) world.setLanguage(getLanguage());   // (switched on the intro while the shop was being built)
   } catch (error) {
     console.error("3D store failed to start", error);
     intro.hideLoading();
+    pendingEntry = null;
     showDirectory(t("loading.error"), { offerText: true });
-    wireLanguage();
     return;
   }
 
@@ -331,11 +339,19 @@ export async function boot() {
   function skipOpening() { if (world?.skipIntro?.()) { showSkip(false); sfx("click"); } }
   skipBtn?.addEventListener("click", skipOpening);
   let pendingDirect = false;
-  async function enterStore({ sound, direct = false }) {
+  async function enterStore({ sound, direct = false, queued = false }) {
     if (inStore || intro.getState() === "opening") return;
-    markVisited();
     // Audio starts only from this explicit click, and only if the visitor chose sound.
-    if (sound) { ensureAudio({ music: true }).catch(() => {}); }
+    if (!world) {
+      // phase 15: the 3D shop is still being built: the visit waits for it (the click's audio starts now, inside the gesture)
+      if (pendingEntry) return;
+      pendingEntry = { sound, direct };
+      if (sound) ensureAudio({ music: true }).catch(() => {});
+      intro.queue();
+      return;
+    }
+    markVisited();
+    if (sound && !queued) { ensureAudio({ music: true }).catch(() => {}); }
     intro.opening();
     pendingDirect = direct;
     world.openStore({ instant: direct || reducedMotion });
@@ -411,10 +427,10 @@ export async function boot() {
     });
     for (const el of $$("[data-lang]")) el.setAttribute("aria-pressed", String(el.dataset.lang === getLanguage()));
   }
-  wireLanguage();
-
-  intro.hideLoading();
-  intro.show({ returning: isReturningVisitor() });
+  // the 3D street takes over from the painted one (the intro stays as it is: it was already up, or the 2D collection is open)
+  intro.ready();
+  if (pendingEntry && !directory.isVisible()) { const entry = pendingEntry; pendingEntry = null; enterStore({ ...entry, queued: true }); }
+  pendingEntry = null;
   // debug only: perfFloor() simulates the world's "perf-floor" event (used by scripts/a11y.mjs to audit the notice)
   if (params.get("debug")) { window.__store = { world, audio, client, perfFloor: (info) => onPerfFloor(info) }; }
   void L;

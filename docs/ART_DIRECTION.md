@@ -211,6 +211,16 @@ They walk past in profile and turn through three-quarter drawings (front when co
   a yellow gouache stroke under the liner headings. Text contrast stays AA; `prefers-contrast` and forced colours fall back to plain
   high-contrast panels.
 
+### 6.8 Phase 15: a verso you can read, sleeves that invite the hand, a passer-by who talks
+- **The verso reads at the default in-hand size** (laptop 1280x720 and phone 390x844) without zooming: the title in big display
+  letters, one punchy summary (the data's `short`) in large type beside a bar of the project's colour, then labelled rows (my role: its
+  first sentence; skills: the first three; year or "to confirm"; the crate), and a dark footer inviting to the full notes ("Read the
+  notes"). Laid out at the largest scale that fits (a one-line title leaves room: everything grows). Covers unchanged.
+- **A sleeve you can take** rises a little out of the stack and leans towards you on its bottom edge, and its cover warms as if it caught
+  the light (no outline, no icon); the cursor becomes an open hand. **Put back**, it settles: a small dip and a wobble (not under reduced
+  motion).
+- **The walk-in talks** (see `docs/CHARACTERS.md`): a few words, a real crate worth a look, a polite goodbye.
+
 ## 7. Definition of done (visual)
 
 - Side-by-side with the owner's target renders (`images/35, 27, 28, 30`), the shopkeeper shows the same outfit, finish and silhouette at the hero zoom (chat focus) and still reads well at shop distance; the faces are original. The customers read at shop distance (denim jacket + check shirt + red-panel sneakers; mustard blazer + white tank + light jeans + big curly hair).

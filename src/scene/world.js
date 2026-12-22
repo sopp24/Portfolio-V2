@@ -24,7 +24,7 @@ import { buildDressing } from "./dressing.js";
 import { createPostFX, precompilePostFX, loadExtraPasses, markCrisp, markNoInk } from "./postfx.js";
 import { createInteraction } from "./interaction.js";
 import { createFloorReflection } from "./reflection.js";
-import { loadBakedShop, fetchBakedShop, loadShopTexture, captureShopProbe } from "./shop.js";
+import { loadBakedShop, fetchBakedShop, loadShopTexture, createShopProbeCapture } from "./shop.js";
 import { buildGreenery, GREENERY_COLLIDERS } from "./greenery.js";
 import { addContactShadow } from "./kit.js";
 import { createLookControls } from "../controls/look.js";
@@ -99,14 +99,16 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // paper decor's atlas (greenery.js: the ivy, window boxes and street trees of the intro shot).
   const shopFiles = useBaked ? fetchBakedShop(quality, { onProgress: (f) => { steps.net = Math.max(steps.net, f); report(); } }) : null;
   shopFiles?.catch(() => {});
-  if (!CHARS_3D) for (const id of ["shopkeeper", "visitor-a", "visitor-b"]) loadSheet(id, { low: quality.id === "low" }).catch(() => {});
+  const captureShots = !!new URLSearchParams(location.search).get("capture");
+  // phase 15: the cast's sheets are fetched after the intro is up (loadPeople), not with the shop's files (they shared the slow link with them)
+  if (!CHARS_3D && captureShots) for (const id of ["shopkeeper", "visitor-a", "visitor-b"]) loadSheet(id, { low: quality.id === "low" }).catch(() => {});
   const greeneryReady = buildGreenery({ quality, exterior: useBaked });
   greeneryReady.catch(() => {});
 
   // --------------------------------------------------------------------------------- renderer
   // `?capture=1` = deterministic frames for screenshots/tests: keep the drawing buffer and freeze the adaptive governor (a software
   // renderer would otherwise lower the pixel ratio / tier mid-capture and make every screenshot a different quality).
-  const captureMode = !!new URLSearchParams(location.search).get("capture");
+  const captureMode = captureShots;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance", alpha: false, stencil: false, preserveDrawingBuffer: captureMode });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   // Tone mapping + grade live in ONE custom pass (postfx.js: colour-preserving "Neutral" shoulder + filmic grade); the renderer itself
@@ -135,7 +137,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   };
   progress("renderer");
 
-  const materials = createMaterials(quality, () => progress("materials"));
+  const materials = createMaterials(quality, () => progress("materials"), { quick: useBaked });   // (full-size textures: introJobs below)
   ctx.materials = materials;
   await nextFrame();
 
@@ -248,8 +250,10 @@ export async function createWorld({ canvas, projects, categories, applications, 
   progress("props");
   await nextFrame();
 
-  const shopkeeper = await buildShopkeeper(ctx);
-  const customers = await buildCustomers(ctx);
+  // phase 15: the shopkeeper and the customers join after the intro is up (loadPeople, below): behind the closed shopfront they are not
+  // needed for the first view, and their drawings were ~330 KB of the slow link before it. ?capture=1 keeps them in the load.
+  let shopkeeper = null, customers = null;
+  if (captureShots) { shopkeeper = await buildShopkeeper(ctx); customers = await buildCustomers(ctx); }
   progress("people");
 
   const staticRoot = new THREE.Group();
@@ -262,18 +266,28 @@ export async function createWorld({ canvas, projects, categories, applications, 
   progress("lighting");
   // Baked shop: the image-based light of everything dynamic is the lit shop itself (one cube capture, lights and neon on), not the daylight
   // stand-in; the street outside keeps the daylight one.
-  let shopProbe = null;
+  // phase 15: captured while the intro is on screen (one cube face per idle task, startShopProbe below), not in the load: the closed
+  // shop seen from the street does not need it, and it was ~6 s of a slow phone's CPU before the intro. Entering finishes it at once.
+  let shopProbe = null, shopProbeJob = null;
   const PROBE_AT = baked?.anchor("probe") || new THREE.Vector3(ISLAND.cx, 1.3, .2);
+  const applyShopProbe = (texture) => {
+    shopProbe = texture;
+    if (!texture) return;
+    scene.environment = texture;
+    materials.applyEnvironment?.(texture);
+    room.exterior?.traverse((o) => { if (o.material?.isMeshStandardMaterial) o.material.envMap = dayEnvironment; });
+    baked.setExteriorEnvironment(dayEnvironment);
+    if (!probeTexture) probeTexture = texture;   // (the floor's room probe: captureRoomProbe)
+  };
   if (baked) {
-    lighting.setShopLights(true, true); lighting.setNeon(true, true);
-    shopProbe = captureShopProbe(renderer, scene, PROBE_AT, { size: quality.envSize || 128, hide: [lighting.dust, lighting.shafts].filter(Boolean) });
-    if (shopProbe) {
-      scene.environment = shopProbe;
-      materials.applyEnvironment?.(shopProbe);
-      room.exterior?.traverse((o) => { if (o.material?.isMeshStandardMaterial) o.material.envMap = dayEnvironment; });
-      baked.setExteriorEnvironment(dayEnvironment);
-    }
+    let saved = null;
+    shopProbeJob = createShopProbeCapture(renderer, scene, PROBE_AT, {
+      size: quality.envSize || 128, hide: [lighting.dust, lighting.shafts].filter(Boolean),
+      before: () => { saved = lighting.getLevels(); lighting.setShopLights(true, true); lighting.setNeon(true, true); },
+      after: () => lighting.setLevels(saved)
+    });
   }
+  const finishShopProbe = () => { if (!shopProbeJob) return; const job = shopProbeJob; shopProbeJob = null; applyShopProbe(job.finish()); };
 
   const records = [...gondola.records, ...about.records];
   const apps = rack.cards;
@@ -283,8 +297,9 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // The mirror pass leaves out what only produced milky veils or cost triangles: the floor itself, light shafts, dust, the ceiling sheet (the
   // fixtures and sign wires hanging from it smeared into horizontal streaks) and the characters (3 skinned meshes re-drawn for a blur).
   const ceilingSheet = scene.children.find((o) => o.isMesh && o.material?.name === "ceilingSky");
-  const characterRoots = [shopkeeper?.root, ...(Array.isArray(customers) ? customers.map((c) => c.char?.root || c.root) : [])].filter(Boolean);
-  const reflection = createFloorReflection({ renderer, scene, camera, material: baked?.materials.get("floor") || materials.floor, hide: [room.floor, baked?.floor, lighting.shafts, lighting.dust, ceilingSheet, ...characterRoots].filter(Boolean), scale: quality.reflScale ?? .5 });
+  const characterRootsOf = (keeper, list) => [keeper?.root, ...(Array.isArray(list) ? list.map((c) => c.char?.root || c.root) : [])].filter(Boolean);
+  const reflectionHide = [room.floor, baked?.floor, lighting.shafts, lighting.dust, ceilingSheet, ...characterRootsOf(shopkeeper, customers)].filter(Boolean);
+  const reflection = createFloorReflection({ renderer, scene, camera, material: baked?.materials.get("floor") || materials.floor, hide: reflectionHide, scale: quality.reflScale ?? .5 });
   reflection.setEnabled(!!quality.reflections);
   // --------------------------------------------------------------------------------- post + controls + interaction
   await loadExtraPasses(quality);   // (high tier only: GTAO / depth of field, a separate vendored bundle)
@@ -305,7 +320,8 @@ export async function createWorld({ canvas, projects, categories, applications, 
   let nav = "fixed";
   let navBlend = null;        // a short camera blend when the mode changes inside the shop
   let apiRef = null;          // the public API (below): the environment exposes its colliders there (getColliders)
-  const walkBlockers = (Array.isArray(customers) ? customers : []).map((c) => c?.char?.root || c?.root).filter(Boolean);
+  const blockersOf = (list) => (Array.isArray(list) ? list : []).map((c) => c?.char?.root || c?.root).filter(Boolean);
+  const walkBlockers = blockersOf(customers);   // (late customers join it: loadPeople)
   const walkTmp = new THREE.Vector3();
   const walk = createWalkControls({
     camera, canvas, reducedMotion,
@@ -382,8 +398,11 @@ export async function createWorld({ canvas, projects, categories, applications, 
   scene.traverse((o) => { if (o.isMesh && o.material && !o.userData.pick) o.frustumCulled = o.frustumCulled; });
   // (without KHR_parallel_shader_compile, compileAsync is the same blocking compile plus a console warning: compile() directly)
   const parallelCompile = !!renderer.getContext().getExtension("KHR_parallel_shader_compile");
+  // phase 15: without parallel compilation, the up-front compile of EVERY program blocked the load for seconds on a slow device (most of
+  // them for the inside of the shop): the first frame compiles what the street view shows, the rest is compiled in pieces while the intro
+  // is on screen (introJobs: compileRest) and is ready before the doors open. ?capture=1 keeps the full compile.
   if (parallelCompile) { try { await renderer.compileAsync(scene, camera); } catch { renderer.compile(scene, camera); } }
-  else renderer.compile(scene, camera);
+  else if (captureMode) renderer.compile(scene, camera);
   progress("shaders");
 
   // --------------------------------------------------------------------------------- state machine: intro / open
@@ -493,6 +512,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
 
   function openStore({ instant = false } = {}) {
     if (state.open || state.transition) return;
+    finishShopProbe();   // (normally done during the intro already)
     state.open = true;
     interaction.setActive(false);
     cues.length = 0;
@@ -616,7 +636,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // Room probe (tiers with quality.probe): ONE cube capture of the lit shop from the middle of the island, prefiltered like the daylight
   // environment (same size, so it shares its shader constants), then sampled by the floor along box-projected reflection rays.
   // About seven renders once, after arrival; nothing per frame.
-  let probeAt = Infinity, probeTexture = shopProbe;   // (baked shop: the probe captured at load serves the floor too)
+  let probeAt = Infinity, probeTexture = shopProbe;   // (baked shop: the shop probe serves the floor too: applyShopProbe)
   const PROBE_POS = PROBE_AT;
   function captureRoomProbe() {
     probeAt = Infinity;
@@ -772,10 +792,11 @@ export async function createWorld({ canvas, projects, categories, applications, 
     canEnableEffect: () => paintOffByGovernor && !!postfx.state.paintPass && !postfx.state.paintPass.enabled,
     enableEffect: () => { postfx.state.paintPass.enabled = true; paintOffByGovernor = false; emit("quality", { reason: "effect", tier: quality.id, ratio, paint: true }); }
   });
-  let lastDecision = null;
+  let lastDecision = null, skipSample = 0;
   function adapt(dt) {
     lastDecision = null;
     if (captureMode) return;
+    if (skipSample > 0) { skipSample--; return; }              // a frame after a probe render (startShopProbe): not a sign of a slow device
     if (state.transition && state.transition.t < 0) return;   // waiting on the doors: nothing is being rendered at full cost yet
     if (capped) return;                                       // a 30 fps frame of a view at rest (frame): not a sign of a slow device
     lastDecision = governor.sample(dt);
@@ -901,12 +922,58 @@ export async function createWorld({ canvas, projects, categories, applications, 
   if (greeneryOnTime) {
     loadGreenery();
     await greeneryReady.catch(() => null);
-    if (greenery) { try { if (parallelCompile) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera); } catch { /* compiled on first use */ } }
+    if (greenery) { try { if (parallelCompile) await renderer.compileAsync(scene, camera); else if (captureMode) renderer.compile(scene, camera); } catch { /* compiled on first use (phase 15: the first frame, without parallel compilation) */ } }
   }
   progress("ready");
   onProgress(1, "ready");
   clock.start();
   frame();
+  // phase 15: what the closed shopfront does not need runs while the intro is on screen, one piece per idle task: the full-size procedural
+  // textures (createMaterials quick), then the shop probe (one cube face per task). The governor skips the frames right after each piece
+  // (a long task is not a slow device). Entering finishes the probe at once (openStore); the textures go on in the background.
+  const introJobs = [...materials.upgradeTextures()];
+  if (!parallelCompile && !captureMode) {
+    // compileRest: the scene's programs, a few top-level objects per task (compile(object, camera, scene) takes the lights from the scene;
+    // an object holding lights is left to its first frame: three would count its lights twice and compile the wrong variants)
+    const holdsLight = (o) => { let found = false; o.traverse((c) => { if (c.isLight) found = true; }); return found; };
+    const parts = scene.children.filter((o) => !o.isLight && !holdsLight(o));
+    for (let i = 0; i < parts.length; i += 6) {
+      const chunk = parts.slice(i, i + 6);
+      introJobs.push(() => { for (const o of chunk) if (o.parent === scene) { try { renderer.compile(o, camera, scene); } catch { /* compiled on first use */ } } });
+    }
+  }
+  if (shopProbeJob) for (let i = 0; i < 7; i++) introJobs.push(() => { if (!shopProbeJob) return; const t = shopProbeJob.step(); if (shopProbeJob.done) { shopProbeJob = null; applyShopProbe(t); } });
+  const runIntroJobs = () => {
+    if (disposed || !introJobs.length) return;
+    if (paused || document.hidden) { setTimeout(runIntroJobs, 500); return; }
+    try { introJobs.shift()(); } catch (error) { console.warn("Deferred build step failed.", error); }
+    skipSample = 2;
+    idle(runIntroJobs);
+  };
+  if (captureMode) while (introJobs.length) introJobs.shift()();   // (?capture=1: screenshots are taken from a finished shop)
+  // the cast (see "people" above): built on a staging list of pick roots, then bound the way createInteraction binds those it starts with
+  // (rest pose for the hover, the speech bubbles' paper sound), so nothing half-built is ever raycast or updated
+  const loadPeople = async () => {
+    if (captureShots || disposed) return;
+    const stage = { ...ctx, pickRoots: [] };
+    let keeper = null, list = null;
+    try { keeper = await buildShopkeeper(stage); list = await buildCustomers(stage); } catch (error) { console.warn("Characters unavailable.", error); }
+    if (disposed) return;
+    for (const root of stage.pickRoots) {
+      if (!root.userData.home) root.userData.home = { position: root.position.clone(), quaternion: root.quaternion.clone(), scale: root.scale.clone() };
+      root.userData.hover = 0;
+      root.userData.talk?.bind?.({ sound: (name) => emit("sound", name) });
+      ctx.pickRoots.push(root);
+    }
+    reflectionHide.push(...characterRootsOf(keeper, list));
+    walkBlockers.push(...blockersOf(list));
+    applyDetailBudget(scene, quality);
+    markInkMasks();
+    shopkeeper = keeper; customers = list;
+  };
+  setTimeout(() => { loadPeople(); }, 200);
+
+  setTimeout(() => idle(runIntroJobs), 400);
 
   // --------------------------------------------------------------------------------- public API
   const api = {
@@ -1021,7 +1088,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
       document.removeEventListener("visibilitychange", onVisibility);
       canvas.removeEventListener("webglcontextlost", onContextLost);
       interaction.destroy(); look.destroy(); walk.destroy(); postfx.dispose(); prebuilt?.postfx.dispose();
-      greenery?.dispose();
+      greenery?.dispose(); shopProbeJob?.dispose();
       disposeObject(scene);
       materials.dispose();
       renderer.dispose();

@@ -21,6 +21,7 @@ import { createCanvas } from "./util.js";
 import { FONT } from "./artwork.js";
 import { installCourtyard } from "./courtyard.js";
 import { BACK_WINDOW, ROOM } from "./layout.js";
+import { shopFiles } from "./prefetch.js";
 
 const BASE = new URL("../../assets/shop/", import.meta.url);
 
@@ -291,7 +292,7 @@ const MAPS_VOLUME = THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradianc
  */
 // textures of meshes hidden from the start, fetched only if they are ever shown (the plane tree's 3D leaf masses: world.js shows them, and
 // loads their texture with loadShopTexture, only when the painted decor atlas fails)
-const DEFERRED_TEXTURES = new Set(["x-leaves"]);
+// (DEFERRED_TEXTURES and the file list live in prefetch.js since phase 15: main.js requests the same images at once)
 export function loadShopTexture(name) {
   return loadTexture(new THREE.TextureLoader(), new URL(`tex/${name}.jpg`, BASE).href, { srgb: true, anisotropy: 1 });
 }
@@ -306,31 +307,21 @@ export function fetchBakedShop(quality, { onProgress = () => {} } = {}) {
     const gltfLoader = new GLTFLoader();
     gltfLoader.setMeshoptDecoder(MeshoptDecoder);
     const texLoader = new THREE.TextureLoader();
-    const lmFile = manifest.lightmap.files[low ? "1024" : "2048"] || manifest.lightmap.files["1024"];
-    const lowSet = new Set(manifest.textures.low || []);
-    const texUrl = (name) => new URL(`${manifest.textures.dir}/${name}${low && lowSet.has(name) ? manifest.textures.lowSuffix : ""}.jpg`, BASE).href;
-    const extDef = manifest.lightmapExt || null;
-    const extFile = extDef ? extDef.files[low ? "512" : "1024"] || extDef.files["1024"] : null;
-    const volDef = manifest.volume || null;
     const loadImage = (url) => new Promise((resolve, reject) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = url; });
-    // textures used by the materials (normal / roughness maps are skipped on the low tier)
-    const wanted = new Map();
-    for (const def of Object.values(manifest.materials)) {
-      for (const key of ["map", "normalMap", "roughnessMap", "emissiveMap"]) {
-        if (!def[key] || (low && (key === "normalMap" || key === "roughnessMap")) || DEFERRED_TEXTURES.has(def[key])) continue;
-        wanted.set(def[key], key === "map" || key === "emissiveMap");
-      }
-    }
-    prog.total = 3 + (manifest.sky ? 1 : 0) + wanted.size;
+    // the files of this tier (prefetch.js, shared with main.js's early requests): textures used by the materials (normal / roughness maps
+    // are skipped on the low tier)
+    const f = shopFiles(manifest, low);
+    const wanted = f.textures;
+    prog.total = 3 + (f.sky ? 1 : 0) + wanted.size;
     const textures = new Map();
     const [gltf, lightMap, extLightMap, volImage, skyMap] = await Promise.all([
       MeshoptDecoder.ready.then(() => gltfLoader.loadAsync(new URL(manifest.glb, BASE).href, (e) => { if (e.total > 0) { prog.glb = e.loaded / e.total; report(); } })).then((v) => { prog.glb = 1; report(); return v; }),
-      loadTexture(texLoader, new URL(lmFile, BASE).href, { srgb: true, anisotropy: 1, channel: 1 }).then(done),
-      extFile ? loadTexture(texLoader, new URL(extFile, BASE).href, { srgb: true, anisotropy: 1, channel: 1 }).catch(() => null).then(done) : done(null),
-      volDef ? loadImage(new URL(volDef.file, BASE).href).catch(() => null).then(done) : done(null),
-      manifest.sky ? loadTexture(texLoader, texUrl(manifest.sky.map), { srgb: true, anisotropy: 1 }).catch(() => null).then(done) : null,
-      ...[...wanted].map(async ([name, srgb]) => {
-        try { textures.set(name, await loadTexture(texLoader, texUrl(name), { srgb, anisotropy: quality.anisotropy })); } catch (error) { console.warn("shop texture", name, error); }
+      loadTexture(texLoader, f.lightmap, { srgb: true, anisotropy: 1, channel: 1 }).then(done),
+      f.extLightmap ? loadTexture(texLoader, f.extLightmap, { srgb: true, anisotropy: 1, channel: 1 }).catch(() => null).then(done) : done(null),
+      f.volume ? loadImage(f.volume).catch(() => null).then(done) : done(null),
+      f.sky ? loadTexture(texLoader, f.sky, { srgb: true, anisotropy: 1 }).catch(() => null).then(done) : null,
+      ...[...wanted].map(async ([name, { url, srgb }]) => {
+        try { textures.set(name, await loadTexture(texLoader, url, { srgb, anisotropy: quality.anisotropy })); } catch (error) { console.warn("shop texture", name, error); }
         done();
       })
     ]);
@@ -520,6 +511,54 @@ export async function loadBakedShop(ctx, { files = null, onProgress = () => {} }
     setEnvironment(texture) { for (const m of lit) if (!m.userData.exterior) m.envMap = texture; },
     // the outside reflects the daylight environment, not the shop's interior probe
     setExteriorEnvironment(texture) { for (const m of lit) if (m.userData.exterior) m.envMap = texture; }
+  };
+}
+
+// Phase 15: the same capture spread over several tasks (one cube face per step(), then the prefilter), so it can run while the intro is
+// on screen instead of in the load (it cost ~6 s of a slow phone's CPU there). before() / after() wrap every render (the lights on for
+// it, then back). step() returns the texture once done (null before); finish() runs what is left at once.
+export function createShopProbeCapture(renderer, scene, position, { size = 128, hide = [], before = () => {}, after = () => {} } = {}) {
+  const cube = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
+  const cubeCamera = new THREE.CubeCamera(.05, 40, cube);
+  cubeCamera.position.copy(position);
+  cubeCamera.updateMatrixWorld(true);
+  if (cubeCamera.coordinateSystem !== renderer.coordinateSystem) { cubeCamera.coordinateSystem = renderer.coordinateSystem; cubeCamera.updateCoordinateSystem(); }
+  let face = 0, texture = null, failed = false;
+  const run = (fn) => {
+    const was = hide.map((o) => o.visible);
+    hide.forEach((o) => { o.visible = false; });
+    const target = renderer.getRenderTarget(), activeFace = renderer.getActiveCubeFace(), level = renderer.getActiveMipmapLevel();
+    const shadowAuto = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    before();
+    try { fn(); } catch (error) { failed = true; console.warn("Shop probe unavailable.", error); }
+    finally {
+      after();
+      renderer.setRenderTarget(target, activeFace, level);
+      renderer.shadowMap.autoUpdate = shadowAuto;
+      hide.forEach((o, i) => { o.visible = was[i]; });
+    }
+  };
+  const step = () => {
+    if (texture || failed) return texture;
+    if (face < 6) {
+      const f = face++;
+      run(() => { renderer.setRenderTarget(cube, f); renderer.render(scene, cubeCamera.children[f]); });
+      return null;
+    }
+    run(() => {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      texture = pmrem.fromCubemap(cube.texture).texture;
+      pmrem.dispose();
+    });
+    cube.dispose();
+    return texture;
+  };
+  return {
+    step,
+    finish() { while (!texture && !failed) step(); return texture; },
+    get done() { return !!texture || failed; },
+    dispose() { cube.dispose(); texture?.dispose(); }
   };
 }
 

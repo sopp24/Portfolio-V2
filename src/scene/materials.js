@@ -41,24 +41,37 @@ export function makeNeonMaterial(hex, base = 3, { map = null } = {}) {
   return material;
 }
 
-export function createMaterials(quality, onStep = () => {}) {
+// quick (phase 15, the baked shop): every procedural set is first made at 128 px (the closed shop is only seen through its windows from the
+// street), and m.upgradeTextures() returns one job per set that repaints it at full size into the SAME textures (dispose + new image: no
+// material or shader changes); world.js runs them in idle tasks while the intro is on screen. They were ~3 s of a slow phone's load.
+export function createMaterials(quality, onStep = () => {}, { quick = false } = {}) {
   const T = quality.textureSize;
   const A = quality.anisotropy;
   const glossy = quality.id !== "low"; // clearcoat costs an extra BRDF lobe per light: low tier uses plain standard materials
   const tick = (label) => onStep(label);
   const gloss = (options, coat = {}) => (glossy ? physical({ ...options, ...coat }) : standard(options));
 
-  const oak = woodSet(T, { seed: 3, tones: ["#6b3f1d", "#c98f50"], boards: 4, knots: 3, name: "oak" }); tick("wood");
-  const pine = woodSet(T, { seed: 9, tones: ["#cf9d62", "#efd09a"], boards: 5, knots: 4, name: "pine", grainContrast: .8 }); tick("wood");
-  const plaster = plasterSet(T, { seed: 11 }); tick("plaster");
-  const floor = tileFloorSet(T, { seed: 23, tiles: 8 }); tick("floor");
-  const sponge = spongeSet(Math.min(T, 512), 17);
-  const tile = ceilingTileSet(Math.min(T, 512), { seed: 31 }); tick("ceiling");
-  const metal = brushedMetalSet(Math.min(T, 512), { seed: 41 });
-  const cardboard = cardboardSet(Math.min(T, 512), { seed: 51 });
-  const fabric = fabricSet(Math.min(T, 512), { seed: 61 });
-  const rubber = rubberSet(Math.min(T, 256), { seed: 71 });
-  const pavement = pavementSet(Math.min(T, 512), { seed: 81 }); tick("props");
+  const recipes = {
+    oak: (n) => woodSet(n(T), { seed: 3, tones: ["#6b3f1d", "#c98f50"], boards: 4, knots: 3, name: "oak" }),
+    pine: (n) => woodSet(n(T), { seed: 9, tones: ["#cf9d62", "#efd09a"], boards: 5, knots: 4, name: "pine", grainContrast: .8 }),
+    plaster: (n) => plasterSet(n(T), { seed: 11 }),
+    floor: (n) => tileFloorSet(n(T), { seed: 23, tiles: 8 }),
+    sponge: (n) => spongeSet(n(Math.min(T, 512)), 17),
+    tile: (n) => ceilingTileSet(n(Math.min(T, 512)), { seed: 31 }),
+    metal: (n) => brushedMetalSet(n(Math.min(T, 512)), { seed: 41 }),
+    cardboard: (n) => cardboardSet(n(Math.min(T, 512)), { seed: 51 }),
+    fabric: (n) => fabricSet(n(Math.min(T, 512)), { seed: 61 }),
+    rubber: (n) => rubberSet(n(Math.min(T, 256)), { seed: 71 }),
+    pavement: (n) => pavementSet(n(Math.min(T, 512)), { seed: 81 })
+  };
+  const first = quick ? (size) => Math.min(size, 128) : (size) => size;
+  const sets = {};
+  for (const [key, make] of Object.entries(recipes)) {
+    sets[key] = make(first);
+    if (key === "oak" || key === "pine") tick("wood"); else if (key === "plaster") tick("plaster"); else if (key === "floor") tick("floor");
+    else if (key === "tile") tick("ceiling"); else if (key === "pavement") tick("props");
+  }
+  const { oak, pine, plaster, floor, sponge, tile, metal, cardboard, fabric, rubber, pavement } = sets;
 
   for (const set of [oak, pine, plaster, floor, sponge, tile, metal, cardboard, fabric, rubber, pavement]) {
     for (const t of Object.values(set)) t.anisotropy = A;
@@ -207,6 +220,17 @@ export function createMaterials(quality, onStep = () => {}) {
       material.envMap = texture; material.envMapIntensity = intensity; material.needsUpdate = true;
     }
   };
+
+  m.upgradeTextures = () => (quick ? Object.keys(recipes).map((key) => () => {
+    const fresh = recipes[key]((size) => size);
+    for (const [slot, texture] of Object.entries(sets[key])) {
+      const next = fresh[slot];
+      if (!next || !texture?.isTexture) continue;
+      texture.dispose();                       // (frees the 128 px upload: the next use allocates at the new size)
+      texture.image = next.image;
+      texture.needsUpdate = true;
+    }
+  }) : []);
 
   m.dispose = () => {
     for (const set of [oak, pine, plaster, floor, sponge, tile, metal, cardboard, fabric, rubber, pavement]) {

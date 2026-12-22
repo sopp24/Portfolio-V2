@@ -12,7 +12,7 @@ import {
   createRng, buildNavGraph, spotsFromColliders, createSpotBook, createShopper, keeperNext, insideBox, yawOf, turnToward,
   createWalkIn, createMeeting, createNotice, createGroove, WALKIN
 } from "./behavior-core.js";
-import { buildTalkLines, createTalkBook, resolveLine, lineTimes, walkedAway, TALK } from "./talk-core.js";
+import { buildTalkLines, createTalkBook, createWalkInTalkBook, resolveLine, lineTimes, walkedAway, TALK } from "./talk-core.js";
 import { createBubble } from "./bubble.js";
 import { labelOf } from "./layout.js";
 import { translate } from "../core/i18n.js";
@@ -454,6 +454,10 @@ function buildDrawnCustomers(ctx, ca, cb) {
     list.push(w);
     for (const cu of list) if (cu !== w) { cu.env.others.push(w.pos); w.others.push(cu.pos); }
     list.life.walkIn = w;
+    // phase 15: talkable too (a few words, a real crate worth a look; talked to again, a polite goodbye and it goes)
+    w.talkBook = list.talk.bookFor();
+    w.proxy = addWalkInProxy(ctx, w);
+    w.proxy.userData.talk = list.talk.handle(w);
   }
   for (const cu of list) cu.char.root.userData.shop = list.life;    // debugging / tests/visual: the shop's shared life (the meeting, the door)
   return list;
@@ -465,7 +469,8 @@ function buildDrawnCustomers(ctx, ca, cb) {
 // Every few minutes (seeded, one at a time) a passer-by comes in from the street (behavior-core.js createWalkIn): walks along the pavement,
 // pushes the door (it swings open, the bell rings), browses a rack or two (the same spots, reservations and manners as the regulars: it
 // yields to them and to the visitor), sometimes buys a record (walks to the counter; the shopkeeper turns to it, takes the record, slips it
-// into a bag, rings it up and waves), then leaves through the door and walks off down the street. Not talkable. Its sheet
+// into a bag, rings it up and waves), then leaves through the door and walks off down the street. Phase 15: talkable while it browses
+// (createTalk below: a greeting, a real crate worth a look; talked to again, a polite goodbye and it leaves). Its sheet
 // (assets/sprites/characters/walkin-a) is loaded a few seconds after the visitor is in the shop, never before the first paint.
 const WALKIN_LIFE = { id: "walkin-a", seed: 31, scale: 0.97, digFps: 1.9, loadAfter: 4 };
 // where it pays: in front of the counter's left end (beside the line from the visitor's home to the shopkeeper), facing him
@@ -496,6 +501,16 @@ function buildWalkIn(ctx, { graph, spots, book, colliders }) {
   SHOP_LIFE.walkIn = api;
   return w;
 }
+// its pick proxy (kind "customer", id "customer-w"): it only answers the pointer while the walk-in can be talked to (inside, browsing,
+// away from the doorway: it never stops to chat in the way) or is talking; otherwise rays go through it
+function addWalkInProxy(ctx, w) {
+  const proxy = addCustomerProxy(ctx, w.root, "w");
+  const hit = THREE.Mesh.prototype.raycast;
+  proxy.raycast = function (raycaster, hits) {
+    if (w.root.visible && w.cutout && (w.api.state.talking || w.api.talkable())) hit.call(this, raycaster, hits);
+  };
+  return proxy;
+}
 function loadWalkIn(w) {
   w.loading = loadCutout(WALKIN_LIFE.id, w.ctx, { name: "customer-walkin", pull: 0.3, defaultPose: "stand0" }).then((cut) => {
     if (!cut) return;
@@ -506,11 +521,12 @@ function loadWalkIn(w) {
 }
 // the street's daylight on the card outside, the shop's warm light inside (eased across the doorway)
 const STREET_TINT = [1.0, 0.99, 0.96];
-function updateWalkIn(w, life, player, dt, elapsed) {
+function updateWalkIn(w, life, player, dt, elapsed, talk) {
   if (!w.cutout && !w.loading && player) { w.loadIn -= dt; if (w.loadIn <= 0) loadWalkIn(w); }
   w.env.player = player; w.env.active = !!player; w.env.ready = !!w.cutout;
   const st = w.api.update(dt, w.env);
   const ev = w.api.events;
+  for (let i = 0; i < ev.length; i++) if (ev[i] === "spawn") w.talkBook?.reset();     // a new visit: it greets the visitor again
   w.root.visible = st.visible && !!w.cutout;
   w.root.position.set(st.visible ? st.x : 99, 0, st.visible ? st.z : 99);
   // what the regulars see of it: inside only
@@ -525,8 +541,9 @@ function updateWalkIn(w, life, player, dt, elapsed) {
     for (let i = 0; i < 3; i++) w.tint[i] = SHOP_TINT[i] + (STREET_TINT[i] - SHOP_TINT[i]) * out;
     c.setTint(w.tint);
   }
-  showAct(w, st, dt, elapsed, false);
-  c.setFace(driveFace(w.face, dt, elapsed, false));
+  const speaking = !!talk?.speaking(w);
+  showAct(w, st, dt, elapsed, speaking);
+  c.setFace(driveFace(w.face, dt, elapsed, speaking));
   c.update(dt);
 }
 
@@ -582,13 +599,19 @@ function addCustomerProxy(ctx, root, key) {
   ctx.pickRoots.push(proxy);
   return proxy;
 }
-const TALK_SEEDS = { a: 131, b: 257 };
+const TALK_SEEDS = { a: 131, b: 257, w: 389 };
 const HEAD_Y = 1.6;     // m above the feet (before the customer's scale): the bubble's tail points beside the head
 function createTalk(ctx, list) {
   const bubble = createBubble({ reducedMotion: !!ctx.reducedMotion });
   ctx.scene.add(bubble.root);
   const pools = buildTalkLines({ projects: PROJECTS, categories: CATEGORIES, applications: APPLICATIONS, binLabel: labelOf });
   for (const cu of list) cu.talkBook = createTalkBook(pools[cu.key] || pools.a, createRng(TALK_SEEDS[cu.key] || 7));
+  // the regulars talk through their shopper (behavior-core.js createShopper); the walk-in (phase 15) through its own api (createWalkIn),
+  // which also says whether it can be talked to now and sends it on its way after a goodbye
+  const engage = (cu, x, z) => (cu.walkIn ? cu.api.engage(x, z) : cu.shopper.engage(x, z));
+  const disengage = (cu, leave) => (cu.walkIn ? cu.api.disengage({ leave }) : cu.shopper.disengage());
+  const facing = (cu) => (cu.walkIn ? cu.api.state.facing : cu.shopper.state.facing);
+  const canTalk = (cu) => (cu?.walkIn ? cu.api.state.talking || cu.api.talkable() : !!cu?.shopper);
   const s = { cu: null, lines: null, i: 0, phase: "off", t: 0, speak: 0, hold: 0, startDist: 0, lang: ctx.lang, sound: null };
   const cam = new THREE.Vector3(), anchor = new THREE.Vector3(), size = new THREE.Vector2();
   const lang = () => (ctx.lang === "en" ? "en" : "fr");
@@ -608,13 +631,16 @@ function createTalk(ctx, list) {
   }
   function distTo(cu) { return Math.hypot(cam.x - cu.pos.x, cam.z - cu.pos.z); }
   function open(cu) {
-    if (!cu?.shopper) return false;
     if (s.cu === cu && s.phase !== "closing") return advance();
+    if (!canTalk(cu)) return false;
     if (s.cu) finish();
     ctx.camera?.getWorldPosition(cam);
-    s.cu = cu; s.lines = cu.talkBook.next(); s.i = 0; s.phase = "turn"; s.t = 0;
+    const lines = cu.walkIn ? cu.talkBook.next({ tired: cu.api.talkedOut() }) : cu.talkBook.next();
+    if (!lines.length) return false;
+    if (cu.walkIn && !engage(cu, cam.x, cam.z)) return false;
+    s.cu = cu; s.lines = lines; s.i = 0; s.phase = "turn"; s.t = 0;
     s.startDist = distTo(cu);
-    cu.shopper.engage(cam.x, cam.z);
+    if (!cu.walkIn) engage(cu, cam.x, cam.z);
     return true;
   }
   function advance() {
@@ -631,7 +657,7 @@ function createTalk(ctx, list) {
     announce(null, "");
   }
   function finish() {
-    if (s.cu?.shopper) s.cu.shopper.disengage();
+    if (s.cu) disengage(s.cu, !!s.lines?.leave);
     s.cu = null; s.phase = "off"; s.lines = null;
     bubble.hide();
   }
@@ -640,11 +666,11 @@ function createTalk(ctx, list) {
     if (cu && camera) {
       camera.getWorldPosition(cam);
       s.t += dt;
-      if (s.phase !== "closing") cu.shopper.engage(cam.x, cam.z);     // keeps facing the visitor who moves round
+      if (s.phase !== "closing") engage(cu, cam.x, cam.z);            // keeps facing the visitor who moves round
       const away = walkedAway(distTo(cu), s.startDist);
       if (s.phase === "turn") {
         if (away) finish();
-        else if ((s.t > TALK.turnDelay && cu.shopper.state.facing) || s.t > 1.4) { say(); sound("bubble"); }
+        else if ((s.t > TALK.turnDelay && facing(cu)) || s.t > 1.4) { say(); sound("bubble"); }
       } else if (s.phase === "line") {
         if (lang() !== s.lang) say(true);                               // the visitor switched language mid-line
         if (away) close();
@@ -665,7 +691,9 @@ function createTalk(ctx, list) {
     /** Is this customer talking (the mouth moves)? */
     speaking: (cu) => s.cu === cu && s.phase === "line" && s.t < s.speak,
     isOpen: () => !!s.cu && s.phase !== "closing",
-    state: () => ({ who: s.cu?.key || null, phase: s.phase, line: s.i, lines: s.lines?.length || 0, text: bubble.state().text }),
+    state: () => ({ who: s.cu?.key || null, phase: s.phase, line: s.i, lines: s.lines?.length || 0, leave: !!s.lines?.leave, text: bubble.state().text }),
+    /** The walk-in's conversations (phase 15), from the same data pools. */
+    bookFor: () => createWalkInTalkBook(pools.w, createRng(TALK_SEEDS.w)),
     // the handle a customer's pick proxy carries (interaction.js)
     handle: (cu) => ({
       open: () => open(cu), advance, close,
@@ -709,7 +737,7 @@ function updateDrawnCustomers(customers, dt, elapsed) {
   // phase 13: B shows A a record now and then (called off when the visitor talks to one of them)
   life?.meeting?.update(dt, { player, busy: !!customers.talk?.isOpen() });
   for (const cu of customers) {
-    if (cu.walkIn) { updateWalkIn(cu, life, player, dt, elapsed); continue; }
+    if (cu.walkIn) { updateWalkIn(cu, life, player, dt, elapsed, customers.talk); continue; }
     const c = cu.cutout;
     const speaking = !!customers.talk?.speaking(cu);
     if (cu.shopper) {

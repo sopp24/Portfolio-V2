@@ -593,7 +593,11 @@ export const WALKIN = {
   buy: 0.6,
   payWait: 22,              // s at the counter waiting for the shopkeeper (busy with the visitor) before leaving without buying
   doorWait: 7,              // s the visitor may stand in the doorway before the walk-in turns back (coming in) / squeezes past (leaving)
-  exitMax: 40               // s from "leaving" to the door: then it walks out regardless of the visitor (round the furniture still)
+  exitMax: 40,              // s from "leaving" to the door: then it walks out regardless of the visitor (round the furniture still)
+  // phase 15, talking to it: only while it browses or walks to the counter, never within `talkClear` m of the doorway (it never stops
+  // to chat in the way in or out); after `talkMax` s of talking in one visit it excuses itself and leaves
+  talkClear: 1.6,
+  talkMax: 40
 };
 const STRIDE = 1.3;
 /**
@@ -608,7 +612,9 @@ export function createWalkIn({ id = "w", graph, spots, book, rng, pay = null, co
   const O = opts, D = O.door;
   const st = { id, mode: "away", t: range(rng, O.first[0], O.first[1]), modeT: 0, x: 99, z: 99, yaw: 0, act: "stand", phase: 0, v: 0, walked: 0,
     visible: false, inside: false, atDoor: false, wantsServe: false, serve: null, dir: 1, buys: false, visits: 1, cycles: 0, bought: 0,
-    wait: 0, laneX: D.x, leg: 0, after: 0, knocked: false, retries: 0 };
+    wait: 0, laneX: D.x, leg: 0, after: 0, knocked: false, retries: 0,
+    // phase 15: talking to the visitor (engaged: its shopper part stands still facing them), how long this visit, leaving after a talk
+    talking: false, talkT: 0, facing: false, leaveAfterTalk: false };
   const events = [];
   let shopper = null;
   const inEnv = { player: null, others: null };
@@ -659,6 +665,10 @@ export function createWalkIn({ id = "w", graph, spots, book, rng, pay = null, co
     return best;
   }
   let lastPlayer = null;
+  function talkable() {
+    return !!shopper && (st.mode === "browse" || st.mode === "to-counter") && !st.leaveAfterTalk &&
+      Math.hypot(st.x - D.x, st.z - D.zIn) > (O.talkClear ?? 1.6);
+  }
 
   function update(dt, env = {}) {
     dt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
@@ -714,7 +724,10 @@ export function createWalkIn({ id = "w", graph, spots, book, rng, pay = null, co
         inEnv.player = st.mode === "to-door" && st.modeT > O.exitMax ? null : p;
         inEnv.others = env.others || null;
         const s = shopper.update(dt, inEnv);
-        st.x = s.x; st.z = s.z; st.yaw = s.yaw; st.act = s.act; st.phase = s.phase; st.v = s.v;
+        st.x = s.x; st.z = s.z; st.yaw = s.yaw; st.act = s.act; st.phase = s.phase; st.v = s.v; st.facing = !!s.facing;
+        // talking: its business waits (no timer runs out mid-sentence); a talk that ended with a goodbye sends it on its way
+        if (st.talking) { st.talkT += dt; st.modeT -= dt; break; }
+        if (st.leaveAfterTalk && st.mode !== "to-door") { st.leaveAfterTalk = false; goOut(); break; }
         if (st.mode === "browse" && (s.mode === "done" || (st.modeT > 150 && s.mode !== "walk"))) {
           if (st.buys && pay && book.reserve(counterSpot, id)) { shopper.goTo(pay.x, pay.z, pay.yaw); setMode("to-counter"); }
           else goOut();
@@ -770,7 +783,7 @@ export function createWalkIn({ id = "w", graph, spots, book, rng, pay = null, co
       case "street-out": {
         st.inside = false;
         if (walkTo(st.dir * O.street.from, O.street.z, dt, O.street.speed, false)) {
-          shopper = null; st.cycles++;
+          shopper = null; st.cycles++; st.talkT = 0; st.leaveAfterTalk = false; st.talking = false;
           setMode("away"); st.t = range(rng, O.every[0], O.every[1]); st.visible = false; st.x = 99; st.z = 99;
           events.push("gone");
         }
@@ -786,6 +799,22 @@ export function createWalkIn({ id = "w", graph, spots, book, rng, pay = null, co
   return {
     state: st, events, update,
     shopper: () => shopper,
+    /** Can the visitor talk to it now? Inside, browsing or on its way to the counter, away from the doorway, not leaving. */
+    talkable,
+    /** Has it talked long enough this visit (it excuses itself and goes)? */
+    talkedOut: () => st.talkT >= (O.talkMax ?? 40),
+    /** The talk handle (people.js): engage(x, z) stops it facing the visitor; disengage({ leave }) resumes (or sends it off politely). */
+    engage(x, z) {
+      if (!shopper || (!st.talking && !talkable())) return false;
+      st.talking = true; shopper.engage(x, z);
+      return true;
+    },
+    disengage({ leave = false } = {}) {
+      if (!st.talking) return;
+      st.talking = false; st.facing = false;
+      if (shopper) shopper.disengage();
+      if (leave) st.leaveAfterTalk = true;
+    },
     serve(phase) { if (st.mode === "pay" && ["take", "bag", "done"].includes(phase)) st.serve = phase; },
     /** Starts one now (tests, debugging): the next update brings it in from the street. */
     soon(t = 0) { if (st.mode === "away") st.t = t; }

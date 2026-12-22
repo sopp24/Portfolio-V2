@@ -12,6 +12,7 @@ import math
 
 import numpy as np
 
+import brush as BRUSH
 import paint as PAINT
 import shoplib as S
 
@@ -143,18 +144,18 @@ def make_textures(save, ph):
     w = (w - w.mean()) / (w.std() + 1e-6)
     p = .82 + .025 * np.clip(w, -2.5, 2.5) + .03 * (S.fbm(1024, 6, 5, 3) - .5)
     p = S.resize(np.repeat(p[..., None], 3, 2).astype(np.float32), 512)
-    save("x-paint", srgb(p), 86, False)
+    save("x-paint", srgb(p), 80, False)
 
     # stone: granite / limestone plinth, sills and kerb, lighter and warmer than the source
     g = lin(S.load_image(ph("granite_tile", "Diffuse")))
     gl = S.luminance(g); gl = gl / gl.mean()
     st = lin(np.array([.62, .6, .56]))[None, None] * (.75 + .25 * gl)[..., None]
-    save("x-stone", srgb(S.resize(st, 512)), 84, False)
+    save("x-stone", srgb(S.resize(st, 512)), 80, False)
 
     # pavement slabs
     pv = lin(S.load_image(ph("concrete_pavement", "Diffuse")))
     pv = (pv * .45 + S.luminance(pv)[..., None] * .55) * np.array([1.0, .99, .97]) * 1.08    # less pink: a grey-beige concrete
-    save("x-pave", srgb(pv), 80, True)
+    save("x-pave", srgb(pv), 80, True, post=lambda a: BRUSH.painted_joints(a, nx=3, ny=6, seed=71, width=5, dark=.68, stagger=True))   # phase 15: 60 x 30 cm slabs drawn by hand
     save("x-pave-n", S.resize(S.load_image(ph("concrete_pavement", "nor_gl")), 512), 88, False)
 
     # asphalt
@@ -196,7 +197,7 @@ def make_textures(save, ph):
     weave = .94 + .06 * ((np.sin(xx * 1.9) * np.sin(yy * 1.9)) > 0)
     aw *= weave[..., None] * (.92 + .1 * S.fbm(A, 5, 21, 3))[..., None]
     aw = aw * (1 + .12 * (yy / A))[..., None]
-    save("x-awning", srgb(aw), 86, False)
+    save("x-awning", srgb(aw), 80, False)
 
     # facades across the street: four 6 m x 12 m modules side by side (brick, cream render, ochre render, grey stone), ground-floor shops
     # without lettering, three floors of tall windows with frames, shutters and balcony rails. 42.7 px / m.

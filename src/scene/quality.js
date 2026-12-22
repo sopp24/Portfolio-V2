@@ -63,14 +63,14 @@ export const TIERS = {
     ao: true, reflections: true, bloom: true, grade: 1, dof: true, shafts: true, dust: 420, spots: 4, anisotropy: 8, spotShadows: 1,
     sharpen: .16, smaa: false, fxaa: false, taa: false, bloomStrength: .24, bloomRadius: .8, bloomThreshold: 2.2, bloomScale: 1, skyFill: true, rim: true, streetBounce: true, hazeFog: true, envSize: 256, sunSoft: 2.4, dapple: true,
     aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false,
-    paint: { paint: .5, radius: 1.4, edge: .6, edgeWidth: .9, edgeThick: 1.6, edgeFar: 12, edgeCrease: .45, edgeSoft: .42, haze: HAZE, wobble: 1.3, akf: AKF_HIGH, pencil: .28 }, paper: .045, look: PAINTED_LOOK, bakedShafts: true, proceduralSky: true
+    paint: { paint: .5, radius: 1.4, edge: .6, edgeWidth: .9, edgeThick: 1.6, edgeFar: 12, edgeCrease: .45, edgeSoft: .52, haze: HAZE, wobble: 1.3, akf: AKF_HIGH, pencil: .28 }, paper: .045, look: PAINTED_LOOK, bakedShafts: true, proceduralSky: true
   },
   medium: {
     id: "medium", textureSize: 1024, coverSize: 768, shadowMap: 1024, dprCap: 1.5, msaa: 0,
     ao: false, reflections: false, bloom: true, grade: 1, dof: false, shafts: true, dust: 300, spots: 3, anisotropy: 4, spotShadows: 0,
     sharpen: 0, smaa: false, fxaa: true, taa: true, probe: true, bloomStrength: .22, bloomRadius: .75, bloomThreshold: 2.2, bloomScale: .5, skyFill: true, rim: true, streetBounce: false, hazeFog: true, envSize: 128, sunSoft: 2, dapple: true,
     aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false,
-    paint: { paint: .45, radius: 1.2, edge: .6, edgeWidth: .8, edgeThick: 1.5, edgeFar: 10, edgeCrease: .45, edgeSoft: .42, haze: HAZE, wobble: 1.3, akf: AKF_MEDIUM, pencil: .28 }, paper: .042, look: PAINTED_LOOK, bakedShafts: true, proceduralSky: true
+    paint: { paint: .45, radius: 1.2, edge: .6, edgeWidth: .8, edgeThick: 1.5, edgeFar: 10, edgeCrease: .45, edgeSoft: .52, haze: HAZE, wobble: 1.3, akf: AKF_MEDIUM, pencil: .28 }, paper: .042, look: PAINTED_LOOK, bakedShafts: true, proceduralSky: true
   },
   low: {
     id: "low", textureSize: 512, coverSize: 512, shadowMap: 1024, dprCap: 1.25, msaa: 0,

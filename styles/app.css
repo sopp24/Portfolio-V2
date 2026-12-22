@@ -242,6 +242,14 @@ input[type="range"]:focus-visible::-moz-range-thumb { outline: 2px solid var(--i
     linear-gradient(var(--paper), var(--paper)) 100% 100% / var(--bl) 2px, linear-gradient(var(--paper), var(--paper)) 100% 100% / 2px var(--bl);
   background-repeat: no-repeat; }
 .intro.is-leaving { opacity: 0; visibility: hidden; pointer-events: none; }
+/* phase 15: the intro is up at once, over the painted shopfront, while the 3D shop is built behind it (app.js, intro.js): the loading art
+   is its backdrop (its card steps aside), the enter buttons carry the real progress, an early Enter waits for the shop (is-queued) */
+.loading.is-backdrop { z-index: 15; }
+.loading.is-backdrop .loading-card, .loading.is-backdrop::after { display: none; }
+.intro.is-pending .intro-actions .btn { position: relative; overflow: hidden; }
+.intro.is-pending .intro-actions .btn::after { content: ""; position: absolute; left: 0; bottom: 0; height: 4px; width: calc(var(--load, 0) * 100%); background: currentColor; opacity: .5; transition: width .6s var(--ease); pointer-events: none; }
+.intro.is-queued .intro-actions .btn { cursor: progress; }
+.intro.is-queued .status-chip .dot { animation: pulse 1.2s infinite; }
 .intro > * { position: relative; }
 .intro .btn:hover { background: rgba(255, 246, 227, .2); --sh: 5px 5px 0 rgba(255, 246, 227, .5); }
 .intro .btn-primary { --btn-bg: var(--sun); --btn-fg: var(--ink); --btn-bd: var(--ink); --sh: 4px 4px 0 var(--paper); }
