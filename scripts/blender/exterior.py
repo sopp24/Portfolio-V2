@@ -3,7 +3,7 @@ tree and a lamp post. Built in three.js world metres like the interior (shoplib.
 lightmap atlas (the exterior atlas: `lightmap-ext.webp`), so the intro shot, the doors opening and the views through the windows show the
 same warm, realistic light as the inside of the shop.
 
-Used by build_shop.py: `make_textures(save, ph)` composes the exterior textures (assets/shop/tex/x-*.jpg, sky.jpg) and `build(X, L, ...)`
+Used by build_shop.py: `make_textures(save, ph)` composes the exterior textures (assets/shop/tex/x-*.webp, sky.webp) and `build(X, L, ...)`
 adds the geometry to the exterior Builder. Every texture is CC0 (Poly Haven) or drawn here (awning, foliage, facades across the street,
 sky): no brand, logo, sign text or artwork from anywhere else. The shop's fascia lettering is painted at runtime (src/scene/shop.js) on the
 `x_sign` quad, so the bake lights it but no text is baked into a file.

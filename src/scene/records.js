@@ -331,13 +331,17 @@ function sharperMap(material) {
 
 // Phase 14: the record in the visitor's hands gets a sharper verso (2048 px; 1536 on the light tier) so its small print reads when it is
 // held close or zoomed; dropped (and freed) when it goes back in its bin.
+// Phase 16: on a small screen (a phone: the sleeve in hand is ~330 css px wide) the verso in hand is laid out with larger rows and fewer
+// words (`large`: rows >= 46 px of 1024, two skills), so they read at about 14-15 css px instead of ~10 even on the light tier at 1x.
+export const smallScreen = () => Math.min(globalThis.innerWidth || 1280, globalThis.innerHeight || 720) < 600;
 export function ensureRecordHiBack(record, lang, quality) {
   if (record.project.cover && record.project.cover.back) return;      // a supplied image is used as it is
-  if (record.hiBack && record.hiBack.lang === lang) return;
+  const large = smallScreen();
+  if (record.hiBack && record.hiBack.lang === lang && record.hiBack.large === large) return;
   dropRecordHiBack(record);
   const size = quality.id === "low" ? 1536 : 2048;
-  const texture = textureFrom(drawProjectBack(record.project, lang, record.index, size, { crate: crateOf(record.project, lang) }), { srgb: true, repeat: false, anisotropy: quality.anisotropy });
-  record.hiBack = { lang, texture };
+  const texture = textureFrom(drawProjectBack(record.project, lang, record.index, size, { crate: crateOf(record.project, lang), large }), { srgb: true, repeat: false, anisotropy: quality.anisotropy });
+  record.hiBack = { lang, large, texture };
   setBackMap(record, texture);
 }
 export function dropRecordHiBack(record) {

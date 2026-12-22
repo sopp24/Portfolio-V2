@@ -96,8 +96,10 @@ void main() {
 }`;
 
 // Neon sign face: ink panel, two lines of tube lettering (SIDE A coral / RECORDS cyan) and a pill-shaped tube border.
-function neonTexture() {
-  const W = 2048, H = 512;
+// (phase 16: half size on the low tier, k = .5: its glows are large software blurs, the slowest canvas of the first frame on a slow
+// device, and the sign is small there; every length below scales with k)
+function neonTexture(k = 1) {
+  const W = 2048 * k, H = 512 * k;
   let c = null;
   try { c = ART.drawNeonBoard?.([["SIDE A", "#ff8a95", "#ff4a5e"], ["RECORDS", "#8ff6ff", "#19d5e8"]], { width: W, height: H, bg: "#141c44" }); } catch { c = null; }
   if (!c) {
@@ -111,18 +113,20 @@ function neonTexture() {
       g.shadowBlur = 14; g.lineWidth = 7; g.strokeStyle = color; g.globalAlpha = 1; g.strokeText(text, W / 2, y);
       g.shadowBlur = 0; g.lineWidth = 2.5; g.strokeStyle = "#ffffff"; g.globalAlpha = .9; g.strokeText(text, W / 2, y);
     };
+    g.scale(k, k);
     tube("SIDE A", 160, 270, "#ff8a95", "#ff4a5e");
     tube("RECORDS", 400, 150, "#8ff6ff", "#19d5e8");
+    g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = 1; g.shadowBlur = 0;
   }
   // tube border (pill) - drawn over the text canvas so the sign reads as a framed game-hub marquee
   const g = c.getContext("2d");
-  const r = 56, m = 26;
+  const r = 56 * k, m = 26 * k;
   const pill = () => { g.beginPath(); g.moveTo(m + r, m); g.arcTo(W - m, m, W - m, H - m, r); g.arcTo(W - m, H - m, m, H - m, r); g.arcTo(m, H - m, m, m, r); g.arcTo(m, m, W - m, m, r); g.closePath(); };
   g.save();
-  g.shadowColor = "#6b4dff"; g.shadowBlur = 40; g.lineWidth = 16; g.strokeStyle = "#6b4dff"; g.globalAlpha = .55; pill(); g.stroke();
-  g.shadowBlur = 14; g.lineWidth = 9; g.strokeStyle = "#a995ff"; g.globalAlpha = 1; pill(); g.stroke();
-  g.shadowBlur = 0; g.lineWidth = 3; g.strokeStyle = "#ffffff"; g.globalAlpha = .9; pill(); g.stroke();
+  g.shadowColor = "#6b4dff"; g.shadowBlur = 40 * k; g.lineWidth = 16 * k; g.strokeStyle = "#6b4dff"; g.globalAlpha = .55; pill(); g.stroke();
+  g.shadowBlur = 14 * k; g.lineWidth = 9 * k; g.strokeStyle = "#a995ff"; g.globalAlpha = 1; pill(); g.stroke();
+  g.shadowBlur = 0; g.lineWidth = Math.max(1.5, 3 * k); g.strokeStyle = "#ffffff"; g.globalAlpha = .9; pill(); g.stroke();
   g.restore();
   const t = textureFrom(c, { srgb: true, repeat: false, anisotropy: 4 });
   t.userData.crisp = true;          // lettering: no paint smoothing (postfx.js markCrisp)
@@ -350,7 +354,7 @@ export function buildLighting(ctx) {
   // Neon must survive the sun: bright HDR emissive on an ink panel + coloured point lights (they bloom and tint the wall).
   // Unlit (MeshBasic): the ink panel stays deep ink in any light (a lit/specular material veils it with sky reflections), only the tubes glow.
   // the SIDE A neon hangs over the blue back window, at the end of the island (layout.js NEON_SIGN)
-  const neonMat = new THREE.MeshBasicMaterial({ map: neonTexture(), color: 0x000000, fog: false });
+  const neonMat = new THREE.MeshBasicMaterial({ map: neonTexture(ctx.quality.id === "low" ? .5 : 1), color: 0x000000, fog: false });
   const NS = NEON_SIGN;
   const neon = new THREE.Mesh(new THREE.PlaneGeometry(NS.width, NS.height), neonMat);
   neon.position.set(NS.x, NS.y, ROOM.zBack + .045);

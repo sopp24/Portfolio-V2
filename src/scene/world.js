@@ -16,7 +16,9 @@ import { buildShopFit } from "./shopfit.js";
 import {
   buildTurntable, buildCounterClutter, buildSpeakers, buildLuckyCat, buildDocuments, buildAppsRack, buildAboutCorner, buildListeningCorner, buildClutter, buildPlant
 } from "./props.js";
-import { buildShopkeeper, updateShopkeeper, buildCustomers, updateCustomers, CHARS_3D } from "./people.js";
+// (people.js, the cast, is imported when the cast is built: phase 16, it and its behaviour / talk / bubble modules left the first load)
+let peopleModule = null;
+const importPeople = () => import("./people.js").then((m) => (peopleModule = m));
 import { loadSheet } from "./cutout.js";
 import { buildLighting, HAZE } from "./lighting.js";
 import { buildDetails } from "./details.js";
@@ -93,7 +95,8 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // (the downloads now start first and overlap the CPU-bound setup, so a step-only bar would sit still while the files arrive)
   const useBaked = !new URLSearchParams(location.search).has("procedural");
   const report = () => onProgress(useBaked ? .45 * steps.net + .55 * steps.done / steps.total : steps.done / steps.total, steps.label);
-  const progress = (label) => { steps.done = Math.min(steps.total, steps.done + 1); steps.label = label; report(); };
+  // (a performance mark per step: "world:<step>", for load profiling, docs/PERFORMANCE.md)
+  const progress = (label) => { steps.done = Math.min(steps.total, steps.done + 1); steps.label = label; report(); performance.mark?.(`world:${label}`); };
   // Phase 14: everything the first frame needs is requested at once, before the CPU-bound setup below: the baked shop's files (all of them
   // together, shop.js fetchBakedShop), the cast's drawing sheets (cutout.js caches them: people.js picks the same promises up) and the
   // paper decor's atlas (greenery.js: the ivy, window boxes and street trees of the intro shot).
@@ -101,7 +104,8 @@ export async function createWorld({ canvas, projects, categories, applications, 
   shopFiles?.catch(() => {});
   const captureShots = !!new URLSearchParams(location.search).get("capture");
   // phase 15: the cast's sheets are fetched after the intro is up (loadPeople), not with the shop's files (they shared the slow link with them)
-  if (!CHARS_3D && captureShots) for (const id of ["shopkeeper", "visitor-a", "visitor-b"]) loadSheet(id, { low: quality.id === "low" }).catch(() => {});
+  const chars3d = new URLSearchParams(location.search).get("chars") === "3d";   // (people.js CHARS_3D)
+  if (!chars3d && captureShots) for (const id of ["shopkeeper", "visitor-a", "visitor-b"]) loadSheet(id, { low: quality.id === "low" }).catch(() => {});
   const greeneryReady = buildGreenery({ quality, exterior: useBaked });
   greeneryReady.catch(() => {});
 
@@ -253,7 +257,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // phase 15: the shopkeeper and the customers join after the intro is up (loadPeople, below): behind the closed shopfront they are not
   // needed for the first view, and their drawings were ~330 KB of the slow link before it. ?capture=1 keeps them in the load.
   let shopkeeper = null, customers = null;
-  if (captureShots) { shopkeeper = await buildShopkeeper(ctx); customers = await buildCustomers(ctx); }
+  if (captureShots) { const P = await importPeople(); shopkeeper = await P.buildShopkeeper(ctx); customers = await P.buildCustomers(ctx); }
   progress("people");
 
   const staticRoot = new THREE.Group();
@@ -471,7 +475,8 @@ export async function createWorld({ canvas, projects, categories, applications, 
         outsideObjects.push(g.outside.group);
       }
       // the cutouts inside follow the shop lights like the lightmap (shop.js: .26 + .74 x level); the street ones keep the daylight
-      ctx.updaters.push((dt, t) => { g.update(t); g.inside.setLevel(.3 + .7 * (lighting.getLevel?.() ?? 1)); });
+      // (phase 16: still under reduced motion: no sway, no breeze, no wing beats)
+      ctx.updaters.push((dt, t) => { g.update(reducedMotion ? 0 : t); g.inside.setLevel(.3 + .7 * (lighting.getLevel?.() ?? 1)); });
     }).catch((error) => {
       // no cutouts: the plane tree gets its 3D crown back
       console.warn("Paper decor unavailable.", error);
@@ -741,8 +746,10 @@ export async function createWorld({ canvas, projects, categories, applications, 
     // animated props
     const propState = { playing: state.musicPlaying };
     ctx.pickRoots.forEach((root) => root.userData.update?.(dt, elapsed, propState));
-    updateShopkeeper(shopkeeper, dt, elapsed, { cameraPosition: camPos, greeting: state.greeting, talking: state.talking, beat: state.musicPlaying ? 1 : 0 });
-    updateCustomers(customers, dt, elapsed);
+    if (peopleModule) {
+      peopleModule.updateShopkeeper(shopkeeper, dt, elapsed, { cameraPosition: camPos, greeting: state.greeting, talking: state.talking, beat: state.musicPlaying ? 1 : 0 });
+      peopleModule.updateCustomers(customers, dt, elapsed);
+    }
     // (no extra ramp in ?capture=1 frames, so a screenshot taken right after the open is never under-exposed, nor with reduced motion: inside() is already smooth)
     insideNow = captureMode || reducedMotion ? inside() : insideNow + (inside() - insideNow) * (1 - Math.exp(-6 * dt));
     lighting.setInside?.(insideNow);   // baked shop: the sun lights the street, not the room (the lightmap has the daylight inside)
@@ -918,6 +925,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // phase 14: the paper decor is part of the intro shot (ivy, window boxes, flower clumps, the street trees): its atlas was requested first
   // thing, so it is normally here by now; wait for it a little (6 s at most) and add it before the first frame, its shaders compiled with
   // the rest, instead of letting it pop in over the closed shopfront. Later than that, it joins when it arrives.
+  performance.mark?.("world:built");
   const greeneryOnTime = await Promise.race([greeneryReady.then(() => true, () => false), new Promise((resolve) => setTimeout(() => resolve(false), 6000))]);
   if (greeneryOnTime) {
     loadGreenery();
@@ -928,6 +936,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   onProgress(1, "ready");
   clock.start();
   frame();
+  performance.mark?.("world:first-frame");
   // phase 15: what the closed shopfront does not need runs while the intro is on screen, one piece per idle task: the full-size procedural
   // textures (createMaterials quick), then the shop probe (one cube face per task). The governor skips the frames right after each piece
   // (a long task is not a slow device). Entering finishes the probe at once (openStore); the textures go on in the background.
@@ -951,13 +960,14 @@ export async function createWorld({ canvas, projects, categories, applications, 
     idle(runIntroJobs);
   };
   if (captureMode) while (introJobs.length) introJobs.shift()();   // (?capture=1: screenshots are taken from a finished shop)
+  if (captureMode && baked) await baked.deferredReady;               // (and with the interior's full maps, phase 16)
   // the cast (see "people" above): built on a staging list of pick roots, then bound the way createInteraction binds those it starts with
   // (rest pose for the hover, the speech bubbles' paper sound), so nothing half-built is ever raycast or updated
   const loadPeople = async () => {
     if (captureShots || disposed) return;
     const stage = { ...ctx, pickRoots: [] };
     let keeper = null, list = null;
-    try { keeper = await buildShopkeeper(stage); list = await buildCustomers(stage); } catch (error) { console.warn("Characters unavailable.", error); }
+    try { const P = await importPeople(); keeper = await P.buildShopkeeper(stage); list = await P.buildCustomers(stage); } catch (error) { console.warn("Characters unavailable.", error); }
     if (disposed) return;
     for (const root of stage.pickRoots) {
       if (!root.userData.home) root.userData.home = { position: root.position.clone(), quaternion: root.quaternion.clone(), scale: root.scale.clone() };

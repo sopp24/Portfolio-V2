@@ -1,8 +1,7 @@
-// Phase 15: the baked shop's images requested as soon as the page starts (main.js), not once the whole 3D module graph has arrived.
-// On a slow link the scripts took the first ~9 s alone, and the shop's lightmaps, textures and the paper decor only started after them
-// (docs/PERFORMANCE.md "Loading, phase 15"). This module is tiny on purpose (it imports quality.js only): it picks the tier, reads the
-// manifest (already preloaded by index.html) and starts the same image requests shop.js and greenery.js will make, the same way
-// (<img>, CORS mode as three's TextureLoader), so theirs are served from the page's memory cache instead of fetched a second time.
+// Phase 15: the baked shop's files requested by main.js, not once world.js asks for them. This module is tiny on purpose (it imports
+// quality.js only): it picks the tier, reads the manifest (preloaded by index.html) and starts the requests shop.js and greenery.js would
+// make, which then take them over (takeEarly) or find them in the page's memory cache (the decor atlas, an <img> in three's CORS mode).
+// Phase 16: started once three.js has arrived, with fetch() (see prefetchShop; docs/PERFORMANCE.md "Loading, phase 16").
 import { detectTier } from "./quality.js";
 
 const SHOP = new URL("../../assets/shop/", import.meta.url);
@@ -11,27 +10,74 @@ const DECOR = new URL("../../assets/sprites/decor/", import.meta.url);
 // textures the first load leaves out (shop.js): the 3D leaf masses of the street tree, only used if the paper decor fails
 export const DEFERRED_TEXTURES = new Set(["x-leaves"]);
 
-/** The baked shop's files for a tier, as shop.js loads them: { lightmap, extLightmap, volume, sky, textures: Map(name -> { url, srgb }) }. */
+/**
+ * The baked shop's files for a tier, as shop.js loads them: { lightmap, extLightmap, volume, sky, textures, deferred, placeholder, texUrl }.
+ * textures: Map(name -> { url, srgb }) of the first frame's critical path (the street, the storefront, the facades, the sky).
+ * Phase 16: the interior's maps (materials without the exterior lightmap whose albedo is in the placeholder sheet) are `deferred`:
+ * Map(name -> { url, srgb, kind: "color" | "normal" | "roughness" }), drawn first from the 128 px `placeholder` sheet
+ * ({ url, size, cols, names }) and swapped for the full maps once they arrive (shop.js). Textures are WebP since phase 16 (manifest
+ * textures.ext; JPEG before).
+ */
 export function shopFiles(manifest, low) {
   const lowSet = new Set(manifest.textures.low || []);
-  const texUrl = (name) => new URL(`${manifest.textures.dir}/${name}${low && lowSet.has(name) ? manifest.textures.lowSuffix : ""}.jpg`, SHOP).href;
+  const ext = manifest.textures.ext || "jpg";
+  const texUrl = (name) => new URL(`${manifest.textures.dir}/${name}${low && lowSet.has(name) ? manifest.textures.lowSuffix : ""}.${ext}`, SHOP).href;
   const lightmap = manifest.lightmap.files[low ? "1024" : "2048"] || manifest.lightmap.files["1024"];
   const extDef = manifest.lightmapExt || null;
   const extFile = extDef ? extDef.files[low ? "512" : "1024"] || extDef.files["1024"] : null;
-  const textures = new Map();
+  const ph = manifest.textures.placeholder || null;
+  const phNames = new Set(ph?.names || []);
+  const textures = new Map(), deferred = new Map();
   for (const def of Object.values(manifest.materials)) {
+    const interior = def.lightmap !== "ext" && phNames.has(def.map || def.emissiveMap);
     for (const key of ["map", "normalMap", "roughnessMap", "emissiveMap"]) {
       if (!def[key] || (low && (key === "normalMap" || key === "roughnessMap")) || DEFERRED_TEXTURES.has(def[key])) continue;
-      textures.set(def[key], { url: texUrl(def[key]), srgb: key === "map" || key === "emissiveMap" });
+      const entry = { url: texUrl(def[key]), srgb: key === "map" || key === "emissiveMap" };
+      if (interior) deferred.set(def[key], { ...entry, kind: key === "normalMap" ? "normal" : key === "roughnessMap" ? "roughness" : "color" });
+      else textures.set(def[key], entry);
     }
   }
+  for (const name of textures.keys()) deferred.delete(name);   // (a map shared with an exterior material stays critical: none today)
   return {
     lightmap: new URL(lightmap, SHOP).href,
     extLightmap: extFile ? new URL(extFile, SHOP).href : null,
     volume: manifest.volume ? new URL(manifest.volume.file, SHOP).href : null,
     sky: manifest.sky ? texUrl(manifest.sky.map) : null,
-    textures, texUrl
+    placeholder: ph && deferred.size ? { url: new URL(`${manifest.textures.dir}/${ph.file}`, SHOP).href, size: ph.size, cols: ph.cols, names: ph.names } : null,
+    textures, deferred, texUrl
   };
+}
+
+// The manifest, fetched once (index.html preloads it): shop.js takes the same promise (phase 15 read it twice; the second read, after the
+// scripts, came back late on a slow link and held the GLB's parse up).
+let manifestPromise = null;
+export function shopManifest() {
+  if (!manifestPromise) {
+    manifestPromise = fetch(new URL("shop.json", SHOP)).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`shop.json: HTTP ${r.status}`))));
+    manifestPromise.catch(() => { manifestPromise = null; });   // (a failed read is retried by the next caller)
+  }
+  return manifestPromise;
+}
+// The geometry's URL: the gzipped GLB where the browser can inflate it (DecompressionStream: Safari 16.4+), the plain one otherwise.
+export function glbUrl(manifest) {
+  return new URL(manifest.glbGzip && typeof DecompressionStream === "function" ? manifest.glbGzip : manifest.glb || "shop.glb", SHOP).href;
+}
+
+// Phase 16: the shop's files are requested with fetch() and handed over as responses (takeEarly(url), once): shop.js decodes the images
+// off the main thread (createImageBitmap) where phase 15's <img> elements were decoded inside the first frame's uploads.
+// Whoever asks first makes the request: a loader that gets here before the prefetch (no early response yet) marks the file as taken.
+const early = new Map(), taken = new Set();
+export function takeEarly(url) {
+  const p = early.get(url);
+  if (p) early.delete(url);
+  else taken.add(url);
+  return p || null;
+}
+function warmFetch(url) {
+  if (early.has(url) || taken.has(url)) return;
+  const p = fetch(url).then((r) => (r.ok ? r : Promise.reject(new Error(`${url}: HTTP ${r.status}`))));
+  p.catch(() => {});
+  early.set(url, p);
 }
 
 const warm = [];   // (kept referenced until the loaders have their own requests going)
@@ -43,20 +89,39 @@ function warmImage(url, cors) {
   warm.push(img);
 }
 
+// three.js has been downloaded: its modulepreload hint (index.html) has loaded, or, without one, the module itself is in
+function engineArrived() {
+  const link = [...document.querySelectorAll('link[rel="modulepreload"]')].find((l) => /three\.module[^/]*\.js$/.test(l.href));
+  if (!link) return import("three").catch(() => null);
+  if (performance.getEntriesByName?.(link.href).some((e) => e.responseEnd > 0)) return Promise.resolve();
+  return new Promise((resolve) => {
+    link.addEventListener("load", resolve, { once: true });
+    link.addEventListener("error", resolve, { once: true });
+    import("three").catch(() => null).then(resolve);
+  });
+}
+
+// Phase 16: the shop's files are requested once the 3D engine's script is in (three.js, the largest module), not alongside it. A slow
+// link is shared between the requests in flight: started with the scripts (phase 15), the shop's ~800 KB held the scripts up until all of
+// it had arrived (~11 s on Fast 3G) and nothing could be built before. Now the scripts come first, the engine evaluates and builds the
+// procedural parts (materials, artwork, environment: ~2-3 s on a slow phone) while the shop's files arrive; the link stays busy all along.
 export function prefetchShop(search = location.search) {
   const params = new URLSearchParams(search);
   if (params.has("procedural") || params.get("mode") === "2d") return;
   let low;
   try { low = detectTier(search).id === "low"; } catch { return; }
-  // the paper decor's atlas (greenery.js: the street's ivy, window boxes and trees are part of the intro shot)
-  warmImage(new URL(low ? "decor-1k.webp" : "decor.webp", DECOR).href, true);
-  fetch(new URL("shop.json", SHOP)).then((r) => r.json()).then((manifest) => {
-    const f = shopFiles(manifest, low);
-    warmImage(f.lightmap, true);
-    if (f.extLightmap) warmImage(f.extLightmap, true);
-    if (f.volume) warmImage(f.volume, false);   // (shop.js loads the light volume with a plain <img>)
-    if (f.sky) warmImage(f.sky, true);
-    for (const { url } of f.textures.values()) warmImage(url, true);
-    setTimeout(() => { warm.length = 0; }, 60000);
+  const manifest = shopManifest();
+  manifest.catch(() => { /* the shop's own loader reports it */ });
+  // the canvas artwork's type (artwork.js ensureFonts waits for these, up to 4 s, before printing the sleeves and signs): the cuts the
+  // page's own text does not use were only requested then, sharing the link with the shop's files (~4 s on Fast 3G); now with the scripts
+  try { for (const f of ['600 40px "Unbounded"', '400 40px "Unbounded"', '400 24px "JetBrains Mono"', '700 24px "JetBrains Mono"']) document.fonts?.load?.(f, "Aa0").catch?.(() => {}); } catch { /* a nicety */ }
+  engineArrived().then(() => manifest).then((m) => {
+    warmFetch(glbUrl(m));
+    // the paper decor's atlas (greenery.js: the street's ivy, window boxes and trees are part of the intro shot)
+    warmImage(new URL(low ? "decor-1k.webp" : "decor.webp", DECOR).href, true);
+    const f = shopFiles(m, low);
+    for (const url of [f.lightmap, f.extLightmap, f.volume, f.sky, f.placeholder?.url, ...[...f.textures.values()].map((t) => t.url)]) if (url) warmFetch(url);
+    // (the interior's full maps wait: shop.js asks for them once the first frame's files are in)
+    setTimeout(() => { warm.length = 0; early.clear(); }, 60000);
   }).catch(() => { /* the shop's own loader reports it */ });
 }

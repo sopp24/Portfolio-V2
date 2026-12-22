@@ -221,6 +221,20 @@ They walk past in profile and turn through three-quarter drawings (front when co
   motion).
 - **The walk-in talks** (see `docs/CHARACTERS.md`): a few words, a real crate worth a look, a polite goodbye.
 
+### 6.9 Phase 16: phones first, and a cast that breathes
+- **The verso on a phone** (the smaller side of the screen under 600 px) is drawn in its *large* layout while in hand: rows ~58 px of
+  1024 (labels 34), two skills instead of three, the title capped at 84 px; on the light tier at 1x the rows read at about 15-18 css px.
+  The rest of the time (and on larger screens) the verso keeps its phase 15 layout. No change to the render scale.
+- **A touch "hover"**: a first tap on a sleeve (or a press held still ~0.3 s) lifts it with the same warm glow as the desktop hover and names
+  it ("Tap again to pull it out"); a second tap pulls it out. Looking round (a drag) puts it down and never pulls; so does a tap elsewhere
+  or six seconds without touching.
+- **The notes on a phone** cover the dock, so their foot carries the dock's two ways out, always in view: "Back to the record" (sun yellow,
+  the notes fold away, the dock comes back) and "Put back in the bin". The performance notice waits while the notes are open (as for the
+  chat). Short landscape screens keep the side-by-side layout.
+- **The cast breathes**: a slow rise of the card (~0.35 %, ~4 s, each its own phase) while standing, on top of the drawn breathing poses;
+  the walk-in now looks over at a visitor who comes close while it browses (a part turn of the card, never over its back). Under reduced
+  motion: no card breathing, no nodding or foot tapping to the music, no bounce (blinks and the drawn poses stay).
+
 ## 7. Definition of done (visual)
 
 - Side-by-side with the owner's target renders (`images/35, 27, 28, 30`), the shopkeeper shows the same outfit, finish and silhouette at the hero zoom (chat focus) and still reads well at shop distance; the faces are original. The customers read at shop distance (denim jacket + check shirt + red-panel sneakers; mustard blazer + white tank + light jeans + big curly hair).

@@ -835,7 +835,7 @@ function textBlock(ctx, text, x, y, maxW, { family = "ui", weight = 500, maxPx, 
   return end - px * lead + px * .3;    // the y just under the last line's descenders
 }
 
-export function drawProjectBack(project, lang = "fr", index = 0, size = 1024, { crate = "" } = {}) {
+export function drawProjectBack(project, lang = "fr", index = 0, size = 1024, { crate = "", large = false } = {}) {
   const W = BACK_WORDS[lang] || BACK_WORDS.fr;
   const canvas = createCanvas(size);
   const ctx = canvas.getContext("2d");
@@ -851,7 +851,8 @@ export function drawProjectBack(project, lang = "fr", index = 0, size = 1024, { 
   // header: catalogue line, the title (big), its subtitle
   const [main, sub] = splitTitle(pick(project.title, lang));
   let fit = wrapFit(ctx, main.toUpperCase(), { maxW: width, maxPx: 100 * S, minPx: 56 * S, maxLines: 2, track: -.01 });
-  if (fit.lines.length > 1) fit = wrapFit(ctx, main.toUpperCase(), { maxW: width, maxPx: 84 * S, minPx: 56 * S, maxLines: 2, track: -.01 });
+  // (two lines, or a phone's `large` verso: the rows need the room more than the title)
+  if (fit.lines.length > 1 || large) fit = wrapFit(ctx, main.toUpperCase(), { maxW: width, maxPx: 84 * S, minPx: 56 * S, maxLines: 2, track: -.01 });
   const subPx = sub ? fitPx(ctx, sub, "ui", 700, width, 34 * S, 24 * S) : 0;
   const headH = 70 * S + fit.lines.length * fit.px * 1.0 + (sub ? subPx * 1.3 + 6 * S : 0) + 22 * S;
   ctx.fillStyle = c2; ctx.fillRect(cx, cy, cw, headH);
@@ -871,33 +872,36 @@ export function drawProjectBack(project, lang = "fr", index = 0, size = 1024, { 
   const footH = 88 * S;
   const skills = (lang === "en" ? project.skillsEn : project.skills) || project.skills || [];
   const bottom = cy + ch - footH - 14 * S;
-  const rowsOf = [[W.role, firstSentence(pick(project.role, lang)) || W.tbc], [W.skills, skills.slice(0, 3).join(" · ") || W.tbc]];
+  // phase 16, `large` (a phone): bigger rows and fewer words (two skills), the summary a little larger too
+  const R = large ? { sum: [64, 52], row: [58, 50], label: 34, skills: 2, cell: 50 } : { sum: [52, 40], row: [42, 37], label: 22, skills: 3, cell: 40 };
+  const rowsOf = [[W.role, firstSentence(pick(project.role, lang)) || W.tbc], [W.skills, skills.slice(0, R.skills).join(" · ") || W.tbc]];
   let tight = false;   // still too tall at the smallest scale: the role row keeps one line (the notes have the rest)
   const body = (k, dry) => {
     let y = cy + headH + 40 * S * k;
     const sumTop = y;
-    y = textBlock(ctx, pick(project.short, lang) || W.tbc, left + 24 * S, y, width - 24 * S, { weight: 600, maxPx: 52 * S * k, minPx: 40 * S, maxLines: 3, lead: 1.16, color: BODY, dry });
+    y = textBlock(ctx, pick(project.short, lang) || W.tbc, left + 24 * S, y, width - 24 * S, { weight: 600, maxPx: R.sum[0] * S * k, minPx: R.sum[1] * S, maxLines: 3, lead: 1.16, color: BODY, dry });
     if (!dry) fillRR(ctx, left, sumTop + 4 * S, 9 * S, y - sumTop - 4 * S, 4 * S, c0);
     // each row: its label in small tracked caps, the value under it across the whole width (large enough to read on a phone)
     const rule = () => { if (!dry) { ctx.fillStyle = rgba(INK, .16); ctx.fillRect(left, y, width, 2.5 * S); } };
-    const label = (text, x, at) => { if (!dry) put(ctx, text, x, at + 22 * S, { family: "mono", weight: 700, px: 22 * S * Math.min(k, 1.15), color: shadeHex(c0, -.3), track: .12 }); };
+    const labelPx = R.label * S * Math.min(k, 1.15), under = labelPx + 7 * S * k;   // the value starts under its label
+    const label = (text, x, at) => { if (!dry) put(ctx, text, x, at + labelPx * .8, { family: "mono", weight: 700, px: labelPx, color: shadeHex(c0, -.3), track: .12 }); };
     y += 22 * S * k;
     for (const [name, value] of rowsOf) {
       rule(); y += 12 * S * k;
       label(name, left, y);
-      y = textBlock(ctx, value, left, y + 28 * S * k, width, { weight: 600, maxPx: 42 * S * k, minPx: 37 * S, maxLines: tight && name === W.role ? 1 : 2, lead: 1.14, color: BODY, dry }) + 10 * S * k;
+      y = textBlock(ctx, value, left, y + under, width, { weight: 600, maxPx: R.row[0] * S * k, minPx: R.row[1] * S, maxLines: tight && name === W.role ? 1 : 2, lead: 1.14, color: BODY, dry }) + 10 * S * k;
     }
     rule(); y += 12 * S * k;
     if (!dry) {
       const half = width / 2;
       label(W.year, left, y);
-      put(ctx, project.year ? String(project.year) : W.tbc, left, y + 28 * S * k + 36 * S * k, { family: "ui", weight: 700, px: 40 * S * k, color: project.year ? BODY : shadeHex(c0, -.3), max: half - 20 * S, minPx: 28 * S });
+      put(ctx, project.year ? String(project.year) : W.tbc, left, y + under + R.cell * S * k * .9, { family: "ui", weight: 700, px: R.cell * S * k, color: project.year ? BODY : shadeHex(c0, -.3), max: half - 20 * S, minPx: 28 * S });
       if (crate) {
         label(W.crate, left + half, y);
-        put(ctx, crate, left + half, y + 28 * S * k + 36 * S * k, { family: "ui", weight: 700, px: 40 * S * k, color: BODY, max: half, minPx: 24 * S });
+        put(ctx, crate, left + half, y + under + R.cell * S * k * .9, { family: "ui", weight: 700, px: R.cell * S * k, color: BODY, max: half, minPx: 24 * S });
       }
     }
-    return y + 28 * S * k + 50 * S * k;
+    return y + under + R.cell * S * k * 1.25;
   };
   const scale = () => { let k = 1.3; while (k > .9 && body(k, true) > bottom) k -= .02; return Math.max(.9, k); };
   let k = scale();

@@ -632,3 +632,62 @@ def scale_uv_islands(obj, uv_name, face_factor):
     bm.to_mesh(obj.data)
     bm.free()
     return len(islands)
+
+
+def hand_wobble(part, amp=.004, wavelength=1.1, max_edge=.3, seed=0, floor_y=0.0, vertical=.5):
+    """Phase 16: a hand-drawn wobble on long straight edges. Edges longer than `max_edge` get extra vertices (shared edges stay welded:
+    the new points are shared too), then every vertex moves by one smooth 3D field of `amp` metres (a few sines of `wavelength` and
+    longer, a fixed seed): the same field everywhere, so parts that touch keep touching and coincident corners stay together. Vertical
+    motion is `vertical` x the horizontal one and fades out at the floor (no furniture lifts off it). Colliders and anchors are not
+    geometry and do not move."""
+    if not part.faces:
+        return 0
+    V = [np.asarray(v, dtype=np.float64) for v in part.verts]
+    cache = {}
+    new_faces, new_uvs, new_normals = [], [], []
+    added = 0
+    for f, uv, nr in zip(part.faces, part.uvs, part.normals):
+        loop, luv, lnr = [], [], []
+        n = len(f)
+        for i in range(n):
+            a, b = f[i], f[(i + 1) % n]
+            loop.append(a); luv.append(uv[i])
+            if nr is not None:
+                lnr.append(nr[i])
+            length = float(np.linalg.norm(V[b] - V[a]))
+            cuts = int(math.ceil(length / max_edge)) - 1 if max_edge > 0 else 0
+            if cuts <= 0:
+                continue
+            key = (min(a, b), max(a, b))
+            if key not in cache:
+                lo, hi = V[key[0]], V[key[1]]
+                ids = []
+                for k in range(1, cuts + 1):
+                    V.append(lo + (hi - lo) * (k / (cuts + 1)))
+                    ids.append(len(V) - 1)
+                cache[key] = ids
+                added += cuts
+            ids = cache[key] if a == key[0] else cache[key][::-1]
+            for k, vid in enumerate(ids):
+                t = (k + 1) / (cuts + 1)
+                loop.append(vid)
+                luv.append(tuple(float(x) for x in (np.asarray(uv[i]) * (1 - t) + np.asarray(uv[(i + 1) % n]) * t)))
+                if nr is not None:
+                    m = np.asarray(nr[i]) * (1 - t) + np.asarray(nr[(i + 1) % n]) * t
+                    lnr.append(tuple(float(x) for x in m / (np.linalg.norm(m) or 1)))
+        new_faces.append(tuple(loop)); new_uvs.append(luv); new_normals.append(lnr if nr is not None else None)
+    rng = np.random.default_rng(seed)
+    P = np.array(V)
+    D = np.zeros_like(P)
+    for c in range(3):
+        for _ in range(3):
+            d = rng.normal(size=3); d /= np.linalg.norm(d)
+            lam = wavelength * (1 + .7 * rng.random())
+            D[:, c] += np.sin(P @ d * (2 * math.pi / lam) + rng.random() * 2 * math.pi)
+    D *= amp / 1.7
+    lift = np.clip((P[:, 1] - floor_y) / .06, 0, 1)
+    D[:, 1] *= vertical * lift * lift * (3 - 2 * lift)
+    P = P + D
+    part.verts = [tuple(map(float, p)) for p in P]
+    part.faces, part.uvs, part.normals = new_faces, new_uvs, new_normals
+    return added

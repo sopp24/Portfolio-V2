@@ -4,7 +4,7 @@
 
 See scripts/blender/README.md (venv, one-command build with `npm run bake:shop`). Inputs: scripts/blender/.cache/layout.json
 (node scripts/blender/export_layout.mjs) and the Poly Haven textures (python3 scripts/blender/fetch_textures.py). Outputs in assets/shop/:
-shop.glb (geometry, anchors, colliders; compressed by gltfpack in the npm script), lightmap-2k.webp / lightmap-1k.webp, tex/*.jpg,
+shop.glb (geometry, anchors, colliders; compressed by gltfpack in the npm script), lightmap-2k.webp / lightmap-1k.webp, tex/*.webp,
 shop.json (materials, lightmap scale, anchors, colliders) and CREDITS.md. Deterministic: fixed seeds, no time-dependent input.
 """
 import argparse
@@ -192,13 +192,62 @@ def _sm(e0, e1, x):
     return t * t * (3 - 2 * t)
 
 
+# Phase 16: the shipped textures are WebP (every target browser decodes it, like the lightmaps; ~35 % smaller than the JPEGs at the same
+# fidelity). WEBP_Q: per file, the lowest WebP quality whose PSNR against the painted array matched the former JPEG's, floored at 80 (below
+# it WebP smooths the brushwork) and capped at 90. Files not listed: former JPEG quality + 4, in 80..90.
+TEX_EXT = "webp"
+WEBP_Q = {"cardboard": 86, "ceiling": 82, "floor": 86, "floor-512": 82, "floor-n": 82, "floor-r": 90, "leather": 90, "leather-512": 86,
+          "leather-n": 90, "pegboard": 86, "plaster": 90, "plaster-512": 86, "plaster-n": 80, "rug": 82, "rug-512": 80, "rug-n": 86,
+          "spines": 82, "stack": 86, "street": 90, "wood": 90, "wood-512": 82, "wood-dark": 90, "wood-dark-512": 86, "wood-n": 90,
+          "x-asphalt": 90, "x-awning": 82, "x-bark": 90, "x-bark-n": 82, "x-brick": 90, "x-brick-512": 86, "x-brick-n": 86, "x-facades": 82,
+          "x-facades-512": 80, "x-leaves": 82, "x-paint": 90, "x-pave": 86, "x-pave-512": 80, "x-pave-n": 86, "x-stone": 90}
+
+
+def webp_q(name, jpeg_q):
+    return WEBP_Q.get(name, min(90, max(80, jpeg_q + 4)))
+
+
+def low_list():
+    suffix = "-512." + TEX_EXT
+    return sorted(f[:-len(suffix)] for f in os.listdir(TEX) if f.endswith(suffix))
+
+
+# Phase 16: the interior's textures are not on the street view's critical path: the first frame uses 128 px placeholders packed in one
+# sheet (tex/interior-ph.webp, one request), the full maps are loaded right after and swapped in (src/scene/shop.js). PLACEHOLDERS holds
+# the 128 px versions made by save(); write_placeholders() packs them (8 per row) and placeholder_manifest() describes the sheet.
+INTERIOR_TEXTURES = ("plaster", "floor", "ceiling", "wood", "wood-dark", "leather", "rug", "cardboard", "pegboard", "spines", "stack", "street")
+PLACEHOLDERS = {}
+PH_SIZE, PH_COLS = 128, 6
+
+
+def write_placeholders():
+    names = [n for n in INTERIOR_TEXTURES if n in PLACEHOLDERS]
+    if not names:
+        return 0
+    rows = (len(names) + PH_COLS - 1) // PH_COLS
+    sheet = np.zeros((rows * PH_SIZE, PH_COLS * PH_SIZE, 3), np.float32)
+    for i, n in enumerate(names):
+        r, c = divmod(i, PH_COLS)
+        sheet[r * PH_SIZE:(r + 1) * PH_SIZE, c * PH_SIZE:(c + 1) * PH_SIZE] = PLACEHOLDERS[n]
+    json.dump(names, open(os.path.join(CACHE, "interior-ph.json"), "w"))
+    return S.save_image(sheet, os.path.join(TEX, "interior-ph." + TEX_EXT), 82)
+
+
+def placeholder_manifest():
+    path = os.path.join(CACHE, "interior-ph.json")
+    if not os.path.exists(path):
+        return {}
+    return {"placeholder": {"file": "interior-ph." + TEX_EXT, "size": PH_SIZE, "cols": PH_COLS, "names": json.load(open(path))}}
+
+
 def make_textures():
-    """Compose the shipped textures (assets/shop/tex/). Albedo maps are sRGB JPEG, normal maps OpenGL convention."""
+    """Compose the shipped textures (assets/shop/tex/). Albedo maps are sRGB WebP (phase 16; JPEG before), normal maps OpenGL convention."""
     os.makedirs(TEX, exist_ok=True)
     rng = np.random.default_rng(7)
     sizes = {}
 
     def save(name, a, q=84, low=True, post=None):
+        # (phase 16: written as WebP, `q` is the former JPEG quality; WEBP_Q holds the WebP quality matched per file, see below)
         a = PAINT.apply(name, a)          # phase 8: every albedo is painted (paint.py), normal maps keep only their broad relief
         a = BRUSH.apply(name, a)          # phase 15: then repainted stroke by stroke (brush.py)
         if post is not None:
@@ -207,10 +256,14 @@ def make_textures():
         if name in BRUSH.SAVE_SIZE and max(a.shape[:2]) > BRUSH.SAVE_SIZE[name]:     # phase 15: broad strokes keep at a lower resolution
             k = BRUSH.SAVE_SIZE[name] / max(a.shape[:2])
             a = S.resize(a, int(round(a.shape[1] * k)), int(round(a.shape[0] * k)))
-        sizes[name] = S.save_image(a, os.path.join(TEX, name + ".jpg"), q)
+        if os.environ.get("TEX_DUMP"):     # (the final arrays, for format / quality comparisons)
+            os.makedirs(os.environ["TEX_DUMP"], exist_ok=True); np.save(os.path.join(os.environ["TEX_DUMP"], name + ".npy"), a.astype(np.float16))
+        sizes[name] = S.save_image(a, os.path.join(TEX, name + "." + TEX_EXT), webp_q(name, q))
+        if name in INTERIOR_TEXTURES:
+            PLACEHOLDERS[name] = S.resize(a, PH_SIZE, PH_SIZE)
         if low and max(a.shape[:2]) > 512:   # the low tier loads the 512 px versions (wide ones too: phase 14)
             # (phase 15: a lower JPEG quality for the low tier: its phones have no painting filter, the brush strokes carry the look)
-            sizes[name + "-512"] = S.save_image(S.resize(a, 512, int(512 * a.shape[0] / a.shape[1])), os.path.join(TEX, name + "-512.jpg"), q - 10)
+            sizes[name + "-512"] = S.save_image(S.resize(a, 512, int(512 * a.shape[0] / a.shape[1])), os.path.join(TEX, name + "-512." + TEX_EXT), webp_q(name + "-512", q - 10))
 
     # ---- walls: warm grey-beige plaster with a large-scale patina
     d = S.load_image(ph("plastered_wall", "Diffuse"))
@@ -380,12 +433,17 @@ def make_textures():
     # ---- outside: storefront paint, brick, stone, pavement, asphalt, awning, foliage, bark, the facades across the street, and the
     # view through the back window (exterior.py)
     EXT.make_textures(save, ph)
+    sizes["interior-ph"] = write_placeholders()
+    # (phase 16: the JPEGs of earlier bakes are replaced by the WebP files; the display sky is written by the full build only)
+    for f in os.listdir(TEX):
+        if f.endswith(".jpg") and not (f == "sky.jpg" and not os.path.exists(os.path.join(TEX, "sky." + TEX_EXT))):
+            os.remove(os.path.join(TEX, f))
     return sizes
 
 
 # =================================================================================================== 2. scene
 def tex(name):
-    return os.path.join(TEX, name + ".jpg")
+    return os.path.join(TEX, name + "." + TEX_EXT)
 
 
 # Runtime material table (written to shop.json; world.js / shop.js turn each name into a MeshStandardMaterial). `tile` is already in
@@ -998,6 +1056,19 @@ def build_scene():
     # ------------------------------------------------------------------------- outside: storefront, facade, pavement, street (exterior.py)
     EXT.build(X, XF, L, anchors)
 
+    # ------------------------------------------------------------------------- phase 16: hand-drawn wobble on long straight edges
+    # (beams, trims, crates, shelves, counter, the storefront's frames and cornice, the facades across the street; not the walls, floor
+    # and ceiling: their cells meet in T-junctions that a wobble would open). Drawn, not broken: a few millimetres inside, ~2 cm far away.
+    wob = 0
+    for builder, mats, kw in ((B, ("wood", "pegboard", "cardboard", "metal_black"), dict(amp=.004, wavelength=1.1, max_edge=.3, seed=161)),
+                              (B, ("wood_dark",), dict(amp=.006, wavelength=1.4, max_edge=.35, seed=162)),
+                              (X, ("x_frame", "x_paint", "x_paint_red", "x_stone", "x_iron"), dict(amp=.004, wavelength=1.3, max_edge=.35, seed=163)),
+                              (XF, tuple(XF.parts), dict(amp=.02, wavelength=3.0, max_edge=1.0, seed=164, vertical=.7))):
+        for m in mats:
+            if m in builder.parts:
+                wob += S.hand_wobble(builder.parts[m], **kw)
+    log(f"hand wobble: {wob} vertices added on long edges")
+
     # ------------------------------------------------------------------------- objects
     lm_objs = B.objects(cols["LM"], "lm_")
     X.objects(cols["LMX"], "x_", merge="density")      # welded: coplanar wall cells unwrap as one island (no seams on the brick)
@@ -1253,7 +1324,7 @@ def export(anchors, colliders, lm_scale, bake_info, tex_sizes, ext_scale=None, v
         "volume": volume,
         "sky": {"map": "sky", "worldStrength": round(sky_strength or 0, 4), "sunDir": [round(float(v), 4) for v in SUN_DIR]},
         "materials": MATERIALS,
-        "textures": {"dir": "tex", "lowSuffix": "-512", "low": sorted(f[:-8] for f in os.listdir(TEX) if f.endswith("-512.jpg"))},
+        "textures": {"dir": "tex", "ext": TEX_EXT, "lowSuffix": "-512", "low": low_list(), **placeholder_manifest()},
         "anchors": {k: [round(float(x), 4) for x in v] for k, v in anchors.items()},
         "colliders": colliders,
         "bake": bake_info,
@@ -1328,7 +1399,7 @@ def main():
             if os.path.exists(path):
                 man = json.load(open(path))
                 man["materials"] = MATERIALS
-                man["textures"]["low"] = sorted(f[:-8] for f in os.listdir(TEX) if f.endswith("-512.jpg"))
+                man["textures"].update({"ext": TEX_EXT, "low": low_list(), **placeholder_manifest()})
                 with open(path, "w") as f:
                     json.dump(man, f, indent=1)
             return
@@ -1356,7 +1427,7 @@ def main():
     far = list(bpy.data.collections["FAR"].objects)
     for o in far:
         o.hide_render = True
-    sky_strength = EXT.render_sky(SUN_DIR, os.path.join(TEX, "sky.jpg"), CACHE)
+    sky_strength = EXT.render_sky(SUN_DIR, os.path.join(TEX, "sky." + TEX_EXT), CACHE)
     bpy.context.scene.world = EXT.sky_world(SUN_DIR, sky_strength, tint=SKY_TINT)
     log(f"sky: world strength {sky_strength:.3f}")
     if args.preview:

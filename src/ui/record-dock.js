@@ -35,6 +35,21 @@ export function createRecordDock({ world, findEntity, categories, onShowSheet, o
     if (key) btn.setAttribute("aria-keyshortcuts", key === "Esc" ? "Escape" : key);
   }
 
+  // phase 16, phones: the notes unfold over the whole width and hide the dock, so the notes carry the dock's two ways out at their foot
+  // (sticky): back to the record (the notes fold away and the dock returns, like the close button) and put it back in its bin
+  const linerBack = h("button", { type: "button", class: "btn btn-primary liner-act liner-act-back" });
+  const linerReturn = h("button", { type: "button", class: "btn liner-act" });
+  const linerActions = h("div", { class: "liner-actions", id: "liner-actions", hidden: true }, linerBack, linerReturn);
+  liner.append(linerActions);
+  linerBack.addEventListener("click", () => api.sheetClosed());
+  linerReturn.addEventListener("click", () => world.releaseHeld());
+  function renderLinerActions() {
+    linerActions.hidden = !held || held.kind === "app";
+    linerBack.textContent = t("dock.backToRecord");
+    linerReturn.textContent = t("dock.return");
+    linerReturn.disabled = !!held && held.state === "return";
+  }
+
   els.flip.addEventListener("click", () => world.flipRecord());
   els.open.addEventListener("click", () => world.toggleSleeve());
   els.details.addEventListener("click", () => read());
@@ -66,6 +81,7 @@ export function createRecordDock({ world, findEntity, categories, onShowSheet, o
   }
 
   function render() {
+    renderLinerActions();
     if (!held) { dock.hidden = true; return; }
     const entity = findEntity(held.kind, held.id);
     dock.hidden = false;
@@ -161,7 +177,7 @@ export function createRecordDock({ world, findEntity, categories, onShowSheet, o
     remeasure();
   }
 
-  return {
+  const api = {
     update, rerender: () => { render(); remeasure(); }, read, isHeld: () => !!held, getHeld: () => held,
     /** the notes were closed with their own button: close the sleeve too */
     sheetClosed() {
@@ -173,4 +189,5 @@ export function createRecordDock({ world, findEntity, categories, onShowSheet, o
     remeasure
   };
   void sfx; void isSheetOpen;
+  return api;
 }

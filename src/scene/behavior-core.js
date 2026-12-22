@@ -29,6 +29,28 @@ export function turnToward(a, b, step) {
 /** The yaw that faces direction (dx, dz): 0 faces +z (a character's front), pi / 2 faces +x. */
 export const yawOf = (dx, dz) => Math.atan2(dx, dz);
 
+// ------------------------------------------------------------------------------------------------ small life (phase 16)
+/**
+ * A paper cutout breathing: the card rises a hair (a fraction of its height, ~0.35 %) on a slow breath (~4 s, each character its own
+ * phase), only standing (never walking: the walk drawings bob already) and never under reduced motion. Pure: no allocation.
+ */
+export const BREATH = { amp: 0.0035, rate: 1.55 };
+export function breathOf(elapsed, seed = 0, { standing = true, reduced = false } = {}) {
+  if (reduced || !standing || !Number.isFinite(elapsed)) return 0;
+  return BREATH.amp * Math.sin(elapsed * BREATH.rate + seed * 1.7);
+}
+/**
+ * A glance turns the card part of the way (`share`) from where it faces (`base`) toward the visitor (`to`): the drawing then flips toward the
+ * three-quarter front, the paper way of looking over at someone. Returns the turn to add to `base` (radians, the short way round); none
+ * for a visitor more than `behind` rad off (nobody looks straight over their back), so the wanted turn never flips sides. The caller eases
+ * its current turn toward this one (no wrap-around jump: turns stay within +-share * behind).
+ */
+export function glanceTurn(base, to, share = 0.6, behind = 2.5) {
+  if (!Number.isFinite(base) || !Number.isFinite(to)) return 0;
+  const d = wrapAngle(to - base);
+  return Math.abs(d) <= behind ? d * share : 0;
+}
+
 // ------------------------------------------------------------------------------------------------ geometry
 export const inflate = (b, r) => ({ x0: b.x0 - r, z0: b.z0 - r, x1: b.x1 + r, z1: b.z1 + r, name: b.name });
 export const insideBox = (x, z, b, eps = 1e-6) => x > b.x0 + eps && x < b.x1 - eps && z > b.z0 + eps && z < b.z1 - eps;
