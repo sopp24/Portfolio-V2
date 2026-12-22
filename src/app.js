@@ -52,6 +52,7 @@ export async function boot() {
   const client = createShopkeeperClient({ endpoint: readEndpointFromDocument(), getLanguage });
   let world = null;
   let pendingEntry = null;   // phase 15: Enter pressed on the intro before the 3D shop was ready ({ sound, direct })
+  let loading3d = false;     // phase 15: the 3D store is being built behind the intro (the 2D collection returns to it, no reload)
   let inStore = false;
   let contextLost = false; // set when WebGL reports a lost context: the 3D store can no longer be re-entered without a reload
   let presentTimer = 0;
@@ -126,7 +127,7 @@ export async function boot() {
     onAbout: showAbout, onCv: showCv, onContact: showContact,
     onBack: () => hideDirectory(),
     onEnter3d: () => { if (contextLost) location.reload(); else location.search = ""; },
-    canEnter3d: () => !!world && !contextLost,
+    canEnter3d: () => (!!world || loading3d) && !contextLost,
     canRetry3d: () => supportsWebGL2(),
     onLanguage: (code) => changeLanguage(code)
   });
@@ -157,7 +158,7 @@ export async function boot() {
     directory.hide();
     setUnderlayInert(false);
     $("#skip-link").hidden = false;
-    if (!world) { if (!contextLost && supportsWebGL2()) intro.show({ returning: isReturningVisitor(), pending: true }); return; }   // (still loading: back to the intro)
+    if (!world) { if (loading3d) intro.show({ returning: isReturningVisitor(), pending: true }); return; }   // (still loading: back to the intro)
     world.setPaused(false);
     if (inStore) {
       hud.setVisible(true); world.setActive(true);
@@ -203,6 +204,7 @@ export async function boot() {
   intro.backdrop();
   intro.show({ returning: isReturningVisitor(), pending: true });
   wireLanguage();
+  loading3d = true;
   try {
     const { createWorld } = await import("./scene/world.js");
     const language = getLanguage();
@@ -213,6 +215,7 @@ export async function boot() {
     if (getLanguage() !== language) world.setLanguage(getLanguage());   // (switched on the intro while the shop was being built)
   } catch (error) {
     console.error("3D store failed to start", error);
+    loading3d = false;
     intro.hideLoading();
     pendingEntry = null;
     showDirectory(t("loading.error"), { offerText: true });
@@ -381,7 +384,7 @@ export async function boot() {
     if (e.key === "Escape") {
       if (info.open) return; // the native dialog closes itself (checked first so Esc never also leaves the 2D directory)
       if (menu && menu.isOpen() && performance.now() - menu.openedAt() < 300) return; // the Esc that released the walking pointer lock just opened it
-      if (directory.isVisible()) { if (world && !contextLost) hideDirectory(); return; }
+      if (directory.isVisible()) { if ((world || loading3d) && !contextLost) hideDirectory(); return; }
       if (!inStore) return;
       if (assistant.isOpen()) return assistant.close();
       if (!$("#site-header").hidden) return menu.hide();
@@ -428,6 +431,7 @@ export async function boot() {
     for (const el of $$("[data-lang]")) el.setAttribute("aria-pressed", String(el.dataset.lang === getLanguage()));
   }
   // the 3D street takes over from the painted one (the intro stays as it is: it was already up, or the 2D collection is open)
+  loading3d = false;
   intro.ready();
   if (pendingEntry && !directory.isVisible()) { const entry = pendingEntry; pendingEntry = null; enterStore({ ...entry, queued: true }); }
   pendingEntry = null;

@@ -592,3 +592,27 @@ is calm at rest and slightly livelier in motion; low has no filter (painted text
    own framing (captured from the live scene, wide and tall versions), first as a pencil under-drawing, coloured in from left to right
    by the real loading progress, then cross-faded into the live 3D intro at the same framing. The progress card is a small label at the
    foot of the picture.
+
+## 16. Phase 15: every surface painted by hand (environment)
+
+> Status: implemented (December 2026). The owner's brief: being inside a hand-painted animated film in 3D, not a 3D shop under a paint
+> filter. Style only, as before: nothing from any film or studio, no real brand, artist or cover.
+
+1. **Painted albedo maps** (`scripts/blender/brush.py`, run by `build_shop.py save()` on every shop and street texture): each map is
+   repainted offline by a gouache stroke synthesis, like a background painter would do it at the scale the camera sees. A soft
+   underpainting with warm / cool and value blotches, then three layers of flat-brush strokes, big to small (about 1-4 cm on the near
+   surfaces, larger on the facades across the street), laid along the material's direction (wood grain, plank length, slab rows; the
+   reference's own edges where they are clear), with soft edges, a dry-brush trail and a slightly darker rim. Each material is limited to
+   3-8 colour families (k-means of its reference), with broken colour (a stroke now and then from the neighbouring family), value and
+   warm / cool variation: the plaster is painted in creams, greys and blue-violets; the wood in ochres and browns, its gaps and joints
+   kept dark; the rug's pattern is repainted, not printed; the facades' brick bond and sills, and the pavement joints, are redrawn as
+   wobbly hand lines (`lines`, `painted_joints`: 60 x 30 cm slabs, a lit lip, a tone per slab). A few hand-placed accents per material
+   (`paint_accents`: stains, scuffs). The plaster was calmed after a first pass (value and warm / cool jitter down) so that in shade it
+   reads as painted plaster and never as camouflage.
+2. **Light stays baked and painted** (`paint_light.py`, unchanged): the albedo now carries the brushwork, so it survives the runtime
+   painting filter (Kuwahara / AKF) instead of being flattened by it. Covers, posters and signs stay crisp (`crispcheck` PASS).
+3. **Less CG silhouettes**: the grade's edge wobble has a second, slower octave (`postfx.js`), so long straight edges drift like a hand
+   line over their length and not only jitter, and the ink lines are softer (`quality.js edgeSoft` 0.42 → 0.52 on medium and high). No
+   geometry jitter was added to the bake (it would need a full lightmap re-bake).
+4. **Budget**: the broad maps are saved at 768 px (painted maps lose nothing at that size), the low-tier `-512` versions 10 JPEG points
+   lower: 2.27 MB on medium / high (budget 2.3), 1.38 MB on low (budget 1.4).
