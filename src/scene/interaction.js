@@ -116,7 +116,9 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
   function setHovered(root) {
     if (hovered === root) return;
     hovered = root;
-    canvas.style.cursor = root && aim === "pointer" ? "pointer" : "";
+    // a sleeve that can be pulled out shows an open hand (it can be taken); anything else, the pointing hand
+    const pull = root && (root.userData.pick.kind === "project" || root.userData.pick.kind === "music");
+    canvas.style.cursor = root && aim === "pointer" ? (pull ? "grab" : "pointer") : "";
     let x = pointer.x, y = pointer.y;
     if (aim === "center") { const rect = canvas.getBoundingClientRect(); x = rect.left + rect.width / 2; y = rect.top + rect.height / 2; }
     onHover(root ? { ...root.userData.pick, x, y, aim } : null);
@@ -379,6 +381,9 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
         }
         h.nudge?.reset();
         if (rec) onSound("sleeve-rustle");
+        // the landing: a short tactile settle in the slot (the hover loop plays it; not under reduced motion)
+        root.userData.hover = 0;
+        root.userData.settleT = reducedMotion || !rec ? 0 : SETTLE;
         held = null; drag = null; pinch = null; pointers.clear(); panX = panY = 0;
         canvas.style.cursor = "";
         fx()?.setDof?.(0);
@@ -496,6 +501,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
   // per-frame
   // ------------------------------------------------------------------------------------------
   const up = new THREE.Vector3(0, 1, 0);
+  const SETTLE = .55;     // s: a sleeve settling back into its slot
   function update(dt, elapsed) {
     if (destroyed) return;
     pickTimer += dt;
@@ -515,16 +521,40 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
       const target = Math.max(hot, pulse ? .5 + .5 * Math.sin(elapsed * 6) : 0);
       const u = root.userData;
       u.hover += (target - u.hover) * (1 - Math.exp(-12 * dt));
-      if (u.hover < .001 && target === 0) { if (u.hovering) { root.position.copy(u.home.position); root.scale.copy(u.home.scale); u.hovering = false; } continue; }
+      const settling = u.settleT > 0;
+      if (u.hover < .001 && target === 0 && !settling) {
+        if (u.hovering) {
+          root.position.copy(u.home.position); root.scale.copy(u.home.scale); root.quaternion.copy(u.home.quaternion); u.hovering = false;
+          const rec = recordByGroup.get(root);
+          if (rec) rec.frontMat.emissive.setScalar(0);
+        }
+        continue;
+      }
       u.hovering = true;
       const kind = u.pick.kind;
       if (kind === "customer") continue;      // the customers' pick proxies walk with them: no hover reaction
       root.position.copy(u.home.position);
       root.scale.copy(u.home.scale);
       if (kind === "project" || kind === "music") {
-        tmpV.copy(up).applyQuaternion(u.home.quaternion).multiplyScalar(.032 * u.hover);
+        // phase 15, a sleeve you can take: it rises a little out of the stack and leans towards you (a finger behind it), and its
+        // cover warms as if it caught the light (paper glow, not an outline). Put back, it settles: a small dip and a wobble.
+        let lift = .032 * u.hover, lean = reducedMotion ? 0 : .07 * u.hover;
+        if (settling) {
+          const t = SETTLE - u.settleT;
+          u.settleT = Math.max(0, u.settleT - dt);
+          const decay = Math.exp(-8.5 * t);
+          lift -= .007 * decay * Math.cos(t * 27);
+          lean += .05 * decay * Math.sin(t * 23);
+        }
+        tmpV.copy(up).applyQuaternion(u.home.quaternion).multiplyScalar(lift);
         root.position.add(tmpV);
+        // the lean pivots on the sleeve's bottom edge (it stands in the crate: the top comes forward, the bottom stays put)
+        tmpV.set(0, -S / 2, 0); tmpV2.copy(tmpV).applyAxisAngle(X_AXIS, lean);
+        root.position.add(tmpV.sub(tmpV2).applyQuaternion(u.home.quaternion));
+        root.quaternion.copy(u.home.quaternion).multiply(tmpQ.setFromAxisAngle(X_AXIS, lean));
         root.scale.multiplyScalar(1 + .02 * u.hover);
+        const rec = recordByGroup.get(root);
+        if (rec) rec.frontMat.emissive.setRGB(.24 * u.hover, .21 * u.hover, .15 * u.hover);
       } else if (kind === "app") {
         tmpV.set(0, 0, 1).applyQuaternion(u.home.quaternion).multiplyScalar(.045 * u.hover);
         root.position.add(tmpV);

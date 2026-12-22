@@ -211,6 +211,16 @@ They walk past in profile and turn through three-quarter drawings (front when co
   a yellow gouache stroke under the liner headings. Text contrast stays AA; `prefers-contrast` and forced colours fall back to plain
   high-contrast panels.
 
+### 6.8 Phase 15: a verso you can read, sleeves that invite the hand, a passer-by who talks
+- **The verso reads at the default in-hand size** (laptop 1280x720 and phone 390x844) without zooming: the title in big display
+  letters, one punchy summary (the data's `short`) in large type beside a bar of the project's colour, then labelled rows (my role: its
+  first sentence; skills: the first three; year or "to confirm"; the crate), and a dark footer inviting to the full notes ("Read the
+  notes"). Laid out at the largest scale that fits (a one-line title leaves room: everything grows). Covers unchanged.
+- **A sleeve you can take** rises a little out of the stack and leans towards you on its bottom edge, and its cover warms as if it caught
+  the light (no outline, no icon); the cursor becomes an open hand. **Put back**, it settles: a small dip and a wobble (not under reduced
+  motion).
+- **The walk-in talks** (see `docs/CHARACTERS.md`): a few words, a real crate worth a look, a polite goodbye.
+
 ## 7. Definition of done (visual)
 
 - Side-by-side with the owner's target renders (`images/35, 27, 28, 30`), the shopkeeper shows the same outfit, finish and silhouette at the hero zoom (chat focus) and still reads well at shop distance; the faces are original. The customers read at shop distance (denim jacket + check shirt + red-panel sneakers; mustard blazer + white tank + light jeans + big curly hair).
@@ -582,3 +592,27 @@ is calm at rest and slightly livelier in motion; low has no filter (painted text
    own framing (captured from the live scene, wide and tall versions), first as a pencil under-drawing, coloured in from left to right
    by the real loading progress, then cross-faded into the live 3D intro at the same framing. The progress card is a small label at the
    foot of the picture.
+
+## 16. Phase 15: every surface painted by hand (environment)
+
+> Status: implemented (December 2026). The owner's brief: being inside a hand-painted animated film in 3D, not a 3D shop under a paint
+> filter. Style only, as before: nothing from any film or studio, no real brand, artist or cover.
+
+1. **Painted albedo maps** (`scripts/blender/brush.py`, run by `build_shop.py save()` on every shop and street texture): each map is
+   repainted offline by a gouache stroke synthesis, like a background painter would do it at the scale the camera sees. A soft
+   underpainting with warm / cool and value blotches, then three layers of flat-brush strokes, big to small (about 1-4 cm on the near
+   surfaces, larger on the facades across the street), laid along the material's direction (wood grain, plank length, slab rows; the
+   reference's own edges where they are clear), with soft edges, a dry-brush trail and a slightly darker rim. Each material is limited to
+   3-8 colour families (k-means of its reference), with broken colour (a stroke now and then from the neighbouring family), value and
+   warm / cool variation: the plaster is painted in creams, greys and blue-violets; the wood in ochres and browns, its gaps and joints
+   kept dark; the rug's pattern is repainted, not printed; the facades' brick bond and sills, and the pavement joints, are redrawn as
+   wobbly hand lines (`lines`, `painted_joints`: 60 x 30 cm slabs, a lit lip, a tone per slab). A few hand-placed accents per material
+   (`paint_accents`: stains, scuffs). The plaster was calmed after a first pass (value and warm / cool jitter down) so that in shade it
+   reads as painted plaster and never as camouflage.
+2. **Light stays baked and painted** (`paint_light.py`, unchanged): the albedo now carries the brushwork, so it survives the runtime
+   painting filter (Kuwahara / AKF) instead of being flattened by it. Covers, posters and signs stay crisp (`crispcheck` PASS).
+3. **Less CG silhouettes**: the grade's edge wobble has a second, slower octave (`postfx.js`), so long straight edges drift like a hand
+   line over their length and not only jitter, and the ink lines are softer (`quality.js edgeSoft` 0.42 → 0.52 on medium and high). No
+   geometry jitter was added to the bake (it would need a full lightmap re-bake).
+4. **Budget**: the broad maps are saved at 768 px (painted maps lose nothing at that size), the low-tier `-512` versions 10 JPEG points
+   lower: 2.27 MB on medium / high (budget 2.3), 1.38 MB on low (budget 1.4).

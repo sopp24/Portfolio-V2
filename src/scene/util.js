@@ -147,25 +147,27 @@ export function wrapText(ctx, text, maxWidth) {
   return lines;
 }
 
-// Film-like paper grain over an existing canvas (cheap, deterministic). The pixels are read back through a scratch canvas made for
-// readbacks (willReadFrequently): reading the (GPU) canvas itself again and again made the browser warn in the console (phase 10).
-let grainScratch = null;
+// Film-like paper grain over an existing canvas (cheap, deterministic). Phase 15: no pixel readback any more (getImageData on the GPU
+// canvas plus a loop per pixel was ~1.6-2.5 s of a slow phone's load): a shared 256 px grey-noise tile is composited in "overlay" mode,
+// offset by the seed. Overlay adds about +-amount / 2 at mid-tones, less in the darks and lights (a print's grain, not a sensor's).
+let grainPattern = null;
 export function addGrain(canvas, amount = .06, seed = 7) {
   const ctx = canvas.getContext("2d");
-  const { width, height } = canvas;
-  grainScratch ??= createCanvas(1, 1);
-  if (grainScratch.width !== width || grainScratch.height !== height) { grainScratch.width = width; grainScratch.height = height; }
-  const sctx = grainScratch.getContext("2d", { willReadFrequently: true });
-  sctx.clearRect(0, 0, width, height);
-  sctx.drawImage(canvas, 0, 0);
-  const image = sctx.getImageData(0, 0, width, height);
-  const rand = rng(seed);
-  const d = image.data;
-  for (let i = 0; i < d.length; i += 4) {
-    const n = (rand() - .5) * 255 * amount;
-    d[i] += n; d[i + 1] += n; d[i + 2] += n;
+  if (!grainPattern) {
+    const tile = createCanvas(256, 256), tctx = tile.getContext("2d");
+    const image = tctx.createImageData(256, 256), d = image.data, r = rng(9173);
+    for (let i = 0; i < d.length; i += 4) { const v = Math.round(128 + (r() - .5) * 51); d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+    tctx.putImageData(image, 0, 0);
+    grainPattern = ctx.createPattern(tile, "repeat");
   }
-  ctx.putImageData(image, 0, 0);
+  const r = rng(seed);
+  ctx.save();
+  ctx.globalCompositeOperation = "overlay";
+  ctx.globalAlpha = Math.min(1, amount / .2);
+  ctx.setTransform(1, 0, 0, 1, -Math.floor(r() * 256), -Math.floor(r() * 256));   // (whatever transform the caller left)
+  ctx.fillStyle = grainPattern;
+  ctx.fillRect(0, 0, canvas.width + 256, canvas.height + 256);
+  ctx.restore();
 }
 
 export function hexToRgb(hex) {

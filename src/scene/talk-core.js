@@ -50,6 +50,14 @@ export const TALK_KEYS = {
     suggest: ["talk.b.suggest.about", "talk.b.suggest.keeper", "talk.b.suggest.agents", "talk.b.suggest.d2"],
     point: ["talk.b.point.1", "talk.b.point.2"],
     app: ["talk.b.app"]
+  },
+  // phase 15: the walk-in, a passer-by in a hurry: a greeting, maybe a word about the shop, a real crate worth a look; talked to again
+  // (or for too long), a polite goodbye and it goes
+  w: {
+    greet: ["talk.w.greet.1", "talk.w.greet.2", "talk.w.greet.3"],
+    small: ["talk.w.small.1", "talk.w.small.2", "talk.w.small.3"],
+    point: ["talk.w.point.1", "talk.w.point.2", "talk.w.point.3"],
+    bye: ["talk.w.bye.1", "talk.w.bye.2"]
   }
 };
 
@@ -71,7 +79,14 @@ export function buildTalkLines({ projects = [], categories = [], applications = 
     id: `b.app.${a.id}`, key: TALK_KEYS.b.app[0], ref: a.id,
     vars: { app: a.name, cat: both((l) => lowerFirst(a.category[l] ?? a.category.fr)) }
   }));
+  // the walk-in points at a real crate only (a category that holds at least one project), by the label on its card
+  const used = categories.filter((c) => projects.some((p) => p?.categories?.includes(c.id)));
+  const binLines = used.map((c, i) => {
+    const keys = TALK_KEYS.w.point, key = keys[i % keys.length];
+    return { id: `w.point.${c.id}`, key, ref: c.id, vars: { bin: both((l) => binLabel(c, l)) } };
+  });
   return {
+    w: { greet: plain(TALK_KEYS.w.greet), small: plain(TALK_KEYS.w.small), point: binLines, bye: plain(TALK_KEYS.w.bye) },
     a: { greet: plain(TALK_KEYS.a.greet), small: plain(TALK_KEYS.a.small), point: projectLines("a"), suggest: plain(TALK_KEYS.a.suggest) },
     b: { greet: plain(TALK_KEYS.b.greet), small: plain(TALK_KEYS.b.small), point: projectLines("b").concat(appLines), suggest: plain(TALK_KEYS.b.suggest) }
   };
@@ -120,6 +135,31 @@ export function createTalkBook(pools, rng = createRng(1)) {
       for (const k of body) { const l = decks[k].draw(); if (l) out.push(l); }
       return out.filter(Boolean);
     },
+    get count() { return count; }
+  };
+}
+
+/**
+ * The walk-in's conversations (phase 15): the first is 2-3 lines (a greeting, sometimes a word about the shop, a real crate worth a
+ * look); any later one in the same visit, or one once it has talked long enough (`tired`), is a single polite goodbye and the result
+ * carries `leave: true` (people.js sends it on its way when the bubble closes). reset() starts a new visit.
+ */
+export function createWalkInTalkBook(pools, rng = createRng(1)) {
+  const decks = {};
+  for (const k of ["greet", "small", "point", "bye"]) decks[k] = createDeck(pools[k] || [], rng);
+  let count = 0;
+  return {
+    next({ tired = false } = {}) {
+      count++;
+      if (count > 1 || tired) { const out = [decks.bye.draw()].filter(Boolean); out.leave = true; return out; }
+      const out = [decks.greet.draw()];
+      if (rng() < 0.4) out.push(decks.small.draw());
+      out.push(decks.point.draw());
+      const lines = out.filter(Boolean);
+      lines.leave = false;
+      return lines;
+    },
+    reset() { count = 0; },
     get count() { return count; }
   };
 }

@@ -162,7 +162,7 @@ through the door (open again, shut behind it) and walks off down the street, eit
   are scripted: it waits for the visitor to move, then squeezes past (0.34 m instead of 0.45 m); after 40 s it walks out regardless of
   the visitor (still round the furniture). Tested with the visitor standing at nine places in and around the doorway, stepping in while it
   leaves, and pacing across it.
-* Not talkable (no pick proxy, no talk drawings: the budget); not under prefers-reduced-motion (like the street walkers). Its root exists
+* Talkable since phase 15 (below); not under prefers-reduced-motion (like the street walkers). Its root exists
   from the start (world.js counts it among the characters: the walking visitor steps round it, the floor mirror skips it); its card and
   sheet load 4 s after the visitor is first inside, never before the first paint. Outside, its card takes the street's daylight tint.
 * **The door** (`people.js` `updateDoor`, room.js listens for the window event `sidea:door` `{ open }`: the door leaves only, the OPEN sign
@@ -189,6 +189,23 @@ step between two of the six drawings becomes a short in-between; timed loops - i
 dissolve into the next as the step ends); a pose change (stand -> dig, dig -> pull, a glance) fades the old drawing out over 0.14 s. Not
 while the paper flips (the flip is the transition), not on the chat's hi bust, not while a mouth or blink patch shows. The card's quad
 covers both drawings (their union rectangle); no new drawings, no extra draw call, two more texture reads per pixel.
+
+## Talking to the walk-in (phase 15)
+
+The passer-by can be talked to like the regulars (E / click / tap; the same paper bubble, mouth shapes and `sidea:talk` mirror; its hover
+label is "A passer-by" / "Un client de passage"):
+* **When**: only inside, while it browses or walks to the counter, and more than 1.6 m from the doorway (`WALKIN.talkClear`): it never stops
+  to chat in the way in or out. Its pick proxy lets rays through the rest of the time (`people.js addWalkInProxy`).
+* **What** (`talk-core.js` `TALK_KEYS.w`, `createWalkInTalkBook`, FR + EN): the first time, 2-3 short lines: a greeting, sometimes a word
+  about the shop, then a real crate worth a look (a category that holds at least one project, named by the label on its card). Nothing
+  about Adam, a project, a person or a brand (tested). Talked to again in the same visit, or after 40 s of talking (`WALKIN.talkMax`), it
+  says a polite goodbye and leaves through the door without stopping at the counter.
+* **While it talks** its visit waits (`createWalkIn` `engage` / `disengage({ leave })`: no timer runs out mid-sentence); the counter spot
+  it may have reserved is released when it leaves. Tests: `tests/walkin.test.mjs` (talkable only away from the doorway, timers wait,
+  the goodbye sends it out, a visitor in the doorway is never kept waiting), `tests/talk.test.mjs` (lines, crates, conversations).
+* **Drawing**: one front talking drawing with the mouth shapes, plus a whole-figure version at 330 px/m (`hiPpm`, `bustY` [-0.02, 1.9])
+  that cutout.js swaps in when it fills the view; the sheet itself went from 150 to 165 px/m. Drawn cast after this: 1.30 MB on medium /
+  high, 521 KB on low (budgets 1.35 MB / 560 KB).
 
 ## In the painted decor (phase 14)
 

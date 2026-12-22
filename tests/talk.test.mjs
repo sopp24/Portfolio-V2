@@ -126,3 +126,50 @@ test("word wrap: fits the width, keeps French punctuation with its word, cuts wh
   assert.equal(shortTitle("EXPODATA 2025 — Datavisualisation"), "EXPODATA 2025");
   assert.equal(shortTitle("#JugarSiQuieres"), "#JugarSiQuieres");
 });
+
+// ---------------------------------------------------------------------------------------------- phase 15: the walk-in
+import { createWalkInTalkBook } from "../src/scene/talk-core.js";
+
+test("walk-in lines: FR and EN, same placeholders, only real crates (categories that hold a project), by their card label", () => {
+  for (const key of [...Object.values(TALK_KEYS.w).flat(), "customer.w.name"]) {
+    for (const lang of ["fr", "en"]) assert.ok(table(lang).includes(`"${key}":`), `${key} missing in ${lang}`);
+    const holes = (lang) => [...translate(lang, key).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",");
+    assert.equal(holes("fr"), holes("en"), `${key}: same placeholders`);
+  }
+  const cats = new Map(CATEGORIES.map((c) => [c.id, c]));
+  assert.ok(LINES.w.point.length >= 3);
+  for (const line of LINES.w.point) {
+    const c = cats.get(line.ref);
+    assert.ok(c, `${line.id}: a real category`);
+    assert.ok(PROJECTS.some((p) => p.categories.includes(c.id)), `${line.id}: a crate with a project in it`);
+    for (const lang of ["fr", "en"]) {
+      const text = resolveLine(line, lang, translate);
+      assert.ok(text.includes(labelOf(c, lang)), `${line.id} ${lang}: names the crate's label (${text})`);
+      assert.ok(!/\{|\}|undefined|null/.test(text), `${line.id} ${lang}: fully resolved`);
+    }
+  }
+  // nothing about Adam, a project, a person or a brand: the walk-in only knows the shop
+  for (const key of Object.values(TALK_KEYS.w).flat()) for (const lang of ["fr", "en"]) {
+    const text = translate(lang, key);
+    assert.ok(!/Adam|SOPP|«|“/.test(text), `${key} ${lang}: no names, no titles (${text})`);
+    assert.ok(text.length <= 60, `${key} ${lang}: short (${text.length})`);
+  }
+});
+
+test("walk-in conversations: 2-3 lines the first time (greeting, a real crate); after that, or when tired, a goodbye that sends it off", () => {
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    const book = createWalkInTalkBook(LINES.w, createRng(seed));
+    const first = book.next();
+    assert.ok(first.length >= 2 && first.length <= 3, `seed ${seed}: ${first.length} lines`);
+    assert.equal(first.leave, false);
+    assert.ok(TALK_KEYS.w.greet.includes(first[0].key), "starts with a greeting");
+    assert.ok(first[first.length - 1].ref, "ends on a real crate");
+    const again = book.next();
+    assert.equal(again.length, 1); assert.equal(again.leave, true); assert.ok(TALK_KEYS.w.bye.includes(again[0].key));
+    book.reset();
+    assert.equal(book.next().leave, false, "a new visit greets again");
+    book.reset();
+    const tired = book.next({ tired: true });
+    assert.equal(tired.leave, true, "talked too long: straight to the goodbye");
+  }
+});

@@ -244,14 +244,17 @@ function customerSheet({ side, ppm = 200, face, colours, lively = false, inflate
 
 // The walk-in (phase 13): a passer-by who comes in from the street now and then (people.js + behavior-core.js createWalkIn), browses a
 // rack, sometimes buys a record (holds it out over the counter: "give") and leaves. Built like the street walkers (lo level of detail), drawn
-// like the customers in three-quarter front / back (mirrored for the other side), fewer drawings (two digging, one holding a record up,
-// no talk: not talkable).
+// like the customers in three-quarter front / back (mirrored for the other side), fewer drawings (two digging, one holding a record up;
+// phase 15: one front talking drawing with mouth shapes, it can be talked to).
 // Its sheet loads lazily, once the shop is on screen.
 function walkInSheet({ ppm = 150, colours }) {
   const V = [45, 135];
   return {
-    // 150 px/m like the street walkers (57 px/m on the low tier); one drawing for pulling a record out and reading it ("read")
+    // 165 px/m (phase 15: it is talked to up close; the street walkers stay at 150); one drawing for pulling a record out and reading it ("read")
     lod: "lo", ppm, ss: 3, side: 1, views: V, lowScale: 0.38,
+    // phase 15: talked to from a metre or two, so its talking drawing also has a whole-figure version at hiPpm (cutout.js swaps it in
+    // when the figure fills the view: hiBelow)
+    hiPpm: 330, bustY: [-0.02, 1.9],
     illustrate: { face: { eyeUp: 1.3, eyeLow: 1.02, irisScale: 1.3, lashScale: 1.6, browScale: 1.2, mouthWeight: 1.4 } },
     props: (THREE) => [{ mesh: heldSleeve(THREE, colours, false), bone: "hand.R" }, { mesh: heldSleeve(THREE, colours, true), bone: "hand.R" }],
     frames: [
@@ -262,7 +265,9 @@ function walkInSheet({ ppm = 150, colours }) {
       { pose: { name: "dig1", kind: "dig", f: 2, loop: "dig" }, views: V, face: { lids: 0.5, smile: 0.1 } },
       { pose: { name: "read", kind: "read" }, views: V, face: { lids: 0.45, smile: 0.1 } },
       { pose: { name: "give", kind: "give" }, views: V, variants: BLINK, face: { smile: 0.5 } },
-      { pose: { name: "nod", kind: "nod" }, views: V, face: { lids: 0.4 } }
+      { pose: { name: "nod", kind: "nod" }, views: V, face: { lids: 0.4 } },
+      // phase 15: talkable (a few words to the visitor): one front drawing with the mouth shapes, a hand at the pocket
+      { pose: { name: "talk0", kind: "talk", g: 0, loop: "talk" }, views: [0], variants: TALK_VARIANTS, face: { smile: 0.5, brow: 0.2 }, hi: [0] }
     ],
     apply(c, pose, view, THREE) { customerPose(c, pose, view, THREE, 1); }
   };
@@ -418,5 +423,5 @@ export const CAST = {
   "walker-a": walkerSheet("walker-a"),
   "walker-b": walkerSheet("walker-b"),
   "walker-c": walkerSheet("walker-c"),
-  "walkin-a": walkInSheet({ colours: ["#e9c46a", "#264653", "#f4efe6"] })
+  "walkin-a": walkInSheet({ ppm: 165, colours: ["#e9c46a", "#264653", "#f4efe6"] })
 };

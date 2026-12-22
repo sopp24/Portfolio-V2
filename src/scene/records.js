@@ -3,6 +3,8 @@
 import * as THREE from "three";
 import { rng, createCanvas, textureFrom, noiseField, grayCanvas, canvasFromImageData, normalFromHeight, mixHex, addGrain } from "./util.js";
 import { drawProjectCover, drawProjectBack, projectTheme, FONT } from "./artwork.js";
+import { labelOf } from "./layout.js";
+import { CATEGORIES } from "../data/projects.js";
 
 // size: the square sleeve; depth: the rigid sleeve's thickness, cardboard and the disc inside (phase 14: one rigid sleeve, no gatefold);
 // slide: how far the disc comes out of the open edge, as a fraction of the size (enough to show the whole label).
@@ -290,14 +292,19 @@ export function setRecordInterior(record, on) {
   record.disc.visible = !!on;
 }
 
-// The verso (liner notes) of a record in a language, built once per language (artwork.js drawProjectBack: summary, context, challenge,
-// role, skills, outcome — from src/data only).
+// The verso of a record in a language, built once per language (artwork.js drawProjectBack, phase 15: the title, a short summary and a
+// few labelled rows, large enough to read in hand without zooming; the full notes are the HTML liner panel — from src/data only).
+// the crate it stands in (its first category), by the label on the crate's card
+function crateOf(project, lang) {
+  const c = CATEGORIES.find((k) => k.id === project.categories?.[0]);
+  return c ? labelOf(c, lang) : "";
+}
 export function ensureRecordDetail(record, lang, quality) {
   if (record.detailLang === lang) return;
   let back = record.detailCache.get(lang);
   if (!back) {
     const size = quality.id === "low" ? 768 : 1024;
-    back = textureFrom(drawProjectBack(record.project, lang, record.index, size), { srgb: true, repeat: false, anisotropy: quality.anisotropy });
+    back = textureFrom(drawProjectBack(record.project, lang, record.index, size, { crate: crateOf(record.project, lang) }), { srgb: true, repeat: false, anisotropy: quality.anisotropy });
     if (record.project.cover && record.project.cover.back) {
       const img = new Image(); img.crossOrigin = "anonymous";
       img.onload = () => { back.image = img; back.needsUpdate = true; };
@@ -329,7 +336,7 @@ export function ensureRecordHiBack(record, lang, quality) {
   if (record.hiBack && record.hiBack.lang === lang) return;
   dropRecordHiBack(record);
   const size = quality.id === "low" ? 1536 : 2048;
-  const texture = textureFrom(drawProjectBack(record.project, lang, record.index, size), { srgb: true, repeat: false, anisotropy: quality.anisotropy });
+  const texture = textureFrom(drawProjectBack(record.project, lang, record.index, size, { crate: crateOf(record.project, lang) }), { srgb: true, repeat: false, anisotropy: quality.anisotropy });
   record.hiBack = { lang, texture };
   setBackMap(record, texture);
 }

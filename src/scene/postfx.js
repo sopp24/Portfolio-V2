@@ -299,7 +299,8 @@ const GradeShader = {
       vec2 uv = vUv;
       if (uWobble > .001 && src.a > .9) {
         vec3 wp = worldAt(vUv);
-        vec2 off = vec2(vnoise(wp * 5.3), vnoise(wp * 5.3 + 31.7)) - .5;
+        // phase 15: plus a slower octave (~60 cm), so a long straight edge bows like a line drawn by hand, not only trembles
+        vec2 off = vec2(vnoise(wp * 5.3), vnoise(wp * 5.3 + 31.7)) - .5 + (vec2(vnoise(wp * 1.6 + 7.3), vnoise(wp * 1.6 + 53.1)) - .5) * 1.3;
         vec2 uv2 = vUv + off * 2. * uWobble / uResolution;
         vec4 s2 = texture2D(tDiffuse, uv2);
         if (s2.a > .9) { src.rgb = s2.rgb; uv = uv2; }                   // never pull text, covers or characters across their edges

@@ -86,7 +86,12 @@ const FLOW = [
     await page.waitForSelector("#liner-panel:not([hidden]) #liner-title", { timeout: 15000 });
   } },
   { id: "perf-notice-fr", what: "performance-floor notice (FR, simulated event)", run: async (page) => {
+    // the notes' own close button with the record still in hand: the notes fold away and the sleeve closes (phase 15 regression check:
+    // they used to stay open, and Esc could not reach the menu until the record was put back)
     await page.click("#liner-close");
+    await page.waitForSelector("#liner-panel", { state: "hidden", timeout: 15000 });
+    await page.waitForFunction(() => { const h = window.__store.world.getHeld(); return !!h && !h.open; }, null, { timeout: 10000 })
+      .catch(() => { throw new Error("closing the notes did not close the sleeve in hand"); });
     await page.evaluate(() => window.__store.world.releaseHeld());
     await page.waitForSelector("#record-dock", { state: "hidden", timeout: 15000 });
     const ok = await page.evaluate(() => { if (typeof window.__store.perfFloor !== "function") return false; window.__store.perfFloor({ tier: "low", ratio: .75, frameMs: 41 }); return true; });

@@ -266,3 +266,77 @@ test("30 minutes of shop life: two regulars, the walk-ins, the two-person moment
   assert.ok(minWalkInGap > 0.45, `the walk-in keeps its distance from the regulars (${minWalkInGap.toFixed(2)} m)`);
   assert.ok(meetings >= 3, `B shows A a record now and then (${meetings})`);
 });
+
+// ---------------------------------------------------------------------------------------------- phase 15: talking to the walk-in
+// a walk-in brought in and left browsing (returns at the first moment it can be talked to)
+function browsing(seed) {
+  const { W, book } = walkIn(seed, { ...WALKIN, buy: 1 });
+  W.soon(0);
+  for (let t = 0; t < 120; t += DT) {
+    W.update(DT, { player: null, others: [], active: true });
+    if (W.talkable()) return { W, book };
+  }
+  throw new Error(`seed ${seed}: never talkable (${W.state.mode})`);
+}
+
+test("walk-in talk: only inside, browsing or on its way to the counter, never near the doorway", () => {
+  for (const seed of [5, 9, 14]) {
+    const { W } = walkIn(seed, { ...WALKIN, buy: 1 });
+    W.soon(0);
+    let seen = 0;
+    for (let t = 0; t < 400; t += DT) {
+      const s = W.update(DT, { player: null, others: [], active: true });
+      if (W.talkable()) {
+        seen++;
+        assert.ok(["browse", "to-counter"].includes(s.mode), `talkable in ${s.mode}`);
+        assert.ok(Math.hypot(s.x - D.x, s.z - D.zIn) > WALKIN.talkClear, "away from the doorway");
+      }
+      if (W.events.includes("gone")) break;
+    }
+    assert.ok(seen > 0, `seed ${seed}: it could be talked to at some point`);
+    assert.equal(W.engage(0, 0), false, "not once it is gone");
+  }
+});
+
+test("walk-in talk: it stops facing the visitor, its timers wait, it resumes after a talk", () => {
+  const { W } = browsing(9);
+  const mode = W.state.mode;
+  assert.ok(W.engage(W.state.x + 1.2, W.state.z));
+  let x = W.state.x, z = W.state.z;
+  for (let t = 0; t < 200; t += DT) {          // far longer than its browsing would last: it keeps talking
+    W.update(DT, { player: { x: W.state.x + 1.2, z: W.state.z }, others: [], active: true });
+  }
+  assert.equal(W.state.mode, mode, "still where it was in its visit");
+  assert.ok(Math.hypot(W.state.x - x, W.state.z - z) < 0.6, "it stood (eased out of a step at most)");
+  assert.ok(W.state.facing, "it faces the visitor");
+  assert.ok(W.talkedOut(), "talked long enough (it says goodbye next time)");
+  W.disengage();
+  assert.equal(W.state.talking, false);
+  const r = runVisit(W, { seconds: 400 });
+  assert.ok(r.events.includes("gone"), "then its visit goes on to the end");
+});
+
+test("walk-in talk: a goodbye sends it out through the door (no purchase), the counter stays free", () => {
+  for (const seed of [5, 14, 21]) {
+    const { W, book } = browsing(seed);
+    assert.ok(W.engage(W.state.x, W.state.z + 1));
+    for (let t = 0; t < 3; t += DT) W.update(DT, { player: null, others: [], active: true });
+    W.disengage({ leave: true });
+    assert.equal(W.talkable(), false, "leaving: not talkable again");
+    const r = runVisit(W, { seconds: 300 });
+    assert.ok(!r.events.includes("buy"), `seed ${seed}: it does not stop at the counter`);
+    assert.deepEqual(r.events.filter((e) => e === "exit" || e === "gone"), ["exit", "gone"]);
+    assert.equal(book.ownerOf("counter"), undefined);
+    assert.equal(W.state.talkT, 0, "the next visit starts fresh");
+  }
+});
+
+test("walk-in talk: a visitor standing in the doorway is never kept waiting by a talk (talk only away from it)", () => {
+  // the visitor talks to it whenever it can, then stands in the doorway; it still gets out
+  const { W } = browsing(33);
+  W.engage(W.state.x, W.state.z + 1);
+  for (let t = 0; t < 4; t += DT) W.update(DT, { player: null, others: [], active: true });
+  W.disengage({ leave: true });
+  const r = runVisit(W, { player: { x: D.x, z: D.zIn - 0.3 }, seconds: 400 });
+  assert.ok(Number.isFinite(r.t), "it leaves");
+});

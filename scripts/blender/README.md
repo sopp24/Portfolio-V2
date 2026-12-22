@@ -78,6 +78,19 @@ textures` also refreshes `shop.json`'s material table and low-tier texture list,
 `decor_sprites.py` (`npm run sprites:decor`): the cards' cream paper border is replaced by a warm brown hairline, the shade pulled
 toward blue-violet (lossy alpha 70: the leaves' gaps now show).
 
+Phase 15 (§16): **every surface repainted by brush strokes** (`brush.py`). `save()` now runs `PAINT.apply` (the phase-8 posterise /
+Kuwahara pass), then `BRUSH.apply(name, a)`, then `post`, then `palette()`, then an optional down-size (`BRUSH.SAVE_SIZE`: the broad maps
+plaster, leather, x-brick, floor and rug at 768 px), and the `-512` low-tier versions are saved 10 JPEG points lower. `brush_paint`
+rebuilds the albedo with a gouache stroke synthesis: a blurred underpainting with warm / cool and value blotches, then 3 layers of
+flat-brush strokes (big → small) on a jittered grid, oriented along the material's grain or along the reference's own edges where they
+are coherent (structure tensor), each stroke in the reference colour pulled toward one of the material's 3-8 k-means colour families
+(sometimes the neighbouring one: broken colour), with value and warm / cool jitter, soft width-scaled edges, a dry-brush bristle trail, a
+slightly darker rim, and fading where it would cross an edge of the reference (so plank gaps, joints and the rug's border survive).
+`lines` re-adds the reference's thin structural lines (brick bond, facade sills, pavement joints), wobbled like a hand-drawn line.
+`paint_accents` places a few stains and scuffs per material; `painted_joints` (used by `x-pave`, 60 x 30 cm slabs, staggered) draws
+the joints by hand with a lit lip and a tone per slab. Presets per material in `brush.PRESETS`; the seed is hashed from the texture
+name (deterministic). Cost: `--stage textures` ~3 min. Budget after the pass: 2.27 MB medium / high, 1.38 MB low.
+
 Options of `build_shop.py` (after `--`): `--lightmap 2048|1024` (the interior atlas; the exterior one is half of it unless
 `--lightmap-ext N`), `--samples N` (bake samples; the exterior and the volume take 2/3 of it unless `--volume-samples N`),
 `--stage textures|paint|preview|scene|glb|all` (`scene` builds the scene and logs the triangles per object; `glb` also unwraps and exports

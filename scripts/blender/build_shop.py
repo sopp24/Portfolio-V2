@@ -25,6 +25,7 @@ from mathutils import Vector  # noqa: E402
 import shoplib as S  # noqa: E402
 import exterior as EXT  # noqa: E402
 import paint as PAINT  # noqa: E402
+import brush as BRUSH  # noqa: E402
 import volume as VOL  # noqa: E402
 import paint_light as PLIGHT  # noqa: E402
 
@@ -199,12 +200,17 @@ def make_textures():
 
     def save(name, a, q=84, low=True, post=None):
         a = PAINT.apply(name, a)          # phase 8: every albedo is painted (paint.py), normal maps keep only their broad relief
+        a = BRUSH.apply(name, a)          # phase 15: then repainted stroke by stroke (brush.py)
         if post is not None:
             a = post(a)                   # phase 13: drawn over the painting (plank gaps, brush streaks: they must stay crisp)
         a = palette(name, a)              # phase 14: the summer-film palette (see PALETTE)
+        if name in BRUSH.SAVE_SIZE and max(a.shape[:2]) > BRUSH.SAVE_SIZE[name]:     # phase 15: broad strokes keep at a lower resolution
+            k = BRUSH.SAVE_SIZE[name] / max(a.shape[:2])
+            a = S.resize(a, int(round(a.shape[1] * k)), int(round(a.shape[0] * k)))
         sizes[name] = S.save_image(a, os.path.join(TEX, name + ".jpg"), q)
         if low and max(a.shape[:2]) > 512:   # the low tier loads the 512 px versions (wide ones too: phase 14)
-            sizes[name + "-512"] = S.save_image(S.resize(a, 512, int(512 * a.shape[0] / a.shape[1])), os.path.join(TEX, name + "-512.jpg"), q)
+            # (phase 15: a lower JPEG quality for the low tier: its phones have no painting filter, the brush strokes carry the look)
+            sizes[name + "-512"] = S.save_image(S.resize(a, 512, int(512 * a.shape[0] / a.shape[1])), os.path.join(TEX, name + "-512.jpg"), q - 10)
 
     # ---- walls: warm grey-beige plaster with a large-scale patina
     d = S.load_image(ph("plastered_wall", "Diffuse"))
@@ -270,7 +276,7 @@ def make_textures():
     gap = smooth(23, 21, e) - bar
     col = tile * (1 - bar[..., None]) + S.srgb_to_linear(np.array([0.9, 0.86, 0.78]))[None, None] * bar[..., None]
     col *= (1 - .1 * gap)[..., None]                               # phase 11: a softer grid (painted, not a crisp T-bar)
-    save("ceiling", S.resize(S.linear_to_srgb(col), 512), 84, low=False)
+    save("ceiling", S.resize(S.linear_to_srgb(col), 512), 78, low=False)
 
     # ---- woods: worn stained wood (crates, stands, counter), dark-stained timber (beams, trims)
     # phase 13: the wood is drawn as a background painter does it: boards with darker painted gaps between them (a lighter lip on one
@@ -330,7 +336,7 @@ def make_textures():
     C = 512
     cb = S.srgb_to_linear(np.array([0.60, 0.46, 0.31]))[None, None] * (0.88 + .22 * S.fbm(C, 6, 3, 4))[..., None]
     flute = .97 + .03 * np.sin(np.arange(C) / C * 2 * math.pi * 90)[None, :, None]
-    save("cardboard", S.linear_to_srgb(cb * flute), 84, low=False)
+    save("cardboard", S.linear_to_srgb(cb * flute), 80, low=False)
     yy, xx = np.mgrid[0:C, 0:C].astype(np.float32)
     pb = S.srgb_to_linear(np.array([0.70, 0.55, 0.38]))[None, None] * (0.92 + .14 * S.fbm(C, 8, 9, 3))[..., None]
     pitch = C / 16

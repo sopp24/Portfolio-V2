@@ -331,6 +331,45 @@ High over medium: MSAA x4, half-resolution GTAO contact shadows, planar floor re
   `capture=1`, 1280x720): medium 1018 ms with the filter / 658 ms without; a manual switch to high with the walk-in still walking:
   1346 / 863 ms (phase 12 high home: 1341 / 868). No console error; the door opened for it (progress 1) and swung shut behind it.
 
+## Loading on slow devices (phase 15)
+
+The goal: on Chrome "Fast 3G" + 4x CPU, an intro you can use long before the 3D is built, and the 3D itself sooner.
+
+- **The intro is interactive at once.** `app.js` shows the intro (title, Enter with / without sound, 2D collection, text version, language)
+  over the painted shopfront as soon as the page has booted (`intro.show({ pending: true })`; the loading screen stays behind it as the
+  backdrop, `.loading.is-backdrop`). The Enter buttons carry a thin progress bar (the real loading progress) while the 3D is built.
+  Pressing Enter before then queues the entry (`intro.queue()`: the status chip says the loading percentage; the audio is unlocked inside
+  the click) and the shop opens by itself as soon as the scene is ready (`intro.ready()`). The 2D collection opened during the loading
+  comes back to the pending intro (no reload, the downloads go on); the language switch applies to the world when it is ready.
+- **Images requested before the app's modules.** `src/main.js` runs `prefetch.js prefetchShop()` and only then imports `app.js`:
+  it reads the tier (`quality.js detectTier`), fetches `shop.json` and warms that tier's lightmaps, light volume, sky, every shop
+  texture and the decor atlas with `<img crossorigin>` requests, which the loaders later reuse from the memory cache (no double
+  download). `shop.json` and `decor.json` are preloaded at normal priority (the GLB stays low).
+- **Less CPU before the first frame** (`world.js`):
+  - the shop's reflection probe (6 cube faces + PMREM, 6.6 s under the profile) is captured one face per idle task after the intro is
+    shown (`shop.js createShopProbeCapture`), finished at the latest when the doors open;
+  - the procedural material textures are first drawn at 128 px and redrawn at full size in idle tasks (`materials.js` `quick` /
+    `upgradeTextures`, same texture objects);
+  - `util.js addGrain` is a GPU-side overlay pattern (no `getImageData` readback: 2.7 s → ~0);
+  - without `KHR_parallel_shader_compile` (software WebGL, some phones), the up-front compile of every program is skipped: the first frame
+    compiles what the street view shows, the rest is compiled in idle tasks, a few objects at a time;
+  - the cast (shopkeeper, customers, walkers) is built 200 ms after the intro is ready, their sprite sheets loaded then;
+  - `?capture=1` keeps everything synchronous (shots and visual tests).
+  The idle jobs pause while the tab is hidden and the frame governor skips two samples after each job, so they never trigger a tier drop.
+- **Measured** (`loadrun`, same profile as phase 14: cold cache, gzip, Fast 3G 562 ms / 180 KB/s, 4x CPU, SwiftShader):
+
+  | | first paint | intro interactive | 3D ready | Enter -> inside | longest task | KB before 3D ready |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | desktop 1280x720, phase 14 | 1.92 s | 35.8 s | 35.8 s | 16.0 s | 12.9 s | 2768 |
+  | desktop 1280x720, phase 15 | 1.86 s | **6.2 s** | **27.4-29.0 s** | 16.3-18.8 s | 5.3-6.2 s | 2797 |
+  | phone 390x844, phase 14 | 1.88 s | 35.3 s | 35.3 s | 11.1 s | 10.5 s | 2737 |
+  | phone 390x844, phase 15 | 1.86 s | **6.2 s** | **27.3 s** | 11.1 s | 4.7 s | 2767 |
+
+  Unthrottled (SwiftShader): desktop 3D ready 13.4 s → 8.8-9.0 s; phone and tablet intro interactive 0.26 / 0.23 s, 3D ready 5.5 / 5.2 s.
+  What is left on the slow profile is the network itself (all 2.4 MB are in by ~19.8 s, an effective ~125 KB/s: the shop's files now
+  start at 1.7-11 s, before the module graph has finished) and ~7 s of shop build, first frame and its shader compile on a 4x-throttled
+  software renderer after the last file (much shorter on a real GPU). Going lower needs fewer bytes (the payload is at its budget).
+
 ## Loading, tier switch, phones (phase 14)
 
 ### Loading

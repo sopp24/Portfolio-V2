@@ -803,69 +803,117 @@ function backdrop(ctx, size, S, main, dark, accent) {
   void accent;
 }
 
-export function drawProjectBack(project, lang = "fr", index = 0, size = 1024) {
-  const L = LABELS[lang] || LABELS.fr;
+// Phase 15 (owned by the record-handling work, records.js / interaction.js): the verso is read at the default in-hand size, on a laptop
+// and on a phone, without zooming. So: big type and few words. The title, a punchy summary (the data's `short`), then three or four
+// labelled rows (my role: its first sentence; skills: the first four; the year, or "to confirm"; the crate), and an invitation to the
+// full notes (the HTML liner panel, "read the notes"). Everything comes from src/data; a missing value is "to confirm", never invented.
+const BACK_WORDS = {
+  fr: { role: "MON RÔLE", skills: "COMPÉTENCES", year: "ANNÉE", crate: "BAC", tbc: "À confirmer", read: "Toutes les notes : « Lire les notes »", side: "FACE B" },
+  en: { role: "MY ROLE", skills: "SKILLS", year: "YEAR", crate: "CRATE", tbc: "To confirm", read: "Full notes: “Read the notes”", side: "SIDE B" }
+};
+/** The first sentence of a text (a row stays short; the full text is in the notes). */
+export function firstSentence(text) {
+  const t = String(text || "").trim();
+  const m = t.match(/^(.+?[.!?])(\s|$)/);
+  return m ? m[1] : t;
+}
+// the largest size (maxPx..minPx) at which `text` wraps into <= maxLines lines of maxW
+function fitParagraph(ctx, text, family, weight, maxW, maxPx, minPx, maxLines, lead) {
+  for (let px = maxPx; px > minPx; px -= 1) {
+    ctx.font = fontStr(family, weight, px);
+    if (paragraphHeight(ctx, text, maxW, 1) <= maxLines) return px;
+  }
+  return minPx;
+}
+function textBlock(ctx, text, x, y, maxW, { family = "ui", weight = 500, maxPx, minPx, maxLines, lead = 1.24, color = BODY, dry = false }) {
+  const px = fitParagraph(ctx, text, family, weight, maxW, maxPx, minPx, maxLines, lead);
+  if (dry) { ctx.font = fontStr(family, weight, px); const n = Math.min(maxLines, paragraphHeight(ctx, text, maxW, 1)); return y + px * .92 + (n - 1) * px * lead + px * .3; }
+  ctx.save();
+  ctx.font = fontStr(family, weight, px); ctx.fillStyle = color; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+  const end = paragraph(ctx, text, x, y + px * .92, maxW, px * lead, maxLines);
+  ctx.restore();
+  return end - px * lead + px * .3;    // the y just under the last line's descenders
+}
+
+export function drawProjectBack(project, lang = "fr", index = 0, size = 1024, { crate = "" } = {}) {
+  const W = BACK_WORDS[lang] || BACK_WORDS.fr;
   const canvas = createCanvas(size);
   const ctx = canvas.getContext("2d");
   const [c0, c1, c2] = projectTheme(project);
   const S = size / 1024;
   backdrop(ctx, size, S, c0, c2, c1);
   // the card
-  const cx = 26 * S, cy = 26 * S, cw = size - 52 * S, ch = size - 52 * S;
-  card(ctx, cx, cy, cw, ch, 30 * S, "#FFFBF0", { line: INK, lw: 3.5 * S, off: 12 * S, shadow: rgba(INK, .28) });
+  const cx = 22 * S, cy = 22 * S, cw = size - 44 * S, ch = size - 44 * S;
+  card(ctx, cx, cy, cw, ch, 28 * S, "#FFFBF0", { line: INK, lw: 4 * S, off: 10 * S, shadow: rgba(INK, .28) });
   ctx.save();
-  roundRectPath(ctx, cx, cy, cw, ch, 30 * S); ctx.clip();
-  // header
+  roundRectPath(ctx, cx, cy, cw, ch, 28 * S); ctx.clip();
+  const left = 60 * S, width = size - 120 * S;
+  // header: catalogue line, the title (big), its subtitle
   const [main, sub] = splitTitle(pick(project.title, lang));
-  const left = 62 * S, width = size - 124 * S;
-  const fit = wrapFit(ctx, main.toUpperCase(), { maxW: width - 20 * S, maxPx: 64 * S, minPx: 26 * S, maxLines: 2, track: -.01 });
-  const headH = 58 * S + fit.lines.length * fit.px * 1.08 + (sub ? 44 * S : 14 * S) + 30 * S;
+  let fit = wrapFit(ctx, main.toUpperCase(), { maxW: width, maxPx: 100 * S, minPx: 56 * S, maxLines: 2, track: -.01 });
+  if (fit.lines.length > 1) fit = wrapFit(ctx, main.toUpperCase(), { maxW: width, maxPx: 84 * S, minPx: 56 * S, maxLines: 2, track: -.01 });
+  const subPx = sub ? fitPx(ctx, sub, "ui", 700, width, 34 * S, 24 * S) : 0;
+  const headH = 70 * S + fit.lines.length * fit.px * 1.0 + (sub ? subPx * 1.3 + 6 * S : 0) + 22 * S;
   ctx.fillStyle = c2; ctx.fillRect(cx, cy, cw, headH);
-  halftone(ctx, cx + cw * .62, cy, cw * .38, headH, (u, v) => Math.max(0, u * .9 - v * .15 - .15), { spacing: 14 * S, color: rgba(c0, .55), angle: .6 });
-  ctx.fillStyle = c1; ctx.fillRect(cx, cy + headH, cw, 8 * S);
-  ctx.fillStyle = c0; ctx.fillRect(cx, cy + headH, cw * .32, 8 * S);
-  const year = project.year ? String(project.year) : L.yearTbc;
-  put(ctx, `${L.flip} · ${L.notes} · ${year}`, left, cy + 42 * S, { family: "mono", weight: 700, px: 16 * S, color: c1, track: .14 });
-  fit.lines.forEach((l, i) => put(ctx, l, left, cy + 58 * S + fit.px * 1.0 + i * fit.px * 1.08, { family: "display", weight: 900, px: fit.px, color: PAPER, track: -.01 }));
-  if (sub) put(ctx, sub, left, cy + headH - 22 * S, { family: "ui", weight: 600, px: 25 * S, color: mixHex(c1, "#ffffff", .35), max: width });
+  halftone(ctx, cx + cw * .66, cy, cw * .34, headH, (u, v) => Math.max(0, u * .9 - v * .15 - .2), { spacing: 16 * S, color: rgba(c0, .5), angle: .6 });
+  ctx.fillStyle = c1; ctx.fillRect(cx, cy + headH, cw, 10 * S);
+  ctx.fillStyle = c0; ctx.fillRect(cx, cy + headH, cw * .3, 10 * S);
+  put(ctx, `${W.side} · CAT. ${String(index + 1).padStart(3, "0")}`, left, cy + 48 * S, { family: "mono", weight: 700, px: 26 * S, color: c1, track: .12 });
+  if (project.visualStatus === "provisional") put(ctx, (LABELS[lang] || LABELS.fr).prov, left + width, cy + 46 * S, { family: "mono", weight: 500, px: 17 * S, color: rgba(PAPER, .7), track: .1, align: "right" });
+  let y = cy + 70 * S;
+  fit.lines.forEach((l, i) => put(ctx, l, left, y + fit.px * .84 + i * fit.px * 1.0, { family: "display", weight: 900, px: fit.px, color: PAPER, track: -.01 }));
+  y += fit.lines.length * fit.px * 1.0;
+  if (sub) put(ctx, sub, left, y + subPx * 1.1, { family: "ui", weight: 700, px: subPx, color: mixHex(c1, "#ffffff", .4) });
 
-  const sections = [
-    [L.summary, pick(project.short, lang)], [L.context, pick(project.context, lang)], [L.challenge, pick(project.challenge, lang)],
-    [L.role, pick(project.role, lang)], [L.outcome, pick(project.outcome, lang)]
-  ].filter(([, text]) => text);
-
+  // the summary: one punchy paragraph, large (a pull quote: a bar of the project's colour beside it); then the labelled rows: my role,
+  // skills, then year | crate side by side. Laid out at the largest scale k (1 .. 1.3) that fits above the footer (a one-line title
+  // leaves room: everything grows).
+  const footH = 88 * S;
   const skills = (lang === "en" ? project.skillsEn : project.skills) || project.skills || [];
-  const skillsH = skills.length ? skillChips(ctx, skills, left, width, S, { dry: true }) + 8 * S : 0;
-  const footH = 58 * S;
-  const top = cy + headH + 40 * S, bottom = cy + ch - footH - skillsH - 18 * S;
-  const avail = bottom - top;
-  const caps = sections.map(() => 99);
-  const lineCount = (text, px) => { ctx.font = fontStr("ui", 500, px); return paragraphHeight(ctx, text, width, 1); };
-  const used = (px) => sections.reduce((sum, [, text], i) => sum + 30 * S + px * .95 + Math.min(caps[i], lineCount(text, px)) * px * 1.38 + 16 * S, 0) - px * 1.1;
-  let body = 26 * S;
-  while (body > 15 * S && used(body) > avail) body -= .5 * S;
-  while (used(body) > avail) { // still too long at the minimum size: trim the longest section
-    let k = -1, most = 2;
-    sections.forEach(([, text], i) => { const n = Math.min(caps[i], lineCount(text, body)); if (n > most) { most = n; k = i; } });
-    if (k < 0) break;
-    caps[k] = most - 1;
-  }
-  let y = top;
-  sections.forEach(([heading, text], i) => {
-    sectionLabel(ctx, heading, left, y + 6 * S, S, c0);
-    ctx.fillStyle = BODY; ctx.font = fontStr("ui", 500, body); ctx.textBaseline = "alphabetic";
-    y = paragraph(ctx, text, left, y + 30 * S + body * .95, width, body * 1.38, caps[i]) + 16 * S;
-  });
-  if (skills.length) skillChips(ctx, skills, left, width, S)(cy + ch - footH - skillsH);
-  // footer: barcode + catalogue line
+  const bottom = cy + ch - footH - 14 * S;
+  const rowsOf = [[W.role, firstSentence(pick(project.role, lang)) || W.tbc], [W.skills, skills.slice(0, 3).join(" · ") || W.tbc]];
+  let tight = false;   // still too tall at the smallest scale: the role row keeps one line (the notes have the rest)
+  const body = (k, dry) => {
+    let y = cy + headH + 40 * S * k;
+    const sumTop = y;
+    y = textBlock(ctx, pick(project.short, lang) || W.tbc, left + 24 * S, y, width - 24 * S, { weight: 600, maxPx: 52 * S * k, minPx: 40 * S, maxLines: 3, lead: 1.16, color: BODY, dry });
+    if (!dry) fillRR(ctx, left, sumTop + 4 * S, 9 * S, y - sumTop - 4 * S, 4 * S, c0);
+    // each row: its label in small tracked caps, the value under it across the whole width (large enough to read on a phone)
+    const rule = () => { if (!dry) { ctx.fillStyle = rgba(INK, .16); ctx.fillRect(left, y, width, 2.5 * S); } };
+    const label = (text, x, at) => { if (!dry) put(ctx, text, x, at + 22 * S, { family: "mono", weight: 700, px: 22 * S * Math.min(k, 1.15), color: shadeHex(c0, -.3), track: .12 }); };
+    y += 22 * S * k;
+    for (const [name, value] of rowsOf) {
+      rule(); y += 12 * S * k;
+      label(name, left, y);
+      y = textBlock(ctx, value, left, y + 28 * S * k, width, { weight: 600, maxPx: 42 * S * k, minPx: 37 * S, maxLines: tight && name === W.role ? 1 : 2, lead: 1.14, color: BODY, dry }) + 10 * S * k;
+    }
+    rule(); y += 12 * S * k;
+    if (!dry) {
+      const half = width / 2;
+      label(W.year, left, y);
+      put(ctx, project.year ? String(project.year) : W.tbc, left, y + 28 * S * k + 36 * S * k, { family: "ui", weight: 700, px: 40 * S * k, color: project.year ? BODY : shadeHex(c0, -.3), max: half - 20 * S, minPx: 28 * S });
+      if (crate) {
+        label(W.crate, left + half, y);
+        put(ctx, crate, left + half, y + 28 * S * k + 36 * S * k, { family: "ui", weight: 700, px: 40 * S * k, color: BODY, max: half, minPx: 24 * S });
+      }
+    }
+    return y + 28 * S * k + 50 * S * k;
+  };
+  const scale = () => { let k = 1.3; while (k > .9 && body(k, true) > bottom) k -= .02; return Math.max(.9, k); };
+  let k = scale();
+  if (body(k, true) > bottom) { tight = true; k = scale(); }
+  body(k, false);
+
+  // footer: the invitation to the full notes, a small barcode
   const fy = cy + ch - footH;
-  ctx.fillStyle = INK; ctx.fillRect(cx, fy, cw, 2.5 * S);
-  barcode(ctx, left + width - 190 * S, fy + 14 * S, 190 * S, 30 * S, INK, index + 4);
-  put(ctx, `SIDE A RECORDS · CAT. ${String(index + 1).padStart(3, "0")}`, left, fy + 24 * S, { family: "mono", weight: 700, px: 14 * S, color: INK, track: .1 });
-  if (project.visualStatus === "provisional") put(ctx, L.prov, left, fy + 44 * S, { family: "mono", weight: 500, px: 12 * S, color: rgba(INK, .62), track: .1 });
+  ctx.fillStyle = INK; ctx.fillRect(cx, fy, cw, footH);
+  ctx.fillStyle = c1; ctx.fillRect(cx, fy, cw, 6 * S);
+  const readPx = fitPx(ctx, W.read, "ui", 700, width - 200 * S, 36 * S, 26 * S);
+  put(ctx, W.read, left, fy + footH / 2 + readPx * .38, { family: "ui", weight: 700, px: readPx, color: PAPER });
+  barcode(ctx, left + width - 150 * S, fy + 24 * S, 150 * S, footH - 44 * S, PAPER, index + 4);
   ctx.restore();
-  addGrain(canvas, .014, index + 31);
-  return applyWear(canvas, index * 7 + 2, .6);
+  addGrain(canvas, .012, index + 31);
+  return applyWear(canvas, index * 7 + 2, .45);
 }
 
 // 2048 x 1024 spread: left half = inside of the front cover, right half = inside of the back.

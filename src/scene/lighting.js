@@ -517,6 +517,9 @@ export function buildLighting(ctx) {
     for (const l of ctx.neonLights || []) l.intensity = l.userData.base * neonOn;
   };
   out.getLevel = () => state.level;   // shop lights 0..1 (greenery.js dims the paper cutouts inside with it)
+  // phase 15: the shop probe is captured during the intro (world.js): lights and neon on for its renders, then back exactly as they were
+  out.getLevels = () => ({ level: state.level, target: state.target, neon: state.neon, neonTarget: state.neonTarget });
+  out.setLevels = (l) => { Object.assign(state, l); apply(); };
   out.setShopLights = (on, instant = false) => { state.target = on ? 1 : 0; if (instant) { state.level = state.target; apply(); } };
   out.setNeon = (on, instant = false) => { state.neonTarget = on ? 1 : 0; if (instant) { state.neon = state.neonTarget; apply(); } };
   // A record held right under the visitor's nose sits next to every light that stands behind the camera: dim them so it never blows out.
