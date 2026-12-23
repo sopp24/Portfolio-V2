@@ -13,7 +13,9 @@
 //   * alpha-tested (no blending): it writes depth, and the postfx mask "no ink, no smoothing" (alpha 0.25) like the decor's paper cards;
 //   * phase 13, in-betweens: two drawings at once, cross-faded (where both are paper, their colours mix; where only one is, a dithered
 //     dissolve): between the drawings of a loop (the walks, digging...) and for a short moment when the pose changes, so the cast moves like
-//     a hand-animated film rather than a slideshow.
+//     a hand-animated film rather than a slideshow;
+//   * phase 18, secondary motion: when the card moves across the view or turns, its outer edges (hair, a hem, a sleeve) trail a little and
+//     swing back (a damped spring in update(), a vertex bend in the shader); the middle of the card, the face, never moves.
 import * as THREE from "three";
 import { viewAngle, selectView, flipState, loopFrame, phaseFrame, phaseBlend, loopBlend, poseFade } from "./cutout-logic.js";
 
@@ -94,6 +96,7 @@ uniform vec4 uRect;      // the drawing's rectangle in metres: x0, y0, width, he
 uniform float uFlipX;    // mirror (-1) x the flip's width (0..1)
 uniform float uPull;     // depth pull towards the camera (metres)
 uniform vec3 uBend;      // paper curl (metres at 1 m from the axis), sway amplitude (rad), sway phase
+uniform float uLag;      // phase 18, secondary motion: how far the loose edges trail (metres, along the card)
 varying vec2 vUv;
 varying float vSide;     // -1 .. 1 across the card in world terms (the sun-side tint)
 void main() {
@@ -108,7 +111,10 @@ void main() {
   // the card sways from the feet and curls a little (a paper cutout, not a screen)
   float sway = uBend.y * sin( uBend.z ) * y;
   float curl = uBend.x * x * x;
-  vec3 world = o + right * ( x + sway * y ) * s + vec3( 0.0, y * s, 0.0 ) - vec3( d.x, 0.0, d.y ) * curl * s;
+  // phase 18: hair and loose clothes trail a little when the figure turns or walks: only the card's outer edges (the face, the body's
+  // middle never move: the close-up drawings stay sharp), more towards the top, none at the feet
+  float lag = uLag * smoothstep( 0.16, 0.42, abs( x ) ) * smoothstep( 0.1, 1.8, y );
+  vec3 world = o + right * ( x + sway * y + lag ) * s + vec3( 0.0, y * s, 0.0 ) - vec3( d.x, 0.0, d.y ) * curl * s;
   vSide = dot( right.xz, normalize( vec2( -0.5, 0.73 ) ) ) * sign( x + 1e-5 ) * clamp( abs( x ) / 0.35, 0.0, 1.0 );
   vec4 mvPosition = viewMatrix * vec4( world, 1.0 );
   float z = -mvPosition.z;
@@ -173,6 +179,9 @@ void main() {
 
 // ------------------------------------------------------------------------------------------------ the cutout
 const NONE = new THREE.Vector4(0, 0, 0, 0);
+// phase 18, secondary motion: metres of trail per m/s across the view and per rad/s of turn, the spring (stiffness, damping: a soft
+// overshoot, ~1.2 Hz) and the most the edges ever trail
+const SEC = { walk: 0.022, turn: 0.012, k: 55, damp: 8.5, max: 0.035 };
 /**
  * A drawn character. opts: { name, pull (m), curl, sway, tint [r,g,b], warm [r,g,b], mask, flipTime (s), hysteresis (deg), hiBelow (the
  * camera's view height in metres under which the hi bust is used), defaultPose, fadeIn (s: the card dissolves in when it first shows) }.
@@ -181,15 +190,18 @@ const NONE = new THREE.Vector4(0, 0, 0, 0);
 export function createCutout(sheet, opts = {}) {
   const { meta, index } = sheet;
   // blend: the in-between width of a loop step (0: none); poseFade: the cross-fade when the pose changes (s, 0: none)
-  const o = { pull: 0.15, curl: 0.05, sway: 0.006, tint: [1, 1, 1], warm: [0.05, 0.03, 0.0], mask: 0.25, flipTime: 0.2, hysteresis: 9, hiBelow: 2.4, fadeIn: 0.5, blend: 0.45, poseFade: 0.14, ...opts };
+  // secondary: the trailing edges (phase 18; off on the low tier and under reduced motion: the caller passes secondary: false)
+  const o = { pull: 0.15, curl: 0.05, sway: 0.006, tint: [1, 1, 1], warm: [0.05, 0.03, 0.0], mask: 0.25, flipTime: 0.2, hysteresis: 9, hiBelow: 2.4, fadeIn: 0.5, blend: 0.45, poseFade: 0.14, secondary: true, ...opts };
+  if (tierLow) o.secondary = false;
   const root = new THREE.Group();
   root.name = o.name || "cutout:" + meta.id;
-  const geometry = new THREE.PlaneGeometry(1, 1, 6, 1).translate(0.5, 0.5, 0);
+  // (phase 18: enough rows and columns for the trailing edges to bend smoothly while the middle column stays put)
+  const geometry = o.secondary ? new THREE.PlaneGeometry(1, 1, 12, 8).translate(0.5, 0.5, 0) : new THREE.PlaneGeometry(1, 1, 6, 1).translate(0.5, 0.5, 0);
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
     uMap: { value: null }, uHiMap: { value: null }, uCell: { value: new THREE.Vector4() }, uHiRect: { value: new THREE.Vector4() }, uHiCell: { value: new THREE.Vector4() },
     uP1Rect: { value: new THREE.Vector4() }, uP1Cell: { value: new THREE.Vector4() }, uP2Rect: { value: new THREE.Vector4() }, uP2Cell: { value: new THREE.Vector4() },
     uPatchHi: { value: new THREE.Vector2() }, uRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uFlipX: { value: 1 }, uPull: { value: o.pull },
-    uBend: { value: new THREE.Vector3(o.curl, o.sway, 0) }, uTint: { value: new THREE.Color(...o.tint) }, uWarm: { value: new THREE.Color(...o.warm) },
+    uBend: { value: new THREE.Vector3(o.curl, o.sway, 0) }, uLag: { value: 0 }, uTint: { value: new THREE.Color(...o.tint) }, uWarm: { value: new THREE.Color(...o.warm) },
     uMask: { value: o.mask }, uNormalPass: { value: 0 }, uFade: { value: o.fadeIn > 0 ? 0 : 1 },
     uSub0: { value: new THREE.Vector4(0, 0, 1, 1) }, uSub1: { value: new THREE.Vector4(0, 0, 1, 1) }, uCell2: { value: new THREE.Vector4() }, uMix: { value: 0 }
   }]);
@@ -217,6 +229,8 @@ export function createCutout(sheet, opts = {}) {
   const blendOut = { a: 0, b: 0, t: 0 };
   const tmpP = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpE = new THREE.Euler(), tmpC = new THREE.Vector3();
   const flip = { scale: 1, swapped: true, done: true };
+  // phase 18, secondary motion: a damped spring driven by how fast the card moves across the view and turns (no allocation per frame)
+  const sec = { lag: 0, v: 0, x: 0, z: 0, yaw: 0, known: false };
 
   // the frame for a pose in a view (or the nearest view that has the pose; else the default pose)
   function frameFor(pose, view) {
@@ -298,6 +312,29 @@ export function createCutout(sheet, opts = {}) {
     setPatch(frame, hi, uniforms.uP2Rect.value, uniforms.uP2Cell.value, 1, st.face.mouth);
   }
 
+  function updateLag(dt, cp) {
+    if (dt <= 0) return;
+    const dx = tmpP.x - sec.x, dz = tmpP.z - sec.z;
+    let yawRate = 0, lateral = 0;
+    if (sec.known) {
+      const speed = Math.hypot(dx, dz) / dt;
+      if (speed < 4) {                              // (a jump - the walk-in placed at the door - is not motion)
+        let ex = cp.x - tmpP.x, ez = cp.z - tmpP.z;
+        const el = Math.hypot(ex, ez) || 1; ex /= el; ez /= el;
+        lateral = (dx * ez - dz * ex) / dt;          // along the card's right (the shader's (d.y, -d.x))
+        let dy = tmpE.y - sec.yaw;
+        dy = dy > Math.PI ? dy - 2 * Math.PI : dy < -Math.PI ? dy + 2 * Math.PI : dy;
+        yawRate = dy / dt;
+      }
+    }
+    sec.x = tmpP.x; sec.z = tmpP.z; sec.yaw = tmpE.y; sec.known = true;
+    const target = Math.max(-SEC.max, Math.min(SEC.max, -SEC.walk * lateral - SEC.turn * yawRate));
+    sec.v += ((target - sec.lag) * SEC.k - sec.v * SEC.damp) * dt;
+    sec.lag += sec.v * dt;
+    if (Math.abs(sec.lag) > SEC.max * 1.3) { sec.lag = Math.sign(sec.lag) * SEC.max * 1.3; sec.v = 0; }
+    if (Math.abs(sec.lag) < 1e-5 && Math.abs(sec.v) < 1e-4) { sec.lag = 0; sec.v = 0; }
+    uniforms.uLag.value = sec.lag * tmpS.x;
+  }
   const api = {
     root, mesh, material, sheet,
     /** Show one pose (a drawing name, e.g. "idle0", "glance"). */
@@ -335,6 +372,7 @@ export function createCutout(sheet, opts = {}) {
         const cp = camera.getWorldPosition ? camera.getWorldPosition(tmpC) : camera;
         theta = viewAngle(tmpE.y, tmpP, cp);
         st.theta = theta;
+        if (o.secondary) updateLag(dt, cp);
         const dist = Math.hypot(cp.x - tmpP.x, cp.y - (tmpP.y + 1.5 * tmpS.y), cp.z - tmpP.z);
         if (camera.isPerspectiveCamera) viewHeight = 2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
       }
@@ -387,7 +425,7 @@ export function createCutout(sheet, opts = {}) {
       return api;
     },
     /** state for tests / debugging */
-    state() { return { pose: st.poseShown || currentPose(), theta: st.theta, view: st.shown?.view, mirror: st.shown?.mirror, flipping: st.flipT >= 0, hi: st.useHi }; },
+    state() { return { pose: st.poseShown || currentPose(), theta: st.theta, view: st.shown?.view, mirror: st.shown?.mirror, flipping: st.flipT >= 0, hi: st.useHi, lag: uniforms.uLag.value }; },
     dispose() { geometry.dispose(); material.dispose(); }
   };
   return api;

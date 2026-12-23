@@ -306,10 +306,60 @@ function discProp(THREE) {
   mesh.visible = false;
   return mesh;
 }
+// phase 18: a prop placed in the character's own space (metres, x = his left, z = forwards), wherever the posed hands are; every prop
+// goes back to where it was attached (its hand) before each pose, so the other drawings keep their props as they were
+function propHome(o) {
+  if (!o.userData.home) o.userData.home = { p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone() };
+  return o.userData.home;
+}
+function resetProps(c) {
+  c.root.traverse((o) => { if (o.userData?.prop) { const h = propHome(o); o.position.copy(h.p); o.quaternion.copy(h.q); o.scale.copy(h.s); } });
+}
+function handAt(c, side, THREE) {
+  c.root.updateMatrixWorld(true);
+  return c.root.worldToLocal(c.bones[`hand.${side}`].getWorldPosition(new THREE.Vector3()));
+}
+// a hand brought to a point (character space) by bending the shoulder (forwards, sideways) and the elbow: a few rounds of coordinate descent
+// from the given start (the arm keeps the attitude it starts from, only nudged until the hand is there)
+function reachTo(c, side, target, THREE, start) {
+  const up = c.bones[`upperArm.${side}`], fore = c.bones[`foreArm.${side}`];
+  up.rotation.set(start[0], 0, start[1]); fore.rotation.set(start[2], 0, 0);
+  c.root.updateMatrixWorld(true);
+  const p = new THREE.Vector3(), goal = c.root.localToWorld(target.clone());
+  const err = () => { up.updateMatrixWorld(true); return c.bones[`hand.${side}`].getWorldPosition(p).distanceTo(goal); };
+  const knobs = [[up.rotation, "x"], [up.rotation, "z"], [fore.rotation, "x"]];
+  let best = err();
+  for (let step = 0.2; step > 0.004; step *= 0.6) {
+    for (let round = 0; round < 6; round++) {
+      let moved = false;
+      for (const [r, k] of knobs) for (const d of [step, -step]) {
+        r[k] += d;
+        if (k === "x" && r === fore.rotation && (r[k] > 0 || r[k] < -2.4)) { r[k] -= d; continue; }
+        const e = err();
+        if (e < best - 1e-5) { best = e; moved = true; } else r[k] -= d;
+      }
+      if (!moved) break;
+    }
+  }
+  return best;
+}
+function placeProp(c, THREE, name, pos, rot) {
+  c.root.updateMatrixWorld(true);
+  c.root.traverse((o) => {
+    if (o.userData?.prop !== name) return;
+    propHome(o);
+    const m = new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(1, 1, 1));
+    m.premultiply(c.root.matrixWorld);
+    o.parent.updateMatrixWorld(true);
+    new THREE.Matrix4().copy(o.parent.matrixWorld).invert().multiply(m).decompose(o.position, o.quaternion, o.scale);
+  });
+}
 // counter poses (the counter top is at ~1.02 m, a hand's reach in front of him): sorting a stack of records, wiping a record with a cloth,
-// lowering a record onto the turntable
+// lowering a record onto the turntable; phase 18, short gestures: sliding a record into its sleeve, setting the needle down on the
+// counter turntable (it stands a little to his left, ~0.65 m in front of him)
 function keeperChores(c, pose, view, THREE) {
   const b = c.bones;
+  resetProps(c);
   b.hips.rotation.set(0, 0, 0.01);
   b.spine.rotation.set(0.16, 0, 0);
   b.chest.rotation.set(0.12, 0, 0);
@@ -353,6 +403,27 @@ function keeperChores(c, pose, view, THREE) {
     disc(Math.PI / 2 + 1.45, [-0.06, -0.08, 0.14]);
     head(c, THREE, view, { pitch: 0.18, yaw: 0.0, smile: 0.3 });
     props = ["disc"];
+  } else if (pose.kind === "sleeve") {  // phase 18: the sleeve upright in his right hand, the record slid down into it from the left (0: half in, 1: home)
+    const f = pose.f, V = (x, y, z) => new THREE.Vector3(x, y, z);
+    b.spine.rotation.set(0.07, 0, 0); b.chest.rotation.set(0.03, 0.04, 0);
+    // the sleeve's left edge in the right hand, the record's top edge in the left hand (above the counter top, 1.02 m)
+    const sleeve = V(0.06, 1.19, 0.34), disc = V(0.075, 1.19 + (f ? 0.04 : 0.14), 0.328);
+    reachTo(c, "R", V(sleeve.x - 0.13, sleeve.y - 0.01, sleeve.z - 0.01), THREE, [-0.5, 0.3, -1.3]);
+    reachTo(c, "L", V(disc.x + 0.11, disc.y + 0.05, disc.z - 0.02), THREE, [-0.6, -0.3, -1.4]);
+    b["hand.R"].rotation.set(0.1, 0, 0.2); b["hand.L"].rotation.set(0.3, 0, 0.1);
+    placeProp(c, THREE, "sleeve", sleeve, [0, 0, 0.05]);
+    placeProp(c, THREE, "disc", disc, [Math.PI / 2, 0, 0.05]);
+    head(c, THREE, view, { pitch: 0.15 - 0.05 * f, yaw: 0.04, smile: 0.3 + 0.15 * f });
+    props = ["sleeve", "disc"];
+  } else if (pose.kind === "needle") { // phase 18: leaning over the deck, his left hand on the tone arm (0), then the needle down, the hand lifting off (1)
+    const f = pose.f;
+    b.spine.rotation.set(0.17 - 0.05 * f, 0, 0); b.chest.rotation.set(0.1 - 0.04 * f, 0.12, 0);
+    reachTo(c, "L", new THREE.Vector3(0.36, f ? 1.22 : 1.13, f ? 0.42 : 0.5), THREE, [-1.0, 0.2, -0.4]);
+    b["hand.L"].rotation.set(f ? -0.2 : 0.35, 0, 0.15);
+    setArm(b, "R", [-0.62, 0, 0.16], [-0.6, 0, 0], [0.3, 0, 0]);
+    head(c, THREE, view, f
+      ? { look: Math.abs(view) > 100 ? 0 : 0.5, pitch: 0.04, yaw: 0.1, smile: 0.55 }
+      : { pitch: 0.14, yaw: 0.2, smile: 0.25 });
   }
   showProps(c, props);
 }
@@ -382,11 +453,17 @@ export const CAST = {
       ...[0, 1].map((f) => ({ pose: { name: "deck" + f, kind: "deck", f, t: 0.6, loop: "deck" }, views: [0, -45], face: { lids: 0.5, smile: 0.3 } })),
       // phase 13: serving a walk-in at the counter (takes the record, slips it into a paper bag)
       { pose: { name: "serve0", kind: "serve", f: 0, t: 0.6, loop: "serve" }, views: [0, -45], variants: BLINK, face: { smile: 0.7 } },
-      { pose: { name: "serve1", kind: "serve", f: 1, t: 0.6, loop: "serve" }, views: [0, -45], face: { lids: 0.45, smile: 0.5 } }
+      { pose: { name: "serve1", kind: "serve", f: 1, t: 0.6, loop: "serve" }, views: [0, -45], face: { lids: 0.45, smile: 0.5 } },
+      // phase 18: short gestures between the chores (people.js + behavior-core.js createKeeperLife), each one handing back to the idle
+      // drawings (talking can start from any of them), and a small nod for the visitor who pulls a record out within his view
+      ...[0, 1].map((f) => ({ pose: { name: "sleeve" + f, kind: "sleeve", f, t: 0.6 }, views: [0, -45], face: { lids: 0.45, smile: 0.3 } })),
+      ...[0, 1].map((f) => ({ pose: { name: "needle" + f, kind: "needle", f, t: 0.6 }, views: [0, -45], face: f ? { smile: 0.5 } : { lids: 0.5, smile: 0.25 } })),
+      { pose: { name: "nod", kind: "nod", t: T_BREATH[1] }, views: [0, -45], face: { lids: 0.35, smile: 0.7 } }
     ],
     apply(c, pose, view, THREE) {
       applyShopkeeperPose(c, pose.t, { greeting: pose.kind === "wave" ? 1 : 0, talking: pose.kind === "talk" ? 1 : 0 });
-      if (["sort", "wipe", "deck", "serve"].includes(pose.kind)) { keeperChores(c, pose, view, THREE); return; }
+      if (["sort", "wipe", "deck", "serve", "sleeve", "needle"].includes(pose.kind)) { keeperChores(c, pose, view, THREE); return; }
+      resetProps(c);
       showProps(c, []);
       if (pose.sway) {
         // phase 11: a light, graceful weight shift through the idle loop (the hips swing over one leg, the shoulders answer)
@@ -402,6 +479,13 @@ export const CAST = {
         b["upperArm.L"].rotation.set(-0.25, 0, 1.25);
         b["foreArm.L"].rotation.set(-0.2, 0, 1.45 + 0.22 * pose.w);
         b["hand.L"].rotation.set(0.0, 0, 0.25 * pose.w);
+      }
+      if (pose.kind === "nod") {
+        // phase 18: a small nod to the visitor (the head dips, the eyes stay on them)
+        lookAtView(c, view, THREE, { look: 0.55, smile: 0.7 });
+        c.root.updateMatrixWorld(true);
+        for (let i = 0; i < 3; i++) c.animateFace(10, 0, { lookAt: null, look: 0, restPitch: 0.3, restYaw: 0.0, smile: 0.7, headPitchLimit: 0.45 });
+        return;
       }
       lookAtView(c, view, THREE, { look: Math.abs(view) > 100 ? 0 : 0.65, smile: pose.kind === "wave" ? 1 : 0.25 });
     }

@@ -28,7 +28,7 @@ character and tier (`assets/sprites/characters/<id>.json|.webp`, `<id>.low.*` at
 
 | Sheet | Views (mirrored for the other side) | Drawings |
 | --- | --- | --- |
-| `shopkeeper` | front, 3/4, back | idle (3, breathing; talk mouths a/i/u/e/o + blink), wave (2), talk (2), sort a stack (2) + look up between two sleeves (`sortup`), wipe a record (2), put a record on the deck (2); hi bust for idle / wave / talk |
+| `shopkeeper` | front, 3/4, back | idle (3, breathing; talk mouths a/i/u/e/o + blink), wave (2), talk (2), sort a stack (2) + look up between two sleeves (`sortup`), wipe a record (2), put a record on the deck (2), slide a record into its sleeve (2, phase 18), set the needle down (2, phase 18), a small nod (phase 18); hi bust for idle / wave / talk |
 | `visitor-a`, `visitor-b` | 3/4 front, 3/4 back (+ front for talk) | walk cycle (6), stand (2, breathing), look up at the shelves, glance round, nod, dig through a crate (3), pull a record out, read its back (the sleeve turned round), talk to the visitor (2, front, mouths + blink; A: hand at pocket / hand through his hair, B: hand on hip / waving) |
 | `walker-a/b/c` | side (8 walk), 3/4 front and 3/4 back (6 walk each) | the street passers-by (150 px/m, 60 px/m on low) |
 | `walkin-a` (phase 13) | 3/4 front, 3/4 back (+ front for talk) | the walk-in: walk cycle (6), stand (2), look up, dig (2), hold a record up (`read`), hold it out over the counter (`give`), nod, glance at the visitor (3/4 front only, phase 17), talk (front, mouths + blink, phase 15); whole-figure close-ups (330 px/m) for talk and glance (165 px/m, 63 px/m on low; lazy) |
@@ -36,10 +36,12 @@ character and tier (`assets/sprites/characters/<id>.json|.webp`, `<id>.low.*` at
 The shopkeeper's sheet also has **serve0 / serve1** (phase 13: takes the record held out over the counter, slips it into a plain kraft
 paper bag), front and 3/4.
 
-Payload (phase 17, `npm run check` prints it): **1.32 MB** for medium / high (of which the shopkeeper's 106 KB close-up, the walk-in's
-150 KB sheet and 28 KB close-ups are lazy), **528 KB** on low (budget 1.35 MB / 560 KB, enforced by `tests/cutout.test.mjs`; the low tier
-is encoded at webp quality 0.55, the customers' low sheets at 0.46 scale, the walk-in's at 0.38 and the walkers' at 0.36 to make room).
-History: phase 12 1.18 MB / 489 KB, phase 13 1.34 MB / 556 KB, phase 14 re-bake 1.27 MB / 507 KB, phase 15 1.30 MB / 521 KB.
+Payload (phase 18, `npm run check` prints it): **1.40 MB** for medium / high (of which the shopkeeper's 106 KB close-up, the walk-in's
+150 KB sheet and 28 KB close-ups are lazy), **554 KB** on low (budget 1.47 MB / 588 KB since phase 18: the phase 17 figures + 150 KB /
+60 KB for the shopkeeper's gestures; enforced by `tests/cutout.test.mjs`; the low tier is encoded at webp quality 0.55, the customers' low
+sheets at 0.46 scale, the walk-in's at 0.38 and the walkers' at 0.36 to make room). History: phase 12 1.18 MB / 489 KB, phase 13 1.34 MB /
+556 KB, phase 14 re-bake 1.27 MB / 507 KB, phase 15 1.30 MB / 521 KB, phase 17 1.32 MB / 528 KB, phase 18 +82 KB / +26 KB (five new
+drawings of the shopkeeper, front and three-quarter).
 with `?chars=3d` or if a sheet fails to load).
 
 **Runtime (`src/scene/cutout.js`, pure logic in `cutout-logic.js`).** One alpha-tested quad per character: a cylindrical billboard in the
@@ -239,6 +241,37 @@ Added, with no new drawing (the sheets and budgets were unchanged; phase 17 then
   see phase 16) with a whole-figure close-up at 330 px/m like its talking drawing, so it no longer shows the 165 px/m sheet upscaled when
   the visitor is a metre away. It shows for the whole glance, whatever it was doing (it looks up from the crate). +18 KB medium / high,
   +7 KB low.
+
+## Phase 18: a living shop (gestures, reactions, making room, trailing edges)
+
+* **The shopkeeper's short gestures** (`frames.js` `keeperChores` kinds `sleeve` / `needle`; `behavior-core.js` `KEEPER_GESTURES`,
+  `createKeeperLife`; `people.js updateDrawnShopkeeper`): between the idle spells, besides sorting, wiping and changing the record, he slides
+  a record into its sleeve (`sleeve0`: the record half in, `sleeve1`: home; 2.4 s) or leans over the counter turntable and sets the needle
+  down (`needle0` / `needle1`, the needle drop heard when near; 2.6 s). Each gesture is a few drawings in a row (a 0.14 s dissolve between
+  them, cutout.js `poseFade`) and always ends on the idle drawings, the ones talking starts from. The bake places the props where the posed
+  hands are (`placeProp`, `reachTo`: a small coordinate-descent reach for the arm; the props go back to their hands for the other drawings).
+* **Talking interrupts at once**: E, a click or a tap on him mid-gesture (or mid-chore) drops what he was doing on that very frame
+  (`createKeeperLife.update(dt, busy)` / `interrupt()`; the greeting is read from the raw flag, not the eased one) and the wave dissolves in
+  over the drawing he was in. He never resumes a gesture halfway: after the chat, an idle spell, then a new act from its start. His pick
+  proxies hang from the anchor, not the drawing, so a gesture never moves what the pointer or a finger has to hit.
+* **Reactions to the visitor's records**: `interaction.js` sends the window event `sidea:record` { action: `pull` | `back`, x, z } when a
+  record leaves its bin and when it is home again. If the bin is within his view (~80 degrees either side of where he faces, 8.5 m at most)
+  and he is free (not talking, serving or already looking at a visitor close by), he looks over: the idle drawings (they look at whoever
+  sees them), his card turned part of the way (`glanceTurn`, 0.45), 1.3-1.9 s for a pull, 0.7-1.0 s for a put-back; on a pull from within
+  6 m, half the time, a small nod (`nod`). Rate limits (`REACT`): 12 s since his last reaction before a pull counts, 3 s before a put-back,
+  never more than 3 a minute. Under reduced motion: the look only (no card turn, no nod).
+* **Making room** (`behavior-core.js` `createMakeRoom`, inside `createShopper`): a regular standing at a rack whom the visitor walks right up
+  to (closer than 0.72 m for 0.4 s) steps 0.3 m aside along the rack, away from the visitor (never towards them, never into furniture or
+  the other customer; boxed in, it stays put), at a step's pace, standing; back once the visitor has gone (further than 1.25 m for 1.4 s);
+  then not again for 9 s. Never under reduced motion (`env.calm`). No new words: nobody says anything that is not in `src/data`.
+* **Trailing edges** (`cutout.js`, `uLag`): when a card moves across the view or turns, its outer edges (hair, a coat's hem, a sleeve) trail
+  a little and swing back (a damped spring, at most 3.5 cm, more towards the top, none at the feet). Only the card's outer columns bend
+  (|x| > 0.16 m from the axis): the face and the middle of the body never move, so the close-ups stay as sharp as drawn. A vertex bend on a
+  12 x 8 grid instead of 6 x 1; off on the low tier (the old 6 x 1 card) and under reduced motion (the walkers read the media query).
+* **Seen from a phone** (fixed view, no walking): the shopkeeper is about 160 px tall once the view is turned to the counter, enough to read
+  the gestures and the look; a single tap on him mid-gesture opens the chat.
+* Tests: `tests/behavior.test.mjs` (the scheduler and the interrupt, the reaction limits and nods, making room on its own and in the shop),
+  `tests/cutout.test.mjs` (the budget).
 
 ## In the painted decor (phase 14)
 
