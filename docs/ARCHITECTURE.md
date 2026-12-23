@@ -71,7 +71,7 @@ The visual brief (art direction v2, "a video-club game hub, but by day") lives i
 | `src/scene/sky.js` | Phase 10: the painted sky as a shader on the dome (`createSkyMaterial`): sun-side gradient and glow, horizon strata, up to 24 cel-shaded cumulus clouds built from billows (`planClouds`, seeded, sun azimuth from the bake manifest) stored in a small float texture, slow drift (none with reduced motion). Resolution-independent, so the sky stays crisp from the street. Drawn after the opaque scene (early-z). Phase 12: a distant painted town on the horizon (two hazy layers of roofs, chimneys and tree masses, below 7 degrees only), taller cumulus. |
 | `src/scene/furniture.js` | Posters and the two interactive framed prints, counter + staff-picks wall (hero backdrop behind the boss), the CD rack, the window display. **Baked shop:** only the two interactive prints and the window display (the counter, staff-picks wall, CD shelf and static posters are baked). |
 | `src/scene/details.js` | Game-hub accents: counter toe-kick neon, the neon vinyl, sticker accents, entrance mat, the big vinyl by the door, the belt runner. v2 is clean (no grime or scuffs). **Baked shop:** skipped. |
-| `src/scene/dressing.js` | Shop dressing (brief §3.3), baked or procedural: CDs and cassettes in the baked cube shelf (one generated spine atlas, 1 batched draw), hand-written price tapes, stickers on the furniture (sticker atlas), notes on the counter (shop-fit atlas), and the shopkeeper's objects with a story (pick kind `story`: the baked cash register through an invisible pick box, the Walkman, the day-one photo, the orders notebook, the "Winehouse" cassette easter egg; one shared localized material, one mesh each). |
+| `src/scene/dressing.js` | Shop dressing (brief §3.3), baked or procedural: CDs and cassettes in the baked cube shelf (one generated spine atlas, 1 batched draw), hand-written price tapes, stickers on the furniture (sticker atlas), notes on the counter (shop-fit atlas), and the shopkeeper's objects with a story (pick kind `story`: the baked cash register through an invisible pick box, the personal cassette stereo, the day-one photo, the orders notebook, the "Winehouse" cassette easter egg; one shared localized material, one mesh each). |
 | `src/scene/paper.js` | Phase 9b: generic **paper cutouts** in 3D. `loadPaperAtlas(base, { low })` loads `<name>.json` + its atlas; `createPaperCards(atlas, cards, opts)` builds one InstancedMesh for the cards (alpha-tested, unlit, painted colour × per-card tint, gentle sway from the pivot, modes fixed / billboard / flutter / turn (keeps its authored angle and turns only past a limit, so it never thins edge-on), optional crossed pairs (`cross`), fog; phase 16: `wind` adds gusts that travel across the layer, used by the street's layer) and one for their faint shadows (blurred silhouette behind the card, or a soft ground ellipse): 2 draws per layer. The cards write the postfx mask 0.25 (no ink, no smoothing: the painted cream paper edge is their line), 0.15 for cards that sway (the TAA resolve keeps more of the current frame there: no ghosting). Reusable by anything that wants the paper-edge look. |
 | `src/scene/festoon.js` | Phase 14: festoon string lights along two ceiling cross beams (one instanced bulb mesh, one halo point cloud, one line set), brightness driven by the shop lights (`lighting.js`). |
 | `src/scene/greenery.js` | Phase 9b: the greenery and small life of the shop and the street as paper cutouts (atlas `assets/sprites/decor/`, painted by `scripts/blender/decor_sprites.py`): an inside layer and an outside layer (joins the street meshes skipped when the storefront is out of view); repaints the plane tree's crown (its 3D leaves are hidden from the first frame, and shown again only if the atlas fails). |
@@ -185,9 +185,40 @@ The shop follows the owner's photos of a real record shop (`ART_DIRECTION.md` §
 
 Two mechanisms: DOM strings come from `src/core/i18n.js`; everything *painted inside the 3D scene* (the shop-fit atlas of category cards and divider tabs, about plaque, CV folder, contact card, rack header, app cases, liner notes) is a **localized canvas texture** registered in `ctx.localized` with a `draw(lang)` function; `world.setLanguage(lang)` redraws them all and invalidates the record detail cache. Content strings live in the data files as `{ fr, en }` pairs and are validated by `scripts/check.mjs`.
 
-## 8. Security model
+## 8. Security model and data protection
 
-No key, token or secret exists in the browser or the repository (`scripts/check.mjs` scans for common patterns). The AI call is `browser → Worker → provider`; the Worker holds `AI_API_KEY` as a Cloudflare secret, enforces an origin allow-list, request limits, rate/budget limits, and keeps instructions separate from knowledge. Origin checks are not authentication: see the threat model in `docs/BACKEND.md`. Nothing is persisted server-side. Local storage holds only preferences (language, sound choice, first-visit flag, quality).
+**Secrets.** No key, token or secret exists in the browser or the repository. `npm run check` scans the shipped and source files for
+common key formats (and the CI runs it on every push); the full git history was scanned at phase 20 (166 commits: no API key, token,
+private key or `.env` / `.dev.vars` file ever committed). The AI call is `browser → Worker → provider`; the Worker holds `AI_API_KEY` as
+a Cloudflare secret, enforces an origin allow-list, request-size limits, a per-IP rate limit and a daily budget, and keeps instructions
+(`worker/prompt.js`) separate from knowledge (`src/data/knowledge.js`): a visitor cannot change either. Origin checks are not
+authentication: see the threat model in `docs/BACKEND.md`.
+
+**Content-Security-Policy** (meta, generated by `npm run sync`, verified by `npm run check` and `tests/seo.test.mjs`; details and the
+GitHub Pages limits in `docs/DEPLOY.md`): scripts only from the site, the three inline scripts by hash, `'wasm-unsafe-eval'` for the
+meshopt decoder, YouTube's IFrame API and the `youtube-nocookie.com` player; no plugins; `connect-src` = the site + the assistant
+endpoint. The text pages and the 404 run no script at all.
+
+**No third parties by default.** No analytics, tracker, cookie, advertising, web font CDN or remote script: fonts, three.js and every
+asset are served by the site (`npm run check` fails on a known tracker or CDN host). Every link that opens a new tab carries
+`rel="noopener noreferrer"` (checked). Two third parties exist, both only on the visitor's action: YouTube (privacy-enhanced
+`youtube-nocookie.com` player, loaded only when the music is switched on) and, once configured, the AI provider behind the Worker
+(only the question and the short conversation of the current page are sent; nothing is stored; a reload forgets it).
+
+**What the browser stores** (`localStorage`, all keys prefixed `store.`, never sent anywhere; no cookie, `sessionStorage` or IndexedDB):
+
+| Key | Written by | Content |
+| --- | --- | --- |
+| `store.lang` | `src/core/i18n.js` | `fr` / `en`, the chosen language |
+| `store.visited` | `src/core/storage.js` | date of the first visit (`YYYY-MM-DD`), to shorten the intro next time |
+| `store.sound` | `src/audio/sound-controls.js` | the sound choices (music / effects / ambience on or off, volumes); never starts a sound by itself |
+| `store.quality` | `src/ui/header.js`, `src/scene/world.js` | a graphics tier chosen in the menu or stepped down by the governor |
+| `store.autoTier` | `src/scene/upgrade.js` | the result of the automatic high-tier trial on this device (tier, date) |
+| `store.nav` | `src/app.js` | the last navigation mode (`fixed` / `walk`) |
+| `store.hints` | `src/ui/hud.js`, `src/ui/hints-core.js` | which onboarding hints were already shown |
+
+The text version shows the same facts to visitors ("Vie privée" / "Privacy" section of `texte.html` / `text.html`). No personal data
+is collected, so there is no consent banner; the e-mail address, once configured, is a plain `mailto:` link.
 
 ## 9. Failure paths
 
@@ -247,9 +278,133 @@ everything that reaches the `AudioContext`'s destination, an `OfflineAudioContex
 
 - Performance has been measured only in headless Chromium on a software renderer (SwiftShader): no frame-rate claim exists for real hardware. See `docs/ACCESSIBILITY_PERFORMANCE.md` for the protocol.
 - All sleeves are **provisional generated artwork**; `visualStatus: "provisional"` marks them. `cover.front` / `cover.back` are consumed by `records.js` (see `docs/CONTENT.md`) but have not been exercised with a real image yet.
-- Project data has no `images`/`videos`/`documents`/`externalUrl` fields yet, although the brief lists them.
+- The project model accepts `images`, `videos`, `documents`, `links`, `externalUrl`, `tools` and `goals` (validated by `npm run check`, see `docs/CONTENT.md`), but no project uses them yet: the liner-notes rendering of images and links has only been exercised by code review, not with real files. There is no draft/publication status (a `status` other than `"published"` is refused).
+- GitHub Pages cannot send security headers (HSTS, frame-ancestors, COOP): the CSP is a `<meta>` (see `docs/DEPLOY.md`). Pages caches files for 10 minutes without hashed names, so a visit in the first minutes after a deploy can mix module versions (a reload fixes it).
 - People and furniture are stylised procedural models, not GTA-class photoreal assets (the characters are sculpted and rigged, with eyes, blink, jaw and head tracking, but hair/cloth do not simulate and faces are simpler than a hand-made game hero); there is no screen-space reflection. The baked global illumination covers the static shop and street; the records and sleeves in the crates sample a baked light volume, the other dynamic objects (apps, props, characters, passers-by) get the shop probe and a few spots, not per-object GI.
 - The YouTube random start depends on the stream exposing a DVR window; unverified from the build sandbox.
 - The AI is real only after the Worker is deployed with a key; the answer quality was not tested against a live model.
 - Sound effects are synthesized and were only checked for levels/clipping, not by ear.
 - iOS Safari gyroscope/audio and low-end Android were not tested.
+
+## 12. Brief conformance: technical sections (phase 20)
+
+Status words: **done** (in the code and checked), **doc** (documented decision), **owner** (waiting for the owner's information or
+files), **external** (needs an external account or service), **partial** (part done, the rest named).
+
+### §16 Technical architecture
+
+The brief's 18 responsibilities, and where each lives (§2 has the full module map):
+
+| Brief area | Modules |
+| --- | --- |
+| UI | `src/ui/*` (`header`, `hud`, `intro`, `panels`, `record-dock`, `directory2d`, `radio`, `assistant`, `toast`, `perf-notice`, `stats`, `dom`), `styles/app.css` |
+| 3D scene | `src/scene/world.js` (composition), `shop.js` (baked GLB), `room*.js`, `shopfit.js`, `furniture.js`, `props.js`, `details.js`, `dressing.js`, `greenery.js`, `courtyard.js`, `environment.js`, `sky.js`, `lighting.js`, `postfx.js`, `reflection.js` |
+| Camera | `src/controls/look.js`, `walk.js`, `walk-core.js`, `src/scene/layout.js` (views, bounds) |
+| Interactions | `src/scene/interaction.js`, `talk-core.js`, `bubble.js` |
+| Vinyls | `src/scene/records.js`, `record-core.js`, `artwork.js` (generated sleeves) |
+| Shelves / bins | `src/scene/shopfit.js` (category crates sized from the data), `kit.js` |
+| Project presentation | `src/ui/panels.js` (liner notes), `src/ui/record-dock.js`, `src/ui/directory2d.js`, the text version (`scripts/sync-static.mjs`) |
+| Project data | `src/data/projects.js` (+ `applications.js`, `profile.js`, `music.js`) |
+| Translations | `src/core/i18n.js` (UI), `{ fr, en }` pairs in the data, `draw(lang)` textures (§7) |
+| Audio | `src/audio/*` |
+| AI agent | `src/ui/assistant.js` (interface), `src/ai/local-faq.js` (catalogue mode; behaviour and Q/A audit in `docs/SHOPKEEPER.md`) |
+| Knowledge base | `src/data/knowledge.js` (generated from the data) |
+| Backend communication | `src/ai/client.js` → `worker/index.js`, `worker/providers.js`, `worker/prompt.js` |
+| Settings | `src/core/storage.js`, the menu in `src/ui/header.js`, `src/audio/sound-controls.js` |
+| Resource loading | `src/scene/prefetch.js`, `assets.js`, `textures.js`, `shop.js`, `upgrade.js` |
+| Performance | `src/scene/quality.js` (tiers), `governor.js` (adaptive), `upgrade.js` (trial), `docs/PERFORMANCE.md` |
+| Errors | §9 failure paths: `index.html` boot safety net, `src/main.js` fallbacks, `src/ui/toast.js`, WebGL context loss in `world.js` |
+| Deployment | `.github/workflows/pages.yml`, `ci.yml`, `scripts/check.mjs`, `scripts/sync-static.mjs`, `docs/DEPLOY.md` |
+
+| Requirement | Status | Evidence |
+| --- | --- | --- |
+| §16 Technology choice documented | done | §1 of this file |
+| §16.1 Separate modules | done | table above. One overlap to know: `src/scene/world.js` is the composition root and still holds some layout and event glue (≈ 1 170 lines). |
+| §16.2 Data separate from the 3D; adding a project touches no camera or bin code | done | records and crates are built from `PROJECTS`; the camera reads only `layout.js`. Per-project *art* tables exist (drawn sleeves in `artwork.js`, search words in `local-faq.js`) and are optional; `npm run check` fails if they name a project that no longer exists. Limit: 6 featured records per category crate (`docs/CONTENT.md`). |
+| §16.3 GLB/glTF | done | `assets/shop/shop.glb` (Blender-built, meshopt) + `shop.glb.gz` |
+| §16.3 Texture compression | done (WebP), doc | WebP textures and a decor atlas, sized per tier. KTX2/Basis is not used: it would add a WebAssembly transcoder to every load, for GPU-memory savings this small scene does not need. |
+| §16.3 Optimisation, progressive loading | done | per-tier asset sets, prefetch during the intro, high-tier upgrade after arrival (`docs/PERFORMANCE.md`) |
+| §16.3 Material reuse, instancing | done | shared materials (`materials.js`), `InstancedMesh` in `records.js`, `room.js`, `props.js`, `paper.js`, `festoon.js`, `world.js` |
+| §16.3 Baked lighting | done | lightmaps baked in Blender for the static shop |
+
+### §17 GitHub Pages and deployment
+
+| Requirement | Status | Evidence |
+| --- | --- | --- |
+| Clean repository, README, `.gitignore` | done | `README.md`; `.gitignore` covers `node_modules`, `.env*` (except `.env.example`), `.dev.vars*`, `.wrangler` |
+| Build configuration | done, doc | no build step by design (§1); `npm run vendor` regenerates the vendored libraries; `npm run sync` the generated HTML |
+| Deploy configuration, Actions workflow | done | `.github/workflows/pages.yml` (check + test, then publish the runtime files only, deploy retried); `ci.yml` on branches and PRs |
+| Base path, root not assumed to be `/` | done | relative paths everywhere (`npm run check` fails on a root-relative path); absolute URLs come from the canonical URL only (`docs/DEPLOY.md`) |
+| 404 page | done | generated `404.html`: absolute links, own CSP, `noindex`; the dev server serves it like Pages |
+| Cache behaviour | doc | Pages' 10-minute cache and unhashed names: consequence and mitigation in `docs/DEPLOY.md` |
+| GLB on Pages | done | `shop.glb.gz` inflated in the browser (Pages does not compress binary types), plain `.glb` fallback |
+| Publishing instructions, fresh clone | done | `docs/DEPLOY.md` "From a fresh clone to a published site" |
+| Environment variables, `.env.example` without secrets | done | `docs/DEPLOY.md` table; `.env.example` / `.dev.vars.example` hold placeholders only |
+| Separate backend documented | done | `docs/BACKEND.md` |
+| No secrets in the frontend or the repository | done | check scan + history scan (§8) |
+| Live headers verified | not checked here | the live site is not reachable from the build sandbox; the GitHub-documented behaviour is assumed |
+
+### §20 SEO and professional presentation
+
+| Requirement | Status | Evidence |
+| --- | --- | --- |
+| Title, meta description | done | `index.html` (FR), `texte.html` (FR), `text.html` (EN), each with its own |
+| Canonical, hreflang | done | canonical on each page; `hreflang` fr / en / x-default between the text pages and in `sitemap.xml` |
+| Social sharing, preview image | done | Open Graph + Twitter cards on every page, in the page's language; `assets/og-image.jpg` 1200×630 with a described `alt` |
+| Structured data | done | JSON-LD generated from the data: `WebSite`, `Person` (name, headline, configured links, skill families), the projects as `CreativeWork` (year only when known), the SOPP Agents as `WebApplication`. No unconfirmed fact (education, internships, music figures), no e-mail until configured; `tests/seo.test.mjs` enforces it. |
+| `robots.txt`, `sitemap.xml` | done | generated from the canonical URL |
+| A non-3D version; projects found without WebGL | done | `texte.html` / `text.html` (static, no script, linked from the intro, the menu, the noscript block, the fallback and the footer), the 2D collection `?mode=2d`, the crawlable summary in `index.html` |
+| Who / skills / work / CV / contact quickly | done, owner | the text version's table of contents; the CV and e-mail are owner items |
+| Lighthouse (local, Chromium headless) | done | Lighthouse 12, headless Chromium, local server. `index.html` (low tier), `texte.html`, `text.html`: accessibility 100, best practices 100, SEO 100 each (before phase 20, `index.html` had best practices 82). Remaining informational notes: the CSP is a `<meta>` (Pages cannot send headers), and its `script-src` lists two YouTube hosts (the IFrame API cannot be loaded by hash). No source maps are shipped for the minified three.js (≈ 4 MB more on Pages). |
+
+### §21 Content management
+
+| Requirement | Status | Evidence |
+| --- | --- | --- |
+| Projects from data, nothing hard-coded | done | `src/data/projects.js`; counts computed everywhere |
+| The brief's fields | done | id, slug, year, categories (first = main), title, short, context, challenge (problem), goals, role, work, tools, skills, outcome (results), collaborators, images, videos, documents, links, externalUrl, cover (front / back), visualStatus. Name = `title`; FR/EN summary = `short`. No publication status: refused by check (no draft mode in the site). `goals` is rendered in the text version only for now. |
+| Empty fields hidden | done | every renderer skips absent / empty fields |
+| Same for links, languages, CV, career, apps, knowledge | done | `profile.js`, `applications.js`, `music.js`; knowledge generated from them |
+| Step by step for the owner | done | `docs/CONTENT.md` §0 to §7 |
+| Mistakes caught by `npm run sync` + `npm run check` | done | missing translation (deep), unknown field, missing file, broken id, unflagged historical fact, stale generated file; a negative test injected 10 mistakes and all were caught |
+| Provisional information identifiable and replaceable | done | `confirmed: false`, `visualStatus: "provisional"`, `null` fields, `PROFILE_PENDING` (printed by check) |
+
+### §22 Security and data protection
+
+| Requirement | Status | Evidence |
+| --- | --- | --- |
+| No API key in the frontend; no secret in the repository or its history | done | §8 |
+| No sensitive data in public files | done, owner | no address, phone or birth date; the e-mail is absent until confirmed. The candidate e-mail from the previous portfolio is still in two old commits and in `tests/ai.test.mjs` (owner's call: it was already public) |
+| No unnecessary collection; no tracker | done | §8; check fails on trackers |
+| AI conversations not kept | done | Worker stateless, logs status codes only; the page forgets on reload (`docs/BACKEND.md` §6) |
+| AI rate limit, endpoint protection, error handling | done, external | per-IP limit, daily budget (KV), origin allow-list, size limits, timeouts; real only once the Worker is deployed |
+| Knowledge separate from instructions; not modifiable by visitors | done | `worker/prompt.js` vs `knowledge.js`; injection tests in `tests/ai.test.mjs`; adversarial questions in `docs/SHOPKEEPER.md` |
+| CSP, `noopener` | done | §8; verified with 0 violations in every mode |
+| No fake security, nothing claimed unverified | done | limits stated here and in `docs/BACKEND.md` (origin ≠ authentication; Pages headers) |
+| Privacy note | done | "Vie privée / Privacy" section of the text version; `docs/BACKEND.md` §6 |
+
+### §25 Deliverables
+
+| Deliverable | Status |
+| --- | --- |
+| Complete, modular code | done |
+| 3D environment | done (stylised procedural + baked shop; see §11 for limits) |
+| Portfolio: 10 projects, categories, SOPP Agents rack, About, CV, Contact, FR, EN | done, owner (CV file, e-mail and social links pending) |
+| AI agent: interface, architecture, backend, knowledge base, configuration, protection, services and costs | done, external (Worker deployment and a provider key; costs in `docs/BACKEND.md`) |
+| Documentation: README, install, launch, development, build, deploy, environment variables, architecture, technologies, resource management, adding projects, known limits, maintenance | done: `README.md`, `docs/DEPLOY.md`, `docs/ARCHITECTURE.md`, `docs/PERFORMANCE.md`, `docs/CONTENT.md`, `docs/BACKEND.md`, `docs/SHOPKEEPER.md`, §11 here; maintenance: `npm run check` + `npm test` before every push, `npm run vendor` only to upgrade three.js or fonts, re-run Lighthouse and the a11y suite after visual changes |
+| Verification list | this section and the phase sections above (§10) |
+
+### §27 What must stay editable
+
+| Item | Where | Without code change? |
+| --- | --- | --- |
+| New projects, removals | `src/data/projects.js` | yes (`docs/CONTENT.md` §1, §2) |
+| Master 2 information | `profile.status`, `profile.education` | yes |
+| Career information | `profile.experience` (`confirmed`) | yes |
+| Updated CV | `assets/cv/` + `profile.cv` | yes |
+| Professional links | `profile.contact` | yes |
+| New music | the radio stream: `DEFAULT_VIDEO_ID` in `src/audio/youtube-music.js` (one constant); the owner's own records: `src/data/music.js` | one line of code for the stream; data for the records |
+| Final visuals | `cover.front` / `cover.back` + `visualStatus` | yes |
+| Art direction remarks | `docs/ART_DIRECTION.md`, palettes in the data (`artwork`) and `styles/app.css` tokens | tokens and palettes yes; scene changes are code |
+| Provisional information identifiable | `confirmed: false`, `visualStatus: "provisional"`, `null`, `PROFILE_PENDING` | yes |
+

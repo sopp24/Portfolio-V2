@@ -8,7 +8,8 @@ export const APPLICATIONS = [
       en: "Current-affairs revision sheets, revision tracking and weekly tests with score and ranking. Made in collaboration with Jathursan Mehavarnan."
     },
     url: "https://jathursann.github.io/Veille-Actualite/",
-    repository: "https://github.com/JathurSann/Veille-Actualite"
+    repository: "https://github.com/JathurSann/Veille-Actualite",
+    collaborators: ["Jathursan Mehavarnan"]
   },
   {
     id: "cocon",

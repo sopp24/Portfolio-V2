@@ -360,6 +360,8 @@ input[type="range"]:focus-visible::-moz-range-thumb { outline: 2px solid var(--i
 .dock-copy { min-width: 0; }
 .dock-eyebrow { text-wrap: balance; display: flex; align-items: center; gap: .5rem; margin: 0; font: 700 .64rem/1.3 var(--f-mono); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-mute); }
 .dock-eyebrow::before { content: ""; width: 9px; height: 9px; flex: none; background: var(--cyan); border: 1.5px solid var(--ink); transform: rotate(45deg); }
+.dock-hub { color: inherit; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; border-radius: 3px; }
+.dock-hub:hover { color: var(--ink); }
 .record-dock h2 { margin: .25rem 0 .2rem; font: 800 clamp(1.05rem, 2.1vw, 1.45rem)/1.18 var(--f-display); letter-spacing: -.015em; overflow-wrap: anywhere; }
 .dock-hint { margin: 0; font: 400 .84rem/1.45 var(--f-ui); color: var(--ink-mute); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .dock-actions { display: grid; grid-template-columns: repeat(2, minmax(0, auto)); gap: .55rem; justify-content: end; }

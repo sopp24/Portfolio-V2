@@ -30,7 +30,7 @@ pull, a quick pull that catches halfway, a slow careful one), put back `vinyl-re
 cueing lever first, softer with more crackle) — the turntable, the shopkeeper changing the record (with a `tonearm` click when he lifts the
 arm) and his phase-18 needle gesture (`tonearm` on the lift, `needle-drop` on the drop); small mechanical noises `tonearm` (3), `click` (3) and
 `register` (2: bell then drawer, or drawer then bell); the shop ambience (`ambience.js`, its own switch); handled objects `handle` (3: a
-light knock of plastic or wood, a slide, the set-down; the Walkman, once `src/app.js` maps it to `handle`), `cat-tap` (3, the lucky
+light knock of plastic or wood, a slide, the set-down; the personal cassette stereo, mapped to `handle` in `src/app.js`), `cat-tap` (3, the lucky
 cat), `secret` (the "Winehouse" cassette); paper and sleeves `paper` (3), `page` (3), `flip` (3), `sleeve-open` (2), `sleeve-close` (3),
 `disc-slide` (2), `sleeve-rustle` (3) (posters, the photo, the orders notebook, the CV, the cards, the shopkeeper's sleeve gesture). Music,
 effects and ambience are switched independently in the menu; muting the effects (`sfxBus` gain 0) leaves the music and the ambience alone.

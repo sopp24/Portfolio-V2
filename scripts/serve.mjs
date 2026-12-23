@@ -24,6 +24,9 @@ createServer(async (req, res) => {
     res.writeHead(200, { "Content-Type": types[path.extname(file)] || "application/octet-stream", "Cache-Control": "no-store" });
     res.end(await readFile(file));
   } catch {
-    res.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
+    // like GitHub Pages: the site's 404.html for any missing path (scripts/sync-static.mjs generates it)
+    const page = await readFile(path.join(root, "404.html")).catch(() => null);
+    if (page) res.writeHead(404, { "Content-Type": types[".html"], "Cache-Control": "no-store" }).end(page);
+    else res.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
   }
 }).listen(port, () => console.log("Projects Store dev server: http://localhost:" + port + "/"));

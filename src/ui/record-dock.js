@@ -7,6 +7,7 @@
 //  - the focus goes back where it was when the record is back in its bin
 import { $, h, ico, srOnly } from "./dom.js";
 import { t, L } from "../core/i18n.js";
+import { PROFILE } from "../data/profile.js";
 
 // a touch screen gets its own words (swipe / tap / pinch, notes below the record)
 function coarse() { try { return !!globalThis.matchMedia?.("(pointer: coarse)").matches; } catch { return false; } }
@@ -87,7 +88,11 @@ export function createRecordDock({ world, findEntity, categories, onShowSheet, o
     dock.hidden = false;
     if (held.kind === "app") {
       els.recordActions.hidden = true; els.appActions.hidden = false;
-      els.eyebrow.textContent = "SOPP AGENTS · " + (entity ? L(entity.category).toUpperCase() : "");
+      // brief §8: "SOPP AGENTS" leads to the real hub of the rack (external site)
+      const hub = PROFILE.applicationsHub
+        ? h("a", { class: "dock-hub", href: PROFILE.applicationsHub, target: "_blank", rel: "noopener noreferrer", title: t("apps.hub") }, "SOPP AGENTS", srOnly(t("apps.hub") + " " + t("a11y.newTab")))
+        : "SOPP AGENTS";
+      els.eyebrow.replaceChildren(hub, entity ? " · " + L(entity.category).toUpperCase() : "");
       els.title.textContent = entity ? entity.name : "";
       els.hint.textContent = entity ? L(entity.description) : "";
       if (entity) {

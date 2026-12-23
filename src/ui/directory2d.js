@@ -101,6 +101,10 @@ export function createDirectory({ data, onOpenProject, onOpenApp, onAbout, onCv,
           h("a", { class: "btn btn-small", href: app.repository, target: "_blank", rel: "noopener noreferrer" }, t("dock.repo"), srOnly(`${app.name} ${t("a11y.newTab")}`), ico("ext"))
         )
       ))));
+    // brief §8: the SOPP Agents hub itself (the real external site), next to the apps it gathers
+    if (data.profile?.applicationsHub) {
+      apps.append(h("p", { class: "d2-note" }, h("a", { href: data.profile.applicationsHub, target: "_blank", rel: "noopener noreferrer" }, t("apps.hub"), srOnly(t("a11y.newTab")), ico("ext"))));
+    }
     page.append(apps);
 
     // about / music / cv & contact -------------------------------------------------
