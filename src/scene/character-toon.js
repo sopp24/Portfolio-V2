@@ -421,7 +421,7 @@ const TOON_SURFACE = /* glsl */`
 // ramp: [terminator n.l, softness, core-shadow edge n.l, core-shadow strength (cloth)]; gain: [key, ambient, golden rim, shadow saturation];
 // shadeR: [shadow / lit luminance ratio min, max under a strong key, max with no clear key, terminator paint wobble]; shade*: the shadow hue
 // (normalised to its luminance: only the hue shift counts); hair: [band latitude, width, strength, teeth]
-export const TOON_DEFAULTS = {
+const TOON_DEFAULTS = {
   ramp: [0.04, 0.045, -0.5, 1.0], form: [0.5, 0.0], gain: [0.9, 1.0, 0.55, 1.16], shadeR: [0.5, 0.64, 0.8, 0.07], bend: 0.7,
   shadeCloth: [0.8, 0.8, 1.1], shadeSkin: [1.0, 0.8, 0.86], shadeHair: [0.84, 0.8, 1.08],
   hair: [0.62, 0.05, 0.3, 9], hairHi: [1.28, 1.24, 1.16], check: [0.36, 0.5, 0.86], dots: [0.55, 0.22, 0.18]
@@ -532,7 +532,7 @@ function headCamera(object, camera, out) {
  * tinted towards the local colour. Bolder on the hair (the silhouette), thinner on the face, the straps and the metal.
  * opts: { px, minW, maxW, color (sRGB ink), tint (0..1 towards the local colour), far: [start, end metres, width factor at end] }.
  */
-export function createOutlineMaterial({ px = 1.3, minW = 0.00025, maxW = 0.0026, color = [0.227, 0.149, 0.157], tint = 0.32, far = [2.5, 9, 0.55] } = {}) {
+function createOutlineMaterial({ px = 1.3, minW = 0.00025, maxW = 0.0026, color = [0.227, 0.149, 0.157], tint = 0.32, far = [2.5, 9, 0.55] } = {}) {
   const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, name: "toon-outline" });
   const uniforms = { uPx: { value: 0.001 }, uW: { value: new THREE.Vector2(minW, maxW) }, uLineC: { value: v3(color) }, uTint: { value: tint }, uFar: { value: new THREE.Vector3(...far) } };
   mat.userData.outline = { uniforms, px };

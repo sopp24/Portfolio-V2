@@ -553,7 +553,7 @@ export function createGroove({ rng, every = [14, 38], dur = [2.6, 5.2], tap = 0.
  * createShopper; `isFree(x, z)`: a point a customer may stand on (the graph's inflated boxes and bounds). update(dt, { player, busy })
  * (busy: the visitor is talking to one of them) returns the state { mode: "wait" | "approach" | "show", t, x, z }.
  */
-export const MEETING = { every: [80, 170], first: [35, 70], show: [3.4, 5.2], beside: 0.74, approachMax: 18 };
+const MEETING = { every: [80, 170], first: [35, 70], show: [3.4, 5.2], beside: 0.74, approachMax: 18 };
 export function createMeeting({ shower, viewer, rng, isFree, opts = MEETING } = {}) {
   const s = { mode: "wait", t: range(rng, opts.first[0], opts.first[1]), x: 0, z: 0, count: 0 };
   const okViewer = () => viewer.state.mode === "act" && ["dig", "look", "read", "stand", "glance"].includes(viewer.state.act) && viewer.state.stepT > 0.6;

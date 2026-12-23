@@ -1,4 +1,4 @@
-// Post-processing chain. Phase 8 ("soft painted, like hand-painted anime film backgrounds") folds a PAINT stage into the grade pass (no
+// Post-processing chain. The painted look ("soft painted, like hand-painted anime film backgrounds") folds a PAINT stage into the grade pass (no
 // extra full-screen pass): a soft generalised-Kuwahara smoothing (16 bilinear taps: CG detail settles into paint patches, edges kept), very
 // discreet depth-based ink lines (silhouettes + creases, thin, tinted from the local colour, never black, fading with distance), a static
 // paper / canvas tooth and a warm, low-contrast painted grade. Text stays crisp: covers, signs, cards and posters write alpha = 0.5 into
@@ -6,7 +6,8 @@
 // paper and the lines' cheap cousin (none). Older notes below describe the v2 grade the paint stage builds on.
 //
 // Post-processing chain, art direction v2 ("punchy filmic day"):
-//   scene (linear HDR) -> GTAO (high) -> bloom -> depth of field (held record, high) -> GRADE (+ SMAA on medium)
+//   scene (linear HDR) -> GTAO (high) -> bloom -> depth of field (held record, high) -> painting filter (medium / high) -> GRADE
+//   (TAA right after the scene on medium; high anti-aliases with 4x MSAA, low with the grade's FXAA-lite)
 // The GRADE pass replaces the old OutputPass + grade pair: ONE full-screen pass does exposure, contrast around mid-grey,
 // coloured-shadow / warm-highlight split tone, saturation + vibrance, a colour-preserving tone map (Khronos "PBR Neutral"
 // shoulder, so the palette hexes keep their hue), sRGB encoding, a gentle display S-curve, a light tinted vignette,
@@ -16,11 +17,11 @@
 import * as THREE from "three";
 import { EffectComposer, RenderPass, UnrealBloomPass, ShaderPass } from "three-addons";
 
-// Phase 10 (load diet): the passes only the high tier uses (GTAO, depth of field, SMAA) live in their own vendored bundle
-// (scripts/addons-extra-entry.js -> vendor/three-addons-extra.min.js, ~98 KB), loaded only when a tier asks for them: world.js awaits
+// Load diet: the passes only the high tier uses (GTAO, depth of field) live in their own vendored bundle
+// (scripts/addons-extra-entry.js -> vendor/three-addons-extra.min.js, ~38 KB), loaded only when a tier asks for them: world.js awaits
 // loadExtraPasses(quality) before it builds the post chain; a chain built before they arrive simply runs without them (`missingExtras`).
 let EXTRA = null, extraLoading = null;
-const needsExtra = (quality) => !!(quality?.ao || quality?.dof || quality?.smaa);
+const needsExtra = (quality) => !!(quality?.ao || quality?.dof);
 export function loadExtraPasses(quality) {
   if (EXTRA || !needsExtra(quality)) return Promise.resolve(!!EXTRA || !needsExtra(quality));
   extraLoading ??= import(new URL("../../vendor/three-addons-extra.min.js", import.meta.url).href)
@@ -30,7 +31,7 @@ export function loadExtraPasses(quality) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Phase 9 ink ("playable animated film"): shared by the grade pass and the TAA resolve. On medium at rest the TAA resolve draws it on
+// The ink ("playable animated film"): shared by the grade pass and the TAA resolve. On medium at rest the TAA resolve draws it on
 // the jittered frame, so the lines are temporally anti-aliased like the rest of the image (drawn in the grade, they would shimmer with
 // the sub-pixel jitter); otherwise (camera moving, high with MSAA) the grade draws it.
 const INK_GLSL = /* glsl */`
@@ -50,7 +51,7 @@ const INK_GLSL = /* glsl */`
       float d = texture2D(tDepth, uv).x * 2. - 1.;
       return 2. * uNear * uFar / (uFar + uNear - d * (uFar - uNear));
     }
-    // ---- ink (phase 9): a hand-drawn line, coloured, thick on silhouettes, thin on creases ------------------------------
+    // ---- ink: a hand-drawn line, coloured, thick on silhouettes, thin on creases ------------------------------
     // The line sits on the NEAR side of a depth break (it belongs to the object in front, like a contour drawn round it), so a mesh
     // excluded from the ink (alpha < .35: the characters draw their own outline) never gets a line, not even on the background
     // pixels round it. Pressure (opacity) wobbles with a low-frequency noise of the WORLD position (reconstructed from the depth), so
@@ -73,7 +74,7 @@ const INK_GLSL = /* glsl */`
       if (zC > uFar * .9) return 0.;
       float fade = 1. - smoothstep(uEdgeFar, uEdgeFar * 2., zC);
       if (fade <= 0.) return 0.;
-      // thin taps (creases, ~1 px) and wide taps (silhouettes, uEdgeThick x; thinner with distance). Phase 13: the brush's weight
+      // thin taps (creases, ~1 px) and wide taps (silhouettes, uEdgeThick x; thinner with distance). The brush's weight
       // swells and thins along a form (a noise of the world position, so it stays on the object), like a background painter's line
       vec3 wp = worldAt(uv);
       float weight = mix(.55, 1.5, vnoise(wp * 1.3 + 2.7));
@@ -143,19 +144,19 @@ const GradeShader = {
     uAspect: { value: 1 },
     uFade: { value: 1 },
     uResolution: { value: new THREE.Vector2(1, 1) },
-    // paint stage (phase 8) + ink (phase 9: INK_UNIFORMS)
+    // paint stage + ink (INK_UNIFORMS)
     ...INK_UNIFORMS(),
     uInkDone: { value: 0 },        // 1 when the TAA resolve already drew the ink this frame
     uPaint: { value: 0 },          // Kuwahara smoothing amount (0 = off)
     uPaintRadius: { value: 1 },    // tap spacing in buffer pixels
     uPaper: { value: 0 },          // paper / canvas tooth
     uPaperScale: { value: 1 },
-    // phase 11: painted aerial perspective (medium / high: needs the depth texture of the ink): far things melt into a warm, light haze
+    // painted aerial perspective (medium / high: needs the depth texture of the ink): far things melt into a warm, light haze
     uHaze: { value: 0 }, uHazeNear: { value: 2 }, uHazeFar: { value: 14 }, uHazeColor: { value: new THREE.Color(.62, .55, .52) },
-    // phase 11: hand wobble (px): the painted decor is sampled through a small offset field anchored in the world, so long straight CG
+    // hand wobble (px): the painted decor is sampled through a small offset field anchored in the world, so long straight CG
     // edges waver like brush lines (stable while the camera moves; text, covers, characters and paper cards are never displaced)
     uWobble: { value: 0 },
-    // phase 12: the painting filter (anisotropic Kuwahara, half resolution: createPaintPass), mixed over the decor
+    // the painting filter (anisotropic Kuwahara, half resolution: createPaintPass), mixed over the decor
     tAkf: { value: null }, uAkf: { value: 0 }, uAkfRes: { value: new THREE.Vector2(1, 1) }, uAkfEdge: { value: 30 },
     tPencil: { value: null }, uPencil: { value: 0 }, uPencilScale: { value: 3 }
   },
@@ -299,7 +300,7 @@ const GradeShader = {
       vec2 uv = vUv;
       if (uWobble > .001 && src.a > .9) {
         vec3 wp = worldAt(vUv);
-        // phase 15: plus a slower octave (~60 cm), so a long straight edge bows like a line drawn by hand, not only trembles
+        // plus a slower octave (~60 cm), so a long straight edge bows like a line drawn by hand, not only trembles
         vec2 off = vec2(vnoise(wp * 5.3), vnoise(wp * 5.3 + 31.7)) - .5 + (vec2(vnoise(wp * 1.6 + 7.3), vnoise(wp * 1.6 + 53.1)) - .5) * 1.3;
         vec2 uv2 = vUv + off * 2. * uWobble / uResolution;
         vec4 s2 = texture2D(tDiffuse, uv2);
@@ -313,7 +314,7 @@ const GradeShader = {
       if (uPaint > .001 && crisp < .99) hdr = mix(hdr, kuwahara(uv, hdr), uPaint * (1. - crisp));
       if (uAkf > .001 && src.a > .9) { float cov; vec3 pa = akfUp(uv, hdr, cov); hdr = mix(hdr, pa, uAkf * smoothstep(.3, .8, cov)); }
       if (uInkDone < .5) hdr = applyInk(hdr, vUv, src.a);               // (medium at rest: already drawn in the TAA resolve)
-      // phase 13: a colour-pencil / dry-brush layer over the decor's large surfaces, in WORLD space (planar on the surface's main axis, so
+      // a colour-pencil / dry-brush layer over the decor's large surfaces, in WORLD space (planar on the surface's main axis, so
       // the strokes lie on the wall or the board and never crawl with the camera): cool hatching that builds up in the shade, a few warm
       // light strokes in the light, fading out with distance. After the painting filter (it would flatten them), decor pixels only.
       if (uPencil > .001 && src.a > .9) {
@@ -342,7 +343,7 @@ const GradeShader = {
                   + dot(texture2D(tDiffuse, vUv + vec2(0., px.y)).rgb, LUMA) + dot(texture2D(tDiffuse, vUv - vec2(0., px.y)).rgb, LUMA)) * .25;
         float lc = dot(hdr, LUMA);
         // with the paint stage on (the 16-tap smoothing or the painting filter), only the crisp pixels (text, covers) are sharpened: the
-        // painted areas keep their soft patches (phase 13: high sharpened the whole decor again once the filter replaced the smoothing)
+        // painted areas keep their soft patches (high sharpened the whole decor again once the filter replaced the smoothing)
         c += clamp(lc / (1. + lc) - ln / (1. + ln), -.08, .08) * uSharpen * 2.4 * mix(1., crisp, step(.001, uPaint + uAkf));
       }
       vec3 col = srgbEncode(c);
@@ -391,7 +392,7 @@ const TAA_SHADER = {
       vec3 hist = clamp(comp(texture2D(tHistory, vUv).rgb), mn, mx);
       // swaying paper cutouts (paper.js: mask .15) keep less history: a sway of a pixel or two would otherwise leave a faint trail
       float w = mix(uWeight, max(uWeight, .5), 1. - step(.2, cur4.a));
-      // alpha = the crisp mask (markCrisp), passed through; phase 13: a decor pixel carrying the ink line gets .88 (still "decor" for the
+      // alpha = the crisp mask (markCrisp), passed through; a decor pixel carrying the ink line gets .88 (still "decor" for the
       // grade, but the painting filter neither samples it nor paints over it: a thin line would otherwise vanish in the filter)
       float a = cur4.a > .9 && gInk > .2 ? .88 : cur4.a;
       gl_FragColor = vec4(uncomp(mix(hist, cur, w)), a);
@@ -440,7 +441,7 @@ function createTAAPass() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Phase 12, the painting filter ("as if inside a hand-painted film background, with perspective"): an anisotropic Kuwahara filter with
+// the painting filter ("as if inside a hand-painted film background, with perspective"): an anisotropic Kuwahara filter with
 // polynomial sector weights (Kyprianidis et al. 2011), oriented by the image's smoothed structure tensor, run at HALF resolution on the
 // frame the TAA resolve has already stabilised (so it does not shimmer at rest). Two half-resolution passes: (1) the colour structure
 // tensor (8 taps), (2) the 8-sector filter (a 3x3 tensor smoothing + an elliptic kernel of up to (2R+1)^2 taps) that flattens the CG detail
@@ -570,7 +571,7 @@ export function markCrisp(material) {
   return material;
 }
 
-// The no-ink mask (phase 9): meshes flagged `userData.noInk` (the characters, which draw their own outline in #3a2628) write
+// The no-ink mask: meshes flagged `userData.noInk` (the characters, which draw their own outline in #3a2628) write
 // alpha = 0.25 into the scene target: the paint stage neither smooths nor outlines them (postfx grade: noInk). Like markCrisp, opaque
 // materials only (a transparent one's alpha is its coverage).
 export function markNoInk(material) {
@@ -586,7 +587,7 @@ export function markNoInk(material) {
   return material;
 }
 
-// Phase 13: the colour-pencil strokes (grade uPencil), drawn once on a canvas: R = cool darker hatching (mostly one direction, like a
+// the colour-pencil strokes (grade uPencil), drawn once on a canvas: R = cool darker hatching (mostly one direction, like a
 // hand shading), G = a few lighter warm strokes; 0.5 = no stroke. Tiles; mipmapped, so far surfaces average out smoothly.
 let pencilTex = null;
 function pencilTexture(renderer) {
@@ -617,7 +618,7 @@ function pencilTexture(renderer) {
 }
 
 /**
- * Phase 14: compile a post chain's shader programs ahead of its first frame (a tier switch with no held frame). Every material the passes
+ * compile a post chain's shader programs ahead of its first frame (a tier switch with no held frame). Every material the passes
  * own is compiled as a full-screen quad, into a render target (as the passes draw, except the last one, which draws to the screen: three.js
  * keys programs by output colour space), and the scene pre-passes' override materials (GTAO normals, depth-of-field depth) are compiled
  * on the scene's own meshes (three.js builds one program per kind of mesh: instanced, skinned...). With KHR_parallel_shader_compile the
@@ -663,7 +664,18 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
   const composer = new EffectComposer(renderer, target);
   composer.setPixelRatio(pixelRatio);
   composer.setSize(width, height);
-  const state = { ao: null, bloom: null, bokeh: null, smaa: null, dof: 0 };
+  // Each of the composer's two targets gets its OWN depth texture, a new one whenever its size changes: the composer's clone shares the
+  // depth texture's source (one GPU texture for both targets), and neither a target's setSize nor its dispose frees it, so after a resize
+  // (a phone turned, a window resized) the colour buffers had the new size and the depth the old one: an incomplete framebuffer.
+  let depthSize = "";
+  const freshDepth = () => {
+    const key = `${composer.renderTarget1.width}x${composer.renderTarget1.height}`;
+    if (!paint?.edge || key === depthSize) return;
+    depthSize = key;
+    for (const rt of [composer.renderTarget1, composer.renderTarget2]) { rt.depthTexture?.dispose(); rt.depthTexture = new THREE.DepthTexture(rt.width, rt.height); }
+  };
+  freshDepth();
+  const state = { ao: null, bloom: null, bokeh: null, dof: 0 };
 
   const renderPass = new RenderPass(scene, camera);
   let sceneDepth = null;
@@ -758,14 +770,6 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
   grade.uniforms.uPaper.value = quality.paper || 0;
   if (paint?.pencil) { grade.uniforms.tPencil.value = pencilTexture(renderer); grade.uniforms.uPencil.value = paint.pencil; }
   grade.uniforms.uPaperScale.value = 1 / Math.max(1, pixelRatio);
-  if (quality.smaa && EXTRA) {
-    // SMAA works on perceptual (already graded) values, so it runs after the grade; high uses 4x MSAA instead, low skips AA.
-    try {
-      const smaa = new EXTRA.SMAAPass();
-      composer.addPass(smaa);
-      state.smaa = smaa;
-    } catch (error) { console.warn("SMAA unavailable.", error); }
-  }
 
   const taaQ = new THREE.Quaternion(), taaPrevQ = new THREE.Quaternion(), taaSize = new THREE.Vector2();
   const taaP = new THREE.Vector3(), taaPrevP = new THREE.Vector3();
@@ -829,6 +833,7 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
     resize(w, h, ratio) {
       composer.setPixelRatio(ratio);
       composer.setSize(w, h);
+      freshDepth();
       grade.uniforms.uResolution.value.set(w * ratio, h * ratio);
       grade.uniforms.uInkRes.value.set(w * ratio, h * ratio);
       if (paint) { grade.uniforms.uPaintRadius.value = (paint.radius || 1) * Math.max(1, ratio / 1.5); grade.uniforms.uEdgeWidth.value = Math.max(1, ratio * (paint.edgeWidth || .75)); }
@@ -848,6 +853,6 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
       if (pivot !== undefined) u.uPivot.value = pivot;
       if (sharpen !== undefined) u.uSharpen.value = sharpen;
     },
-    dispose() { for (const pass of composer.passes || []) { try { pass.dispose?.(); } catch { /* ignore */ } } composer.dispose?.(); target.dispose(); }
+    dispose() { for (const pass of composer.passes || []) { try { pass.dispose?.(); } catch { /* ignore */ } } composer.dispose?.(); target.dispose(); composer.renderTarget1.depthTexture?.dispose(); composer.renderTarget2.depthTexture?.dispose(); }
   };
 }

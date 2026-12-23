@@ -8,6 +8,7 @@ import {
   distToSegment, spotsFromColliders, planVisit, createSpotBook, chooseSpot, createShopper, keeperNext, SHOPPER
 } from "../src/scene/behavior-core.js";
 import { ROOM, CAMERA, SHOPKEEPER_POS } from "../src/scene/layout.js";
+import { pickThrough } from "../src/scene/cutout-logic.js";
 
 const shop = JSON.parse(readFileSync(new URL("../assets/shop/shop.json", import.meta.url), "utf8"));
 const COLLIDERS = shop.colliders;
@@ -320,4 +321,18 @@ test("engage / disengage are idempotent and safe from any state; an engaged cust
     minGap = Math.min(minGap, Math.hypot(A.state.x - B.state.x, A.state.z - B.state.z));
   }
   assert.ok(minGap > 0.55, `B keeps its distance from the engaged A (${minGap.toFixed(2)} m)`);
+});
+
+// Phase 17: the walk test's flaky "crosshair on the shopkeeper from the aisle": a regular walking up the right aisle to the counter sits on
+// the very line from the visitor to the shopkeeper. A passer-by no longer hides him; anything stopped (or anything else) still does.
+test("aim: a customer walking past does not hide the shopkeeper, a stopped one does", () => {
+  const walking = (...flags) => (i) => !!flags[i];
+  assert.equal(pickThrough([], walking()), -1);
+  assert.equal(pickThrough(["shopkeeper"], walking(false)), 0);
+  assert.equal(pickThrough(["customer", "shopkeeper"], walking(true, false)), 1, "through a passer-by to the shopkeeper");
+  assert.equal(pickThrough(["customer", "customer", "shopkeeper"], walking(true, true, false)), 2, "through two passers-by");
+  assert.equal(pickThrough(["customer", "shopkeeper"], walking(false, false)), 0, "a customer standing (browsing, talking) is what the aim meets");
+  assert.equal(pickThrough(["customer", "project", "shopkeeper"], walking(true, false, false)), 0, "a record between: the passer-by, as before");
+  assert.equal(pickThrough(["customer", "project"], walking(true, false)), 0, "only the shopkeeper is seen through a passer-by");
+  assert.equal(pickThrough(["project", "shopkeeper"], walking(false, false)), 0);
 });

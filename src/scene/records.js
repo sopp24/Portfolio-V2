@@ -176,7 +176,7 @@ function edgeStripTexture(project, index) {
 
 // Phase 14: the handling wear of a sleeve that has lived in a crate (gouache-soft, on top of artwork.js's print finish): rubbed edges and
 // corners, a faint ring where the disc presses, a couple of tiny dents. Kept to the margins so the cover itself stays crisp.
-export function sleeveWear(canvas, seed = 1, strength = 1) {
+function sleeveWear(canvas, seed = 1, strength = 1) {
   const g = canvas.getContext("2d"), { width: w, height: h } = canvas;
   const rand = rng(seed * 7 + 1), k = w / 1024;
   g.save();
@@ -351,14 +351,6 @@ export function dropRecordHiBack(record) {
   const back = record.detailLang && record.detailCache.get(record.detailLang);
   if (back) setBackMap(record, back);
   texture.dispose();
-}
-
-export function disposeRecord(record) {
-  record.frontTexture.dispose();
-  record.labelMat.map?.dispose();
-  record.stripMat.map?.dispose();
-  dropRecordHiBack(record);
-  for (const back of record.detailCache.values()) back.dispose();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -544,5 +536,3 @@ export function createFillerSystem({ decorAtlas, quality, edgeMaterial, capacity
   return system;
 }
 export const fillerSystems = [];
-
-export { RING, mixHex };

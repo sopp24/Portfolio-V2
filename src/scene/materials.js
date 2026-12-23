@@ -4,15 +4,15 @@
 //
 // Palette keys (all MeshStandard/Physical, ready to use from any builder through `ctx.materials`):
 //   shop fit   owner's plans          : rackBlue (slotted blue steel), crateWhite (painted crates), ceilingDeep (coffers), beamBlue (ceiling beams)
-//   wall*      plaster colour blocks  : wall (sponge-painted sky blue, default), wallCream, wallCoral, wallTeal, wallCyan, wallInk, wallDark (ink), wallSun, wallViolet, wallMint
+//   wall*      plaster colour blocks  : wall (sponge-painted sky blue), ceilingPlain
 //   painted*   satin paint on wood    : painted, paintedCream, paintedInk, paintedGreen (ink - legacy name), paintedCoral, paintedSun, paintedCyan, paintedViolet, paintedMint
 //   lacquer*   glossy lacquer         : lacquerInk, lacquerPaper, lacquerCoral, lacquerSun, lacquerCyan, lacquerViolet, lacquerMint
-//   plastic*   glossy moulded plastic : plasticBlack, plasticBeige, plasticInk, plasticPaper, plasticCoral, plasticSun, plasticCyan, plasticViolet, plasticMint
+//   plastic*   glossy moulded plastic : plasticBlack, plasticBeige, plasticCoral, plasticSun, plasticCyan, plasticMint
 //   fabric*    cloth                  : fabricGreen (mint-teal), fabricRed (coral), fabricNavy, fabricGrey, fabricCream, fabricBlack, denim
 // `makeNeonMaterial(hex, base)` builds an emissive tube material that follows the neon ramp when pushed to `ctx.neonMaterials`.
 import * as THREE from "three";
 import {
-  woodSet, plasterSet, tileFloorSet, spongeSet, rackSteelTexture, ceilingTileSet, brushedMetalSet, cardboardSet, fabricSet, rubberSet, pavementSet
+  woodSet, plasterSet, tileFloorSet, spongeSet, rackSteelTexture, brushedMetalSet, cardboardSet, fabricSet, rubberSet, pavementSet
 } from "./textures.js";
 
 // day palette (UI tokens) and their 3D-albedo counterparts (a little deeper so that sunlit surfaces never clip)
@@ -41,7 +41,7 @@ export function makeNeonMaterial(hex, base = 3, { map = null } = {}) {
   return material;
 }
 
-// quick (phase 15, the baked shop): every procedural set is first made at 128 px (the closed shop is only seen through its windows from the
+// quick (the baked shop): every procedural set is first made at 128 px (the closed shop is only seen through its windows from the
 // street), and m.upgradeTextures() returns one job per set that repaints it at full size into the SAME textures (dispose + new image: no
 // material or shader changes); world.js runs them in idle tasks while the intro is on screen. They were ~3 s of a slow phone's load.
 export function createMaterials(quality, onStep = () => {}, { quick = false } = {}) {
@@ -53,11 +53,9 @@ export function createMaterials(quality, onStep = () => {}, { quick = false } = 
 
   const recipes = {
     oak: (n) => woodSet(n(T), { seed: 3, tones: ["#6b3f1d", "#c98f50"], boards: 4, knots: 3, name: "oak" }),
-    pine: (n) => woodSet(n(T), { seed: 9, tones: ["#cf9d62", "#efd09a"], boards: 5, knots: 4, name: "pine", grainContrast: .8 }),
     plaster: (n) => plasterSet(n(T), { seed: 11 }),
     floor: (n) => tileFloorSet(n(T), { seed: 23, tiles: 8 }),
     sponge: (n) => spongeSet(n(Math.min(T, 512)), 17),
-    tile: (n) => ceilingTileSet(n(Math.min(T, 512)), { seed: 31 }),
     metal: (n) => brushedMetalSet(n(Math.min(T, 512)), { seed: 41 }),
     cardboard: (n) => cardboardSet(n(Math.min(T, 512)), { seed: 51 }),
     fabric: (n) => fabricSet(n(Math.min(T, 512)), { seed: 61 }),
@@ -68,12 +66,11 @@ export function createMaterials(quality, onStep = () => {}, { quick = false } = 
   const sets = {};
   for (const [key, make] of Object.entries(recipes)) {
     sets[key] = make(first);
-    if (key === "oak" || key === "pine") tick("wood"); else if (key === "plaster") tick("plaster"); else if (key === "floor") tick("floor");
-    else if (key === "tile") tick("ceiling"); else if (key === "pavement") tick("props");
+    if (key === "oak") tick("wood"); else if (key === "plaster") tick("plaster"); else if (key === "floor") tick("floor"); else if (key === "pavement") tick("props");
   }
-  const { oak, pine, plaster, floor, sponge, tile, metal, cardboard, fabric, rubber, pavement } = sets;
+  const { oak, plaster, floor, sponge, metal, cardboard, fabric, rubber, pavement } = sets;
 
-  for (const set of [oak, pine, plaster, floor, sponge, tile, metal, cardboard, fabric, rubber, pavement]) {
+  for (const set of [oak, plaster, floor, sponge, metal, cardboard, fabric, rubber, pavement]) {
     for (const t of Object.values(set)) t.anisotropy = A;
   }
   const rackSteel = rackSteelTexture(Math.min(T, 256), 64);
@@ -81,7 +78,6 @@ export function createMaterials(quality, onStep = () => {}, { quick = false } = 
   const m = {};
   // ---- Wood: honey oak bins and furniture, light birch shelves, lacquered counter top
   m.oak = bind(gloss({ color: 0xffffff, roughness: 1, metalness: 0, name: "oak" }, { clearcoat: .22, clearcoatRoughness: .5 }), oak, .55);
-  m.pine = bind(standard({ color: 0xffffff, roughness: 1, metalness: 0, name: "pine" }), pine, .5);
   m.counterTop = bind(gloss({ color: 0xe9c694, roughness: 1, metalness: 0, name: "counterTop" }, { clearcoat: .5, clearcoatRoughness: .2 }), oak, .4);
 
   // ---- Painted wood (satin) - colour fields from the day palette
@@ -107,19 +103,8 @@ export function createMaterials(quality, onStep = () => {}, { quick = false } = 
   m.lacquerMint = lacquer("lacquerMint", DAY.mintAlb);
 
   // ---- Walls and ceiling: clean plaster colour blocks (the texture is only a whisper of paint roller)
-  const wallMat = (name, color, normal = .5) => bind(standard({ color, roughness: 1, name }), plaster, normal);
   // owner's plans: every wall is sponge-painted sky blue (the colour lives in the map; the per-wall murals of room.js use the same paint)
   m.wall = bind(standard({ color: 0xffffff, roughness: 1, name: "wall" }), sponge, .35);
-  m.wallCream = wallMat("wallCream", DAY.cream);
-  m.wallTeal = wallMat("wallTeal", DAY.teal);
-  m.wallCyan = wallMat("wallCyan", DAY.cyanAlb);
-  m.wallCoral = wallMat("wallCoral", DAY.coralAlb);
-  m.wallInk = wallMat("wallInk", DAY.inkSoft);
-  m.wallDark = wallMat("wallDark", DAY.inkSoft);
-  m.wallSun = wallMat("wallSun", DAY.sunAlb);
-  m.wallViolet = wallMat("wallViolet", DAY.violetAlb);
-  m.wallMint = wallMat("wallMint", DAY.mintAlb);
-  m.ceilingTile = bind(standard({ color: 0xffffff, roughness: 1, name: "ceilingTile" }), tile, .8);
   m.ceilingPlain = bind(standard({ color: 0xf2eadb, roughness: 1, name: "ceilingPlain" }), plaster, .3);
 
   // ---- Floor (owner's plans): light grey patterned cement tiles, sealed: a soft sheen so the windows and the ceiling tubes glint in it
@@ -139,13 +124,10 @@ export function createMaterials(quality, onStep = () => {}, { quick = false } = 
   m.blackMetal = bind(standard({ color: 0x1c2140, roughness: 1, metalness: .65, name: "blackMetal" }), metal, .3);
   const plastic = (name, color, rough = .36) => gloss({ color, roughness: rough, metalness: 0, name }, { clearcoat: .4, clearcoatRoughness: .16 });
   m.plasticBlack = plastic("plasticBlack", 0x151932, .3);
-  m.plasticInk = m.plasticBlack;
   m.plasticBeige = plastic("plasticBeige", 0xe9dcc0, .38);
-  m.plasticPaper = m.plasticBeige;
   m.plasticCoral = plastic("plasticCoral", DAY.coralAlb);
   m.plasticSun = plastic("plasticSun", DAY.sunAlb);
   m.plasticCyan = plastic("plasticCyan", DAY.cyanAlb);
-  m.plasticViolet = plastic("plasticViolet", DAY.violetAlb);
   m.plasticMint = plastic("plasticMint", DAY.mintAlb);
   m.rubber = bind(standard({ color: 0x1b1f36, roughness: 1, name: "rubber" }), rubber, .8);
   m.cardboard = bind(standard({ color: 0xe0b57a, roughness: 1, name: "cardboard" }), cardboard, .7);
@@ -187,21 +169,17 @@ export function createMaterials(quality, onStep = () => {}, { quick = false } = 
   // ---- Vinyl: ink-black, tight specular, deep clearcoat (+ a very light iridescent sheen on capable tiers)
   m.vinyl = gloss({ color: 0x0b0d18, roughness: .3, metalness: .2, name: "vinyl" }, { clearcoat: 1, clearcoatRoughness: .06 });
   if (quality.id === "high" && m.vinyl.isMeshPhysicalMaterial) { m.vinyl.iridescence = .28; m.vinyl.iridescenceIOR = 1.4; m.vinyl.iridescenceThicknessMinimum = 180; m.vinyl.iridescenceThicknessMaximum = 420; }
-  m.vinylLabelPaper = standard({ color: 0xf6ecd4, roughness: .8, name: "labelPaper" });
 
   // ---- Light fixtures and emissive things (HDR values on purpose: they feed the bloom)
   m.bulb = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .86, .62).multiplyScalar(4), toneMapped: true, name: "bulb" });
   m.tube = new THREE.MeshBasicMaterial({ color: new THREE.Color(.96, 1, .98).multiplyScalar(3.6), name: "tube" });
-  m.screenGreen = new THREE.MeshBasicMaterial({ color: new THREE.Color(.24, 1, .66).multiplyScalar(1.3), name: "screenGreen" });
-  m.ledRed = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .18, .12).multiplyScalar(3), name: "ledRed" });
 
-  // ---- Skin / hair for the legacy stand-in characters (the baked characters bring their own materials)
+  // ---- Skin, hair, eyes and glasses of the procedural stand-in characters
   m.skin = standard({ color: 0xe0a58a, roughness: .7, name: "skin" });
   m.skinDark = standard({ color: 0x9a6246, roughness: .7, name: "skinDark" });
   m.skinLight = standard({ color: 0xedc2a6, roughness: .68, name: "skinLight" });
   m.hairWhite = standard({ color: 0xe6e3dc, roughness: .75, name: "hairWhite" });
   m.hairDark = standard({ color: 0x241d22, roughness: .6, name: "hairDark" });
-  m.hairBrown = standard({ color: 0x5a3b26, roughness: .65, name: "hairBrown" });
   m.eyeWhite = standard({ color: 0xf6f3ee, roughness: .25, name: "eyeWhite" });
   m.eyeDark = standard({ color: 0x15100e, roughness: .2, name: "eyeDark" });
   m.glassesFrame = standard({ color: 0x14172c, roughness: .3, metalness: .3, name: "glassesFrame" });
@@ -210,7 +188,7 @@ export function createMaterials(quality, onStep = () => {}, { quick = false } = 
   // Glossy materials reflect the daylight stand-in environment a bit harder than matte ones (per-material intensity needs an explicit envMap).
   const envGloss = {
     glass: .3, vinyl: 1.5, steel: 1.2, brass: 1.2, blackMetal: .8, floor: .38, counterTop: .7, oak: 1, plasticBlack: .8, plasticBeige: 1.1,
-    plasticCoral: 1.2, plasticSun: 1.2, plasticCyan: 1.2, plasticViolet: 1.2, plasticMint: 1.2,
+    plasticCoral: 1.2, plasticSun: 1.2, plasticCyan: 1.2, plasticMint: 1.2,
     lacquerInk: .8, lacquerPaper: 1.1, lacquerCoral: 1.2, lacquerSun: 1.2, lacquerCyan: 1.2, lacquerViolet: 1.2, lacquerMint: 1.2, lens: 1.4
   };
   m.applyEnvironment = (texture) => {
@@ -226,14 +204,16 @@ export function createMaterials(quality, onStep = () => {}, { quick = false } = 
     for (const [slot, texture] of Object.entries(sets[key])) {
       const next = fresh[slot];
       if (!next || !texture?.isTexture) continue;
-      texture.dispose();                       // (frees the 128 px upload: the next use allocates at the new size)
-      texture.image = next.image;
+      // a new source, not a new image in the old one: a clone (room-procedural.js, the murals' normal maps) shares the old source and its
+      // 128 px GPU storage, which the larger image would overflow; the clone keeps the small one, this texture allocates at the new size
+      texture.dispose();
+      texture.source = new THREE.TextureSource(next.image);
       texture.needsUpdate = true;
     }
   }) : []);
 
   m.dispose = () => {
-    for (const set of [oak, pine, plaster, floor, sponge, tile, metal, cardboard, fabric, rubber, pavement]) {
+    for (const set of [oak, plaster, floor, sponge, metal, cardboard, fabric, rubber, pavement]) {
       for (const t of Object.values(set)) t.dispose();
     }
     rackSteel.dispose();

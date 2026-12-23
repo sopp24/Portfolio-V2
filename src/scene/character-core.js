@@ -52,7 +52,8 @@ export function buildGeometry(manifest, part, buffer) {
   g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   g.setAttribute("skinIndex", new THREE.BufferAttribute(skinIndex, 4));
   g.setAttribute("skinWeight", new THREE.BufferAttribute(skinWeight, 4));
-  // optional per-vertex density (one byte; the beard's hair density, see beardMaterial)
+  // optional per-vertex density (one byte: the beard's hair density written by the bake; the phase 5-7 beard material that drew it is gone,
+  // the toon look ignores it)
   if (part.dens !== undefined) {
     const d8 = new Uint8Array(buffer, part.dens, n), dens = new Float32Array(n);
     for (let v = 0; v < n; v++) dens[v] = d8[v] / 255;
@@ -76,7 +77,7 @@ export function buildSkeleton(manifest) {
 // low: no outline on the decorative characters (people.js / character-walkers.js), the same shader otherwise; medium / high: everything.
 // The people code loads the "lo" geometry for both medium and low; pass `quality: ctx.quality.id` to loadCharacter() to tell them apart
 // (without it, lod "lo" means "medium").
-export const TIER_DETAIL = { low: 0, medium: 1, high: 2 };
+const TIER_DETAIL = { low: 0, medium: 1, high: 2 };
 export function resolveTier({ quality = null, lod = null } = {}) {
   if (quality && quality in TIER_DETAIL) return quality;
   return lod === "lo" ? "medium" : "high";
@@ -85,8 +86,6 @@ export function resolveTier({ quality = null, lod = null } = {}) {
 // ---------------------------------------------------------------------------------------------
 // materials
 // ---------------------------------------------------------------------------------------------
-export const MATERIAL_NAMES = Object.keys(TOON_ID);
-
 /**
  * A toon material that draws every vertex as one part kind (the manifest material names: skin, hair, denim, knit, leather, metal, gingham,
  * lining, ...). Unknown, missing or misspelled names fall back to cloth (never undefined, never a throw, never invisible). The characters

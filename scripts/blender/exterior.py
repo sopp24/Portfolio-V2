@@ -46,7 +46,7 @@ def _smooth(e0, e1, x):
 
 
 def paint_clump(img, cx, cy, rx, ry, rng, cols, n=28, rmin=.28, rmax=.5, hl=.55):
-    """Phase 14 (a hand-painted summer street): a clump of foliage painted like a film background's bush, a union of round leaf masses
+    """A hand-painted summer street: a clump of foliage painted like a film background's bush, a union of round leaf masses
     in three or four flat greens, the lit ones on top and to the sun side (upper left), each with a lighter cap. img: HxWx3 linear (in
     place); cx, cy, rx, ry in pixels; cols: (dark, mid, light, highlight) linear."""
     H, W = img.shape[:2]
@@ -97,14 +97,14 @@ def make_textures(save, ph):
     lin, srgb = S.srgb_to_linear, S.linear_to_srgb
     rng = np.random.default_rng(97)
 
-    # brick (phase 12, a painted background's brick): a warm wash of brick colour with only SOME bricks drawn (lighter or darker patches,
+    # brick (a painted background's brick): a warm wash of brick colour with only SOME bricks drawn (lighter or darker patches,
     # a few broken mortar strokes), like a background painter indicating the bond instead of a photo of every brick. Tile = .9 m:
     # 4 bricks of 22.5 cm across, 12 courses of 7.5 cm (stretcher bond).
     N = 1024
     yy, xx = np.mgrid[0:N, 0:N].astype(np.float32)
     rngb = np.random.default_rng(41)
     wash = S.fbm(N, 3, 61, 3)
-    # phase 13: a browner terracotta (the warm grade turned the old one salmon), with broad brown / burnt patches in the wash
+    # a browner terracotta (the warm grade turned the old one salmon), with broad brown / burnt patches in the wash
     base = lin(np.array([.45, .3, .25]))[None, None] * (.84 + .26 * wash)[..., None]
     base *= 1 + .06 * (S.fbm(N, 9, 62, 2) - .5)[..., None] * np.array([1.0, .6, .3])      # warm / cool drift within the wash
     burnt = _smooth(.5, .75, S.fbm(N, 5, 66, 3))[..., None]
@@ -123,7 +123,7 @@ def make_textures(save, ph):
     inner = _smooth(.0, .09, np.minimum(fy + wob, 1 - fy - wob)) * _smooth(.0, .035, np.minimum(fx + wob * .5, 1 - fx - wob * .5))
     k = drawn[row, col] * inner
     tint = np.stack([1 + tone[row, col] * (1 + .4 * hue[row, col]), 1 + tone[row, col] * .9, 1 + tone[row, col] * (.7 - .5 * hue[row, col])], -1)
-    # phase 13: the drawn bricks in a small palette of brick colours (brown, ochre, burnt purple-brown, red) instead of one hue
+    # the drawn bricks in a small palette of brick colours (brown, ochre, burnt purple-brown, red) instead of one hue
     pal = np.array([[.8, .76, .8], [1.12, 1.06, .9], [.66, .58, .7], [1.06, .84, .78]], np.float32)
     kind = rngb.integers(0, 4, (rows, cols))
     tint = tint * pal[kind[row, col]]
@@ -155,7 +155,7 @@ def make_textures(save, ph):
     # pavement slabs
     pv = lin(S.load_image(ph("concrete_pavement", "Diffuse")))
     pv = (pv * .45 + S.luminance(pv)[..., None] * .55) * np.array([1.0, .99, .97]) * 1.08    # less pink: a grey-beige concrete
-    save("x-pave", srgb(pv), 80, True, post=lambda a: BRUSH.painted_joints(a, nx=3, ny=6, seed=71, width=5, dark=.68, stagger=True))   # phase 15: 60 x 30 cm slabs drawn by hand
+    save("x-pave", srgb(pv), 80, True, post=lambda a: BRUSH.painted_joints(a, nx=3, ny=6, seed=71, width=5, dark=.68, stagger=True))   # 60 x 30 cm slabs drawn by hand
     save("x-pave-n", S.resize(S.load_image(ph("concrete_pavement", "nor_gl")), 512), 88, False)
 
     # asphalt
@@ -166,7 +166,7 @@ def make_textures(save, ph):
     save("x-bark", S.resize(S.load_image(ph("bark_platanus", "Diffuse")), 512), 84, False)
     save("x-bark-n", S.resize(S.load_image(ph("bark_platanus", "nor_gl")), 256), 88, False)
 
-    # foliage (phase 12: lush painted clumps): a sap-green ground, then rounded leaf-clusters dabbed in three greens (deep blue-green,
+    # foliage (lush painted clumps): a sap-green ground, then rounded leaf-clusters dabbed in three greens (deep blue-green,
     # sap, warm yellow-green), each cluster a scalloped disc with a lighter upper rim; soft and saturated, few dark gaps. Tileable.
     N = 512
     yy, xx = np.mgrid[0:N, 0:N].astype(np.float32)
@@ -256,7 +256,7 @@ def make_textures(save, ph):
                     m[Y(ya + .95):Y(ya + .92), X(x0 - .1):X(x1 + .1)] = .02
                     for xr in np.arange(x0 - .05, x1 + .1, .12):
                         m[Y(ya + .95):Y(ya), X(xr):X(xr) + 1] = .03
-        # phase 14 (a lush painted summer street): the ground floor glass catches the sky and a warm-lit room instead of a black hole,
+        # A lush painted summer street: the ground floor glass catches the sky and a warm-lit room instead of a black hole,
         # striped awnings over two of the shops, flower boxes under most windows, ivy up two of the buildings, potted shrubs by the doors
         for r_ in range(Y(2.85), Y(.5)):
             t = (r_ - Y(2.85)) / max(1, Y(.5) - Y(2.85))
@@ -292,13 +292,13 @@ def make_textures(save, ph):
         m[Y(11.62):Y(11.55)] *= .5
         out[:, k * FW:(k + 1) * FW] = m
     out[:, ::FW] *= .7                                                      # party walls between buildings
-    save("x-facades", srgb(out), 84)      # phase 14: a 512 px version for the low tier (it is ~15 m away)
+    save("x-facades", srgb(out), 84)      # a 512 px version for the low tier (it is ~15 m away)
 
     # the view through the back window (an emissive plane behind it): a defocused courtyard facade in daylight (from the module above)
     st = np.zeros((384, 512, 3), np.float32)
     mod = out[int(FH * .25):int(FH * .25) + 384, FW:FW * 3]
     st[:] = S.resize(mod, 512, 384)
-    # phase 14: a green courtyard - a sunlit tree crown over the far wall and climbing plants (a summer film's window, not a grey wall)
+    # a green courtyard - a sunlit tree crown over the far wall and climbing plants (a summer film's window, not a grey wall)
     rngc = np.random.default_rng(23)
     leafc = [lin(np.array(c)) for c in ([.1, .26, .18], [.24, .5, .24], [.5, .72, .3], [.8, .88, .48])]
     sky = lin(np.array([.62, .78, .92]))
@@ -345,7 +345,7 @@ def render_sky(sun_dir, out_path, CACHE):
     bpy.data.images.remove(img)
     upper = a[:256]
     strength = .75 / max(1e-4, float(upper.mean()))
-    # display version (phase 9): a painted golden-afternoon sky drawn by paint.painted_sky (gradient, glow, strata, cel-shaded cumulus);
+    # display version : a painted golden-afternoon sky drawn by paint.painted_sky (gradient, glow, strata, cel-shaded cumulus);
     # the physical sky above only sets the bake's daylight level
     out = PAINT.painted_sky(2048, 1024, sun_dir)
     S.save_image(out, out_path, 86)
@@ -370,7 +370,7 @@ def sky_world(sun_dir, strength, tint=None):
     sky.sun_rotation = math.atan2(b[0], b[1]) % (2 * math.pi)     # (checked: the glow lines up with a marker placed along the sun)
     sky.air_density = 1.0
     sky.aerosol_density = 1.6
-    if tint is not None:            # phase 9: the bake's skylight is tinted violet-blue (cool shade against the golden sun)
+    if tint is not None:            # the bake's skylight is tinted violet-blue (cool shade against the golden sun)
         mul = nt.nodes.new("ShaderNodeMix")
         mul.data_type = "RGBA"
         mul.blend_type = "MULTIPLY"
@@ -434,7 +434,7 @@ def build(X, XF, L, anchors):
         else:
             X.box("x_frame", (a1 - a0, .05, .06), ((a0 + a1) / 2, b0 + (b1 - b0) * .7, zo - rd + .02))
             X.box("x_frame", (.05, b1 - b0, .06), ((a0 + a1) / 2, (b0 + b1) / 2, zo - rd + .02))
-    X.bevel = False                                                    # phase 12: no bevels up there (seen from the street only)
+    X.bevel = False                                                    # no bevels up there (seen from the street only)
     for (a0, a1, b0, b1) in upper:                                     # upper floors: recessed windows, white frames, stone sills
         rd = .2
         X.density = .4

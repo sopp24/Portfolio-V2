@@ -137,7 +137,9 @@ export function createHud({ world, findEntity, isTouch, getNav = () => "fixed" }
     padding: ".35rem .5rem .35rem .8rem", borderRadius: "18px", textAlign: "center", transition: reduceMotion ? "none" : "opacity .45s", lineHeight: "1.35"
   });
   Object.assign(tipStep.style, { font: "700 .62rem/1 var(--f-mono, monospace)", letterSpacing: ".08em", textTransform: "uppercase", opacity: ".72" });
-  Object.assign(tipSkip.style, { minHeight: "32px", padding: "0 .35rem", fontSize: ".72rem" });
+  // (a finger needs 44 px: phase 17 touch-target audit; a mouse keeps the slimmer card)
+  const coarsePointer = (() => { try { return window.matchMedia("(pointer: coarse)").matches; } catch { return false; } })();
+  Object.assign(tipSkip.style, { minHeight: coarsePointer ? "44px" : "32px", minWidth: coarsePointer ? "44px" : "", padding: "0 .45rem", fontSize: ".72rem" });
   document.body.append(tipCard);
   let tipsDone = null, tipsDoneTimer = 0, tipShown = null, lookAcc = 0, heldNow = false;
   const tipMode = () => (isTouch ? "touch" : getNav() === "walk" ? "walk" : "fixed");

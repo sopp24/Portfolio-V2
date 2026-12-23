@@ -67,7 +67,7 @@ full frame), the procedural shop of phase 4 (`?procedural=1`, still the fallback
   world.js hides them (with the street props and the sky) whenever the camera is inside and the storefront is out of the frustum: their
   bounding spheres hold the whole street, camera included, so frustum culling alone would draw them behind the visitor. The light volume
   costs one 3D-texture fetch per fragment of the sleeves and records, no extra draw.
-- Load: one cube capture of the lit shop at load (`captureShopProbe`, ~7 small renders) replaces the daylight probe for dynamic objects
+- Load: one cube capture of the lit shop (`createShopProbeCapture`, ~7 small renders, spread over idle tasks during the intro since phase 15) replaces the daylight probe for dynamic objects
   and the floor's box-projected gloss; nothing per frame.
 - The remaining cost at the home view is the dynamic layer: records, filler sleeves, tabs, apps, signs and the characters (~250 draws of
   the 308 on medium, and most of the triangles: the characters).
@@ -158,7 +158,7 @@ and ignores hidden-tab gaps (≥ 1 s), so a tab switch does not pollute the 1 % 
 | Transferred on load (medium, sum of fetched files) | 5.93 MB | 5.63 MB |
 | Requests on load | 132 (6.07 MB raw) | 131 (5.76 MB raw) |
 | JavaScript on load, raw / gzip | 2.02 MB / 642 KB | 1.67 MB / 495 KB |
-| `vendor/three-addons.min.js` | 446 KB | 95 KB (+ 98 KB `three-addons-extra.min.js`, high tier only) |
+| `vendor/three-addons.min.js` | 446 KB | 95 KB (+ 98 KB `three-addons-extra.min.js`, high tier only; 38 KB since phase 17, SMAA removed) |
 | Last script loaded (20 Mbit/s, 40 ms RTT) | 2.22 s | 2.12 s |
 
 What moved off the default load path (all through `import()`, no bundler):

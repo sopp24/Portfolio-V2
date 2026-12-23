@@ -1,4 +1,4 @@
-// The painted summer sky, drawn per pixel on the sky dome (phase 10, ART_DIRECTION.md section 11.5). The bake's painted panorama
+// The painted summer sky, drawn per pixel on the sky dome (ART_DIRECTION.md section 11.5). The bake's painted panorama
 // (tex/sky.jpg, 2048 px over 360 degrees) reads soft and blocky from the street, where one texel covers four screen pixels; this shader
 // draws the same sky at any resolution: the same gradient (clear blue, deeper at the zenith, a narrow warm cream band toward the sun), the
 // same soft glow and thin strata, and the same big cumulus, built the same way as scripts/blender/paint.py painted_sky: a union of
@@ -34,7 +34,7 @@ export function planClouds({ sunAz = 0, seed = 9 } = {}) {
     for (let tries = 0; tries < 80; tries++) {
       const az = rand() * 360;
       const el = tall ? 4 + rand() * 9 : high ? 30 + rand() * 18 : 9 + rand() * 22;
-      const wid = tall ? 32 + rand() * 24 : high ? 9 + rand() * 8 : 12 + rand() * 15;     // phase 12: bigger cumulus
+      const wid = tall ? 32 + rand() * 24 : high ? 9 + rand() * 8 : 12 + rand() * 15;     // bigger cumulus
       const ok = placed.every((p) => Math.abs(wrap180(az - p.az)) > (wid + p.wid) * .55 || Math.abs(el - p.el) > 14);
       const nearSun = Math.abs(wrap180(az - sunAz)) < 12 && el < 30;
       c = { az, el, wid };
@@ -178,7 +178,7 @@ void main() {
     }
   }
   col = mix(col, vec3(.604, .561, .525), smoothstep(-.5, -2., el));   // below the horizon (hidden by the street)
-  // ---- phase 12: the distant town, painted on the horizon in two hazy layers (roofs, a few chimneys, rounded tree masses), like the far
+  // ---- the distant town, painted on the horizon in two hazy layers (roofs, a few chimneys, rounded tree masses), like the far
   // plane of a background painting: seen only down the street, where the facades open onto the sky. It runs down below the horizon,
   // so the street's far end meets painted roofs, not the dome's ground colour.
   if (el < 7.) {

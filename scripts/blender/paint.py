@@ -1,4 +1,4 @@
-"""Painted-texture filters for the baked shop (phase 8: "soft painted, like hand-painted anime film backgrounds").
+"""Painted-texture filters for the baked shop ("soft painted, like hand-painted anime film backgrounds").
 
 Pure numpy (no bpy): build_shop.py / exterior.py run every albedo through `paintify` before saving it, so the CC0 photo textures and the
 drawn ones (tiles, rug, facades...) read as gouache / watercolour paint: simplified detail (a soft generalised Kuwahara filter: flat
@@ -166,7 +166,7 @@ def paintify(srgb, *, kuwa=3, kuwa2=0, wobble=0.0, wobble_cells=8, stroke=.06, a
     tint: warm / cool hue drift over `tint_cells` blotches; value_var: broad value blotches; poster: soft value posterisation;
     pool: pigment pooling (darker rims on the patches); detail: how much of the original fine detail comes back (0 = fully painted);
     flatten: pull every pixel toward the texture's mean colour (simpler, more graphic fields).
-    Phase 9 ("playable animated film"): sat: saturation boost; warmcool: the lights of the texture lean warm and its darks cool;
+    "Playable animated film": sat: saturation boost; warmcool: the lights of the texture lean warm and its darks cool;
     bevel: a painted edge highlight on the upper-left side of every value edge and a darker crevice on the other side (bevel_r: its
     width in px); stroke2: soft, visible brush strokes (long thin dabs along `axis`, a second hand over the dabs); smear: drag the
     paint along `axis` over this many px first (photo grain and knots melt into long, simple strokes)."""
@@ -248,9 +248,9 @@ def paint_normal(nrm, k=.35, r=2):
 # Per-texture settings (texture file name -> paintify / paint_normal arguments), tuned at the resolution each file is saved at.
 # Directions follow the texture's grain: "x" = along the image width, "y" = along its height, None = round dabs.
 PRESETS = {
-    # interior (phase 9: flatter fields, broader Kuwahara, visible soft strokes, painted bevels on drawn shapes, warmer lights / cooler darks,
+    # interior (flatter fields, broader Kuwahara, visible soft strokes, painted bevels on drawn shapes, warmer lights / cooler darks,
     # a little more saturation)
-    # phase 11 (pure painted background): plaster in soft mottled washes, the floor's motif hand-drawn and softer, a matt painted ceiling
+    # Pure painted background: plaster in soft mottled washes, the floor's motif hand-drawn and softer, a matt painted ceiling
     "plaster":   dict(kuwa=5, kuwa2=4, axis=None, stroke=0, tint=.06, tint_cells=3, value_var=.06, poster=.12, pool=.02, flatten=.65,
                       dab=.014, dab_hue=.012, dab_along=12, dab_across=12, dab2=.6, dab_soft=3, stroke2=.02, sat=.06, warmcool=.02, seed=1),
     "floor":     dict(kuwa=4, kuwa2=3, wobble=4.0, wobble_cells=10, axis=None, stroke=0, tint=.06, value_var=.05, poster=.1, pool=.06,
@@ -312,7 +312,7 @@ def apply(name, a):
     return a
 
 
-# =================================================================================================== phase 9: the painted sky
+# =================================================================================================== the painted sky
 def _blur(a, r):
     """Separable box blur, three passes (~gaussian), wraps horizontally, clamps vertically. a: HxW or HxWxC."""
     out = a.astype(np.float32)
@@ -352,7 +352,7 @@ def painted_sky(W=2048, H=1024, sun_dir=(.30, -.36, -.88), seed=9):
     near_sun = np.cos(daz) * .5 + .5                        # 1 toward the sun, 0 opposite
     e = np.clip(el / (math.pi / 2), 0, 1)
     # ---- gradient (painters mix in display space)
-    # phase 9b: a bright summer late afternoon: a clear blue sky, only a narrow warm cream band at the horizon toward the sun
+    # a bright summer late afternoon: a clear blue sky, only a narrow warm cream band at the horizon toward the sun
     hor_sun, hor_far = _hex("#fbeccb"), _hex("#e2ebf0")      # warm cream toward the sun, pale blue-white away from it
     mid_sun, mid_far = _hex("#cfe0ea"), _hex("#8fbde9")
     top = _hex("#3c7bd0")

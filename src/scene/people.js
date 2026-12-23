@@ -554,7 +554,8 @@ function updateWalkIn(w, life, player, dt, elapsed, talk) {
   }
   const speaking = !!talk?.speaking(w);
   showAct(w, st, dt, elapsed, speaking);
-  if (glancing && st.act === "dig") c.setPose("stand0");    // it looks up from the crate
+  // it looks up from the crate (phase 17: its own glance drawing, three-quarter front, with a close-up version: cutout.js hiBelow)
+  if (glancing) c.setPose(c.has("glance") ? "glance" : "stand0");
   const breath = breathOf(elapsed, WALKIN_LIFE.seed, { standing: st.act !== "walk" });
   c.root.scale.set(w.cfg.scale, w.cfg.scale * (1 + breath), w.cfg.scale);
   c.setFace(driveFace(w.face, dt, elapsed, speaking));
@@ -609,6 +610,8 @@ function addCustomerProxy(ctx, root, key) {
   proxy.position.set(0, 0.96, 0);
   proxy.userData.pick = { kind: "customer", id: "customer-" + key };
   proxy.userData.markerHeight = 1.1;
+  // phase 17: walking past (not stopped at a rack, not talking): the visitor's aim goes through them to the shopkeeper (interaction.js)
+  proxy.userData.inTransit = () => !!root.userData.life?.pos?.walking;
   root.add(proxy);
   ctx.pickRoots.push(proxy);
   return proxy;

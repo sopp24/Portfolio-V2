@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   createRng, inflate, insideBox, buildNavGraph, findPath, spotsFromColliders, createSpotBook, createShopper, createWalkIn, createMeeting,
-  createNotice, createGroove, WALKIN, breathOf, glanceTurn, BREATH, wrapAngle
+  createNotice, createGroove, WALKIN, breathOf, glanceTurn, BREATH
 } from "../src/scene/behavior-core.js";
 import { ROOM, CAMERA, SHOPKEEPER_POS } from "../src/scene/layout.js";
 

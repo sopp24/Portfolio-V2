@@ -17,7 +17,7 @@
 import * as THREE from "three";
 import { viewAngle, selectView, flipState, loopFrame, phaseFrame, phaseBlend, loopBlend, poseFade } from "./cutout-logic.js";
 
-export const SPRITE_BASE = new URL("../../assets/sprites/characters/", import.meta.url).href;
+const SPRITE_BASE = new URL("../../assets/sprites/characters/", import.meta.url).href;
 
 // ------------------------------------------------------------------------------------------------ the main camera
 // The view (which drawing) follows the visitor's camera, not every camera that renders the scene (the floor mirror, the probe capture).

@@ -31,14 +31,15 @@ character and tier (`assets/sprites/characters/<id>.json|.webp`, `<id>.low.*` at
 | `shopkeeper` | front, 3/4, back | idle (3, breathing; talk mouths a/i/u/e/o + blink), wave (2), talk (2), sort a stack (2) + look up between two sleeves (`sortup`), wipe a record (2), put a record on the deck (2); hi bust for idle / wave / talk |
 | `visitor-a`, `visitor-b` | 3/4 front, 3/4 back (+ front for talk) | walk cycle (6), stand (2, breathing), look up at the shelves, glance round, nod, dig through a crate (3), pull a record out, read its back (the sleeve turned round), talk to the visitor (2, front, mouths + blink; A: hand at pocket / hand through his hair, B: hand on hip / waving) |
 | `walker-a/b/c` | side (8 walk), 3/4 front and 3/4 back (6 walk each) | the street passers-by (150 px/m, 60 px/m on low) |
-| `walkin-a` (phase 13) | 3/4 front, 3/4 back | the walk-in: walk cycle (6), stand (2), look up, dig (2), hold a record up (`read`), hold it out over the counter (`give`), nod (150 px/m, 57 px/m on low; lazy) |
+| `walkin-a` (phase 13) | 3/4 front, 3/4 back (+ front for talk) | the walk-in: walk cycle (6), stand (2), look up, dig (2), hold a record up (`read`), hold it out over the counter (`give`), nod, glance at the visitor (3/4 front only, phase 17), talk (front, mouths + blink, phase 15); whole-figure close-ups (330 px/m) for talk and glance (165 px/m, 63 px/m on low; lazy) |
 
 The shopkeeper's sheet also has **serve0 / serve1** (phase 13: takes the record held out over the counter, slips it into a plain kraft
 paper bag), front and 3/4.
 
-Payload (phase 13 bake): **1.34 MB** for medium / high (of which the 127 KB chat bust and the 129 KB walk-in sheet are lazy), **556 KB**
-on low (budget 1.35 MB / 560 KB, enforced by `tests/cutout.test.mjs`; the low tier is encoded at webp quality 0.55, the customers' low
-sheets at 0.46 scale, the walk-in's at 0.38 and the walkers' at 0.36 to make room). Phase 12 was 1.18 MB / 489 KB.
+Payload (phase 17, `npm run check` prints it): **1.32 MB** for medium / high (of which the shopkeeper's 106 KB close-up, the walk-in's
+150 KB sheet and 28 KB close-ups are lazy), **528 KB** on low (budget 1.35 MB / 560 KB, enforced by `tests/cutout.test.mjs`; the low tier
+is encoded at webp quality 0.55, the customers' low sheets at 0.46 scale, the walk-in's at 0.38 and the walkers' at 0.36 to make room).
+History: phase 12 1.18 MB / 489 KB, phase 13 1.34 MB / 556 KB, phase 14 re-bake 1.27 MB / 507 KB, phase 15 1.30 MB / 521 KB.
 with `?chars=3d` or if a sheet fails to load).
 
 **Runtime (`src/scene/cutout.js`, pure logic in `cutout-logic.js`).** One alpha-tested quad per character: a cylindrical billboard in the
@@ -214,7 +215,7 @@ What was already there (kept): blinks for every drawn face (`driveFace`: every 2
 changing the record on the deck, serving the walk-in), the regulars digging through a crate, pulling a sleeve out and reading its back,
 looking up at the visitor who comes close (`createNotice`) and nodding / tapping a foot to the music (`createGroove`).
 
-Added, with no new drawing (the sheets and budgets are unchanged):
+Added, with no new drawing (the sheets and budgets were unchanged; phase 17 then gave the walk-in its own glance drawing, below):
 * **A breath on the card** (`behavior-core.js` `breathOf`, `BREATH`): the card rises by ~0.35 % on a slow ~4 s breath, each character on
   its own phase, only while standing (never walking). Shopkeeper, regulars and walk-in.
 * **The walk-in looks over at the visitor** who comes within 1.7 m while it browses (its own `createNotice`; not while talking, the talk
@@ -225,6 +226,19 @@ Added, with no new drawing (the sheets and budgets are unchanged):
   (the walk-in was already off; the regulars still go about the shop at a walk). Blinks and the drawn poses stay.
 * Tests: `tests/walkin.test.mjs` (the breath's amplitude, phases and reduced-motion / walking cut-offs; the glance's short way round,
   its cap and the visitor-behind case).
+
+## Phase 17: aiming past a passer-by, the walk-in's glance up close
+
+* **The crosshair and a passer-by** (`cutout-logic.js` `pickThrough`, used by `interaction.js pick`): the aim lands on the nearest pickable
+  thing, except that a customer only walking past (`pos.walking`: in transit, not stopped at a rack, not talking; the pick proxy's
+  `userData.inTransit`) does not hide the shopkeeper behind them. Why: the regulars' and the walk-in's way to the counter runs up the right
+  aisle, straight along the line from a visitor standing there to the shopkeeper, so the crosshair (and E) went to whoever was walking up
+  to the counter (the walk test's flaky "crosshair on the shopkeeper from the aisle", seen in about 1 % of samples over a few minutes). A
+  customer standing or talking still stops the aim, and nothing else is seen through a passer-by. Tests: `tests/behavior.test.mjs`.
+* **The walk-in's glance** now has its own drawing (`glance`, three-quarter front only: the card turns part of the way toward the visitor,
+  see phase 16) with a whole-figure close-up at 330 px/m like its talking drawing, so it no longer shows the 165 px/m sheet upscaled when
+  the visitor is a metre away. It shows for the whole glance, whatever it was doing (it looks up from the crate). +18 KB medium / high,
+  +7 KB low.
 
 ## In the painted decor (phase 14)
 
@@ -377,11 +391,9 @@ ceiling spots; `shadow=0` turns the sun's shadow map off).
 ## Realism kit (phase 5-7: `scripts/characters/realism.js`, opt-in per definition)
 
 > Superseded for faces by the anime pass: the bake helpers stay in `realism.js` (hands, hair roots and coils are still used), but the runtime
-> parts below (real eyes, tear lines, the beard material) were removed from `character.js` / `character-core.js` in phase 8.
+> parts (real eyes with cornea, lids and tear lines; the beard material) were removed from `character.js` / `character-core.js` in phase 8
+> and are no longer described here.
 
-* **Eyes** (`def.eyes.real`): the head builder writes the globe radius and the lid lines; the runtime (`character.js` `buildRealEyes`) builds
-  a painted iris / sclera texture, a bulged additive cornea, lids with a rounded margin, lashes (two-sided cards), the caruncle and an
-  eye-occlusion shell. `irisR` is the iris angular radius on the globe: 29-30 deg on a 12 mm globe = an ~11.6-12 mm iris.
 * **Brows** (`def.brows.strands`): a soft base layer plus tapered strands in a herringbone. **Face tone**: `faceTone()` (redder ears / nose /
   cheeks, darker lids and crease, light-catching planes, mottling).
 * **Hands** (`def.hands = { real: true, size, width, curl, spread, thumbOut, palm, nail, knuckle }`): `realHandPart()`, five fingers with three
@@ -390,8 +402,7 @@ ceiling spots; `shadow=0` turns the sun's shadow map off).
   is the density field (dense in the middle, thinning over ~1-1.5 cm at the cheek line, the sideburns and the neckline, a little patchy, a
   thin bare margin at the lips, nothing inside the mouth). `beardPart()` is a shell as thick as the density allows (~1.5 mm where dense, soft
   lumps) that sinks under the skin where the density is low, so it surfaces gradually; its vertex colour is the skin under it and the bake
-  writes the density as an extra per-vertex byte (`spec.density`, read at runtime as the `density` attribute). The `beard` material draws
-  short hairs over the skin, as many as the density asks for (sparse at the edge up close, the average tone far away). `beardShadow()` puts
+  writes the density as an extra per-vertex byte (`spec.density`, read at runtime as the `density` attribute). (The phase 5-7 `beard` material that drew short hairs from it is gone: the toon look draws a tidy beard in the face shader.) `beardShadow()` puts
   the faint shadow of the sparse hairs in the head's own colour, and the head surface is sunk 2.5 mm under the dense beard so the simplified
   head mesh never pokes through the shell. Skinned with the head's weights: it follows the jaw while talking.
 * **Mouth interior** (`mouthInterior()`, used by all three heads): the upper and lower teeth as two bands on a curved dental arch (crown
@@ -405,9 +416,6 @@ ceiling spots; `shadow=0` turns the sun's shadow map off).
   (`parts-visitor-b.js curlyVolumeHair`) is a volume made of rounded curl clusters (a smooth Voronoi field with a zero-slope rim, so clusters
   meet in soft valleys instead of V creases that the low LOD faceted; a gentle spiral groove on hi only) plus plump ringlets at the outline.
   Customer A's feathered hair takes the skin colour at the very edge of its shell (the stepped low-LOD edge disappears into the forehead).
-* **Tear lines** (runtime, `character.js tearLineGeometry`): a thin wet meniscus strip along the lower lid margin (and a thinner one under the
-  upper lid), drawn with the cornea's additive glossy material and parented to the lids (they blink with them). `def.eyes.tear` scales it
-  (0 = off); `def.eyes.caruncle`, `lidColor` set the tear-duct and lid-shell colours.
 * **Skinning**: garments use `zoneWeights()` (sleeve tube -> arm bones, body -> torso bones, a ~2 cm blend band at the armpit), so raised or
   forward arms never pull a cape of cloth off the torso.
 

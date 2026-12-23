@@ -23,10 +23,10 @@ const ADD_KEEP_MASK = {
 // not a lit arcade at dusk (round-1 review: mean luminance .35-.44 -> target >= .50).
 export const DAY_SUN = {
   // direction light TRAVELS (from the windows into the shop): toward +x, downward, toward -z
-  // phase 9 (golden late afternoon, ART_DIRECTION.md section 11): a low sun (~16 deg) straight through the storefront, so the window
+  // Golden late afternoon, ART_DIRECTION.md section 11: a low sun (~16 deg) straight through the storefront, so the window
   // patches stretch down the shop; = export_layout.mjs SUN_DIR (the sun of the bake)
   direction: new THREE.Vector3(.288, -.276, -.917).normalize(),
-  color: 0xffe0b0,   // phase 14: a summer sun, warm cream-gold (it was 0xffc98e: orange): the patches read as warm light against the violet shade
+  color: 0xffe0b0,   // a summer sun, warm cream-gold (it was 0xffc98e: orange): the patches read as warm light against the violet shade
   intensity: 12
 };
 const SUN_DISTANCE = 30;
@@ -96,7 +96,7 @@ void main() {
 }`;
 
 // Neon sign face: ink panel, two lines of tube lettering (SIDE A coral / RECORDS cyan) and a pill-shaped tube border.
-// (phase 16: half size on the low tier, k = .5: its glows are large software blurs, the slowest canvas of the first frame on a slow
+// (half size on the low tier, k = .5: its glows are large software blurs, the slowest canvas of the first frame on a slow
 // device, and the sign is small there; every length below scales with k)
 function neonTexture(k = 1) {
   const W = 2048 * k, H = 512 * k;
@@ -190,7 +190,7 @@ export function buildLighting(ctx) {
   const ENV = baked ? 1 : ENV_BASE;
   // IBL carries the coloured ambient (see environment.js); direct lights add the sun, fills and practicals on top.
   scene.environmentIntensity = ENV;
-  // phase 12: low has no depth texture, so the painted aerial haze of medium / high (postfx.js) rides in the materials' own fog there: a
+  // low has no depth texture, so the painted aerial haze of medium / high (postfx.js) rides in the materials' own fog there: a
   // warm light haze from 2.2 m that reaches ~.2 across the street (no extra pass)
   if (baked && quality.lowHaze) scene.fog = new THREE.Fog(new THREE.Color(...quality.lowHaze.color), quality.lowHaze.near, quality.lowHaze.far);
   else if (baked) scene.fog = new THREE.Fog(HAZE.color, 16, 95);
@@ -199,7 +199,7 @@ export function buildLighting(ctx) {
   const addLit = (...objs) => { if (!baked) scene.add(...objs); };   // fills and bounces the bake replaces stay out of the scene
 
   // ---------------------------------------------------------------- sun (the one hard, warm key light)
-  // phase 9: the low sun meets the storefront-facing verticals (island front, crates) almost head-on; the procedural shop takes less of it
+  // the low sun meets the storefront-facing verticals (island front, crates) almost head-on; the procedural shop takes less of it
   const SUN_I = DAY_SUN.intensity * (baked ? 1 : .6);
   const sun = new THREE.DirectionalLight(DAY_SUN.color, SUN_I);
   const target = new THREE.Object3D();
@@ -424,8 +424,8 @@ export function buildLighting(ctx) {
   const shaftPos = [], shaftUv = [], shaftSeed = [], shaftIndex = [];
   const openings = [FRONT.windowA, FRONT.windowB, { x0: FRONT.door.x0, x1: FRONT.door.x1 }];
   const rand = rng(5);
-  // phase 9: the baked shop gets its sunbeams back (golden late afternoon: medium / high, `quality.bakedShafts`), warmer and softer
-  const SHAFT_BASE = baked ? .4 : .46;    // phase 14: the sunbeams a little more present (painted air)
+  // the baked shop gets its sunbeams back (golden late afternoon: medium / high, `quality.bakedShafts`), warmer and softer
+  const SHAFT_BASE = baked ? .4 : .46;    // the sunbeams a little more present (painted air)
   if (quality.shafts && (!baked || quality.bakedShafts)) {
     for (const win of openings) {
       const count = Math.max(3, Math.round((win.x1 - win.x0) / .38));
@@ -480,7 +480,7 @@ export function buildLighting(ctx) {
       const t = rand() * (y / -dir.y) * .95;
       const p = new THREE.Vector3(x, y, ROOM.zFront - .1).addScaledVector(dir, t);
       positions.set([p.x, Math.max(.15, p.y), p.z], i * 3);
-      phases[i] = rand(); sizes[i] = .8 + rand() * 1.8;          // phase 14: a little larger and brighter (painted air)
+      phases[i] = rand(); sizes[i] = .8 + rand() * 1.8;          // a little larger and brighter (painted air)
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
@@ -495,7 +495,7 @@ export function buildLighting(ctx) {
     scene.add(dust);
   }
 
-  // phase 14: festoon string lights along two cross beams (festoon.js), following the shop lights
+  // festoon string lights along two cross beams (festoon.js), following the shop lights
   const festoons = buildFestoons({ scene, quality });
 
   // ---------------------------------------------------------------- state
@@ -521,7 +521,7 @@ export function buildLighting(ctx) {
     for (const l of ctx.neonLights || []) l.intensity = l.userData.base * neonOn;
   };
   out.getLevel = () => state.level;   // shop lights 0..1 (greenery.js dims the paper cutouts inside with it)
-  // phase 15: the shop probe is captured during the intro (world.js): lights and neon on for its renders, then back exactly as they were
+  // the shop probe is captured during the intro (world.js): lights and neon on for its renders, then back exactly as they were
   out.getLevels = () => ({ level: state.level, target: state.target, neon: state.neon, neonTarget: state.neonTarget });
   out.setLevels = (l) => { Object.assign(state, l); apply(); };
   out.setShopLights = (on, instant = false) => { state.target = on ? 1 : 0; if (instant) { state.level = state.target; apply(); } };

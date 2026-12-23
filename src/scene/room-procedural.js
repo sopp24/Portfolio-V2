@@ -1,4 +1,4 @@
-// The procedural shop's room (phase 10, load diet: split from room.js): the painted walls and floor, the coffered ceiling, the back window
+// The procedural shop's room (load diet: split from room.js): the painted walls and floor, the coffered ceiling, the back window
 // and the procedural street of the shop that is built in code (`?procedural=1`, or when the baked shop cannot be loaded). The baked shop
 // (shop.js, the default) never loads this file: world.js imports it only when it builds the procedural shop, and room.js calls into it.
 import * as THREE from "three";

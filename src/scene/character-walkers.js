@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { loadSheet, createCutout, cutoutTierLow } from "./cutout.js";
 
 const BASE = new URL("../../assets/characters/", import.meta.url).href;
-export const WALKER_IDS = ["walker-a", "walker-b", "walker-c"];
+const WALKER_IDS = ["walker-a", "walker-b", "walker-c"];
 // per walker: overall scale (the rig is a 1.79 m figure) and gait (stride amplitude in radians, arm swing factor)
 export const GAIT = { "walker-a": { scale: 1.0, amp: 0.26, arms: 0.75 }, "walker-b": { scale: 0.93, amp: 0.32, arms: 0.85 }, "walker-c": { scale: 0.97, amp: 0.26, arms: 0.6 } };
 // the sun's horizontal travel direction (lighting.js DAY_SUN: toward +x and -z): the walkers' soft shadows stretch that way
@@ -62,7 +62,7 @@ export function applyWalkPose(B, rest, gait, ph) {
   B.head.rotation.set(-0.02, twist * 0.1, 0);
 }
 
-export async function loadWalker(id, { base = BASE, outline = true } = {}) {
+async function loadWalker(id, { base = BASE, outline = true } = {}) {
   const [{ loadCharacterFiles, buildGeometry, buildSkeleton }, { mergeGeometries, tagGeometry }, { createToonMaterial, createOutlineMesh, setFaceState }] =
     await Promise.all([import("./character-core.js"), import("./character.js"), import("./character-toon.js")]);
   const { manifest, buffer } = await loadCharacterFiles(`${base}${id}.lo`);
@@ -122,7 +122,7 @@ export async function loadWalker(id, { base = BASE, outline = true } = {}) {
  * and the back (4 each), the drawing picked by the walk phase; it flips when it turns round. Same contract as loadWalker for room.js:
  * { root, material (room.js hands it the daylight environment: unused here), scale, cycle, pose(phase), setHeading(ry), shadow, dispose }.
  */
-export async function loadDrawnWalker(id, { low = null } = {}) {
+async function loadDrawnWalker(id, { low = null } = {}) {
   // the half-size drawings on the low tier (people.js hands the tier over: see cutout.js setCutoutTier)
   const sheet = await loadSheet(id, { low: low ?? await cutoutTierLow() });
   const cut = createCutout(sheet, { name: "walker:" + id, pull: 0.05, sway: 0.0, curl: 0.04, tint: [1.0, 0.99, 0.96], warm: [0.06, 0.035, 0.0], defaultPose: "walk0" });

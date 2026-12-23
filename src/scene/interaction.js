@@ -6,9 +6,9 @@
 import * as THREE from "three";
 import { SLEEVE, ensureRecordDetail, ensureRecordHiBack, dropRecordHiBack, setRecordInterior, createSlotShadows, fillerSystems } from "./records.js";
 import { createRecordMachine } from "./record-core.js";
+import { pickThrough } from "./cutout-logic.js";
 import { softDotTexture } from "./textures.js";
 
-const ease = (t) => t * t * (3 - 2 * t);
 const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const easeInOut = (t) => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -68,7 +68,6 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
   }
 
   function updateMarkers(time) {
-    const show = hints || pulses.length;
     for (const root of pickRoots) {
       const needed = hints || pulses.some((p) => p.root === root);
       const marker = needed ? markersFor(root) : markers.get(root);
@@ -83,7 +82,6 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
       marker.scale.setScalar((.06 + .012 * Math.sin(time * 3 + root.id)) * distance * .5 + .04);
       marker.visible = marker.material.opacity > .02;
     }
-    void show;
   }
 
   // ------------------------------------------------------------------------------------------
@@ -95,14 +93,22 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     else { if (!pointer.active) return null; ndc.set(pointer.nx, pointer.ny); raycaster.far = 40; }
     raycaster.setFromCamera(ndc, camera);
     const hits = raycaster.intersectObjects(pickRoots, true);
+    // the pickable things along the ray, nearest first (reused arrays: this runs several times a second)
+    hitRoots.length = 0; hitKinds.length = 0;
     for (const hit of hits) {
       if (hit.object.userData?.isMarker) continue;
       const root = findPick(hit.object);
-      // the customer you are talking to stops the ray (a click on them moves the conversation on, never activates what stands behind)
-      if (root) return root;
+      if (!root || hitRoots[hitRoots.length - 1] === root) continue;
+      hitRoots.push(root); hitKinds.push(root.userData.pick.kind);
+      if (hitRoots.length >= 4) break;
     }
-    return null;
+    // the nearest, except that a customer only walking past does not hide the shopkeeper (behavior-core.js pickThrough). The customer you
+    // are talking to has stopped: they stop the ray (a click on them moves the conversation on, never activates what stands behind).
+    const i = pickThrough(hitKinds, inTransit);
+    return i < 0 ? null : hitRoots[i];
   }
+  const hitRoots = [], hitKinds = [];
+  const inTransit = (i) => !!hitRoots[i].userData.inTransit?.();
 
   function setPointer(point) {
     // (a finger that lifted: the sleeve it lifted stays up until the next tap, a drag elsewhere, or the time-out)
@@ -302,7 +308,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
   }
 
   // the pose in the hands (handPos / handQ), recomputed every frame from the camera (frozen while something is held)
-  function computeHand(dt) {
+  function computeHand() {
     const h = held, s = h.machine.state;
     camera.updateMatrixWorld();
     camFwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
@@ -322,17 +328,16 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     const still = 1 - panK;
     tmpE.set(py * .075 * still + turning * .16 + Math.sin(h.time * 13) * .045 * h.settle, flipAngle(s.flip, s.dragging) - px * .11 * still + open * .12, 0, "YXZ");
     handQ.copy(camera.quaternion).multiply(tmpQ2.setFromEuler(tmpE));
-    void dt;
   }
 
   function updateHeld(dt) {
     const h = held, m = h.machine, s = m.state, root = h.root, home = root.userData.home;
     h.time += dt;
     m.update(dt * timeScale);
-    for (const e of m.drain()) onMachineEvent(typeof e === "string" ? e : e.name, e);
+    for (const e of m.drain()) onMachineEvent(typeof e === "string" ? e : e.name);
     if (!held) return;
     h.settle *= Math.exp(-4.5 * dt);
-    computeHand(dt);
+    computeHand();
     const P = m.P, carry = s.carry;
     if (carry <= P) {
       // in / out of the slot
@@ -383,7 +388,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     onHold?.(hold);
   }
 
-  function onMachineEvent(name, e) {
+  function onMachineEvent(name) {
     const h = held;
     const rec = !!h.record;
     switch (name) {
@@ -428,7 +433,6 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
       }
       default: break;
     }
-    void e;
   }
 
   function notify() {

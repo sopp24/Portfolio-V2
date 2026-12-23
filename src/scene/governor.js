@@ -2,7 +2,7 @@
 // (tests/governor.test.mjs). world.js feeds it every frame's delta and applies its decisions.
 //
 // The average frame time is sampled over 1 s windows (the first seconds after a (re)build only warm up: shader compile). An optional
-// EFFECT (the painting filter, phase 12) is the first lever, resolution the second (dynamic resolution between `floor` and the tier's
+// EFFECT (the painting filter) is the first lever, resolution the second (dynamic resolution between `floor` and the tier's
 // cap), the tier the third:
 //   * any slow window (> 18.5 ms) while the effect is on turns it off and waits a window (it is the most expensive optional pass and the
 //     least needed: the painted textures and lightmaps carry the look without it);

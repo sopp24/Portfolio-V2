@@ -136,7 +136,11 @@ export function createAssistant({ world, client, findEntity, onAction, sfx }) {
     isOpen = false; panel.hidden = true;
     if (abort) abort.abort();
     world.setShopkeeper({ talking: false });
-    if (opener && opener.isConnected && !opener.hidden && opener !== document.body && !panel.contains(opener)) opener.focus({ preventScroll: true });
+    // focus back where it came from; opened from the menu (now closed: its button cannot take the focus), to the menu button instead of
+    // leaving it on the page body (phase 17 keyboard audit)
+    const canFocus = (el) => !!el && el.isConnected && el !== document.body && !panel.contains(el) && !el.closest("[hidden]") && el.getClientRects().length > 0;
+    const back = canFocus(opener) ? opener : document.getElementById("menu-button");
+    if (canFocus(back)) back.focus({ preventScroll: true });
     opener = null;
   }
 

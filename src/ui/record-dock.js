@@ -11,7 +11,7 @@ import { t, L } from "../core/i18n.js";
 // a touch screen gets its own words (swipe / tap / pinch, notes below the record)
 function coarse() { try { return !!globalThis.matchMedia?.("(pointer: coarse)").matches; } catch { return false; } }
 
-export function createRecordDock({ world, findEntity, categories, onShowSheet, onHideSheet, isSheetOpen = () => false, sfx }) {
+export function createRecordDock({ world, findEntity, categories, onShowSheet, onHideSheet }) {
   const dock = $("#record-dock");
   const liner = $("#liner-panel");
   let held = null;
@@ -188,6 +188,5 @@ export function createRecordDock({ world, findEntity, categories, onShowSheet, o
     },
     remeasure
   };
-  void sfx; void isSheetOpen;
   return api;
 }

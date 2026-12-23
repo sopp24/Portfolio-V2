@@ -17,7 +17,6 @@ import { localizedTexture } from "./kit.js";
 import { FONT, drawMarker } from "./artwork.js";
 
 const PI = Math.PI;
-export const STORY_IDS = ["register", "walkman", "photo", "notebook", "winehouse-tape"];
 
 // The baked cube shelf (scripts/blender/build_shop.py, "CD / cassette cube shelf"): same numbers, so the cases sit in its cubes.
 function cubeShelf() {

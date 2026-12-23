@@ -1,4 +1,4 @@
-"""SIDE A RECORDS, phase 15: every surface repainted with a brush, as a background painter would (docs/ART_DIRECTION.md section 16).
+"""SIDE A RECORDS, every surface repainted with a brush, as a background painter would (docs/ART_DIRECTION.md section 16).
 
 The phase-8..14 textures were photographs (CC0) or procedural patterns, filtered toward paint (paint.py: Kuwahara, wobble, posterize):
 they still read as a filtered photo. This pass PAINTS the texture again, stroke by stroke, with the filtered texture only as the
@@ -235,7 +235,7 @@ def _angdiff(a, b):
 # they are (normal / roughness maps, record spines and stacks: printed detail, the back-window view: already defocused).
 PI2 = math.pi / 2
 PRESETS = {
-    # (phase 16: calmer near the eye: broad, soft, glazed strokes, little value spread; it read busy / dappled behind the crates)
+    # (calmer near the eye: broad, soft, glazed strokes, little value spread; it read busy / dappled behind the crates)
     "plaster":   dict(grain=.5, grain_jitter=.6, layers=((80, 1), (44, .3), (22, .05)), length=(1.3, 2.2), dry=.25, families=4,
                       family_pull=.4, broken=.05, value_jitter=.035, warmcool=.05, under=1.8, under_var=.07, opacity=.75,
                       accents=dict(stains=6, scuffs=12, stain_size=(.05, .14), scuff_len=(.02, .06), stain_k=.2)),

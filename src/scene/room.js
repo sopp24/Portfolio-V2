@@ -3,7 +3,7 @@
 // cement tiles, a coffered ceiling (deep-blue recesses between sky-blue beams, long fluorescent tubes), a blue gridded steel window in the
 // back wall, a modern shop-front (ink frames, coral doors, striped awnings, neon trim) and a stylised daylight street (flat-colour towers,
 // cel clouds, a coral hatchback). Coordinates come from src/scene/layout.js.
-// Phase 10: the builders used only without the baked shop (floor AO, murals, coffers, back window, procedural exterior) live in
+// the builders used only without the baked shop (floor AO, murals, coffers, back window, procedural exterior) live in
 // room-procedural.js, which world.js imports only then (ctx.proceduralRoom); the sky dome's painted shader is sky.js.
 import * as THREE from "three";
 import { ROOM, FRONT } from "./layout.js";
@@ -328,14 +328,14 @@ export function buildRoom(ctx) {
   }
   // sky: the baked shop's physical sky (Cycles equirect, u growing to the right of a viewer facing -z; the sphere's u grows to the
   // left, a quarter turn round: flip and shift), else the painted cel sky
-  // Phase 10: on the tiers with `proceduralSky` (medium / high) the baked shop's dome draws the same painted sky per pixel (sky.js: crisp
+  // on the tiers with `proceduralSky` (medium / high) the baked shop's dome draws the same painted sky per pixel (sky.js: crisp
   // at any resolution; the 2048 px panorama read blocky from the street); the panorama stays for the low tier and the back window's yard.
   let skyMap = ctx.baked?.skyMap || null;
   if (skyMap) { skyMap.wrapS = THREE.RepeatWrapping; skyMap.repeat.x = -1; skyMap.offset.x = .25; skyMap.needsUpdate = true; }
   const skyTextured = new THREE.MeshBasicMaterial({ map: skyMap || skyTexture(), side: THREE.BackSide, fog: false, depthWrite: false, color: skyMap ? new THREE.Color(1, 1, 1) : new THREE.Color(1.28, 1.28, 1.28) });
   let skyPainted = null;
   const sky = new THREE.Mesh(new THREE.SphereGeometry(90, 48, 24), skyTextured);
-  // drawn LAST among the opaque meshes (phase 10), at the far end of the depth range: wherever a building, the storefront or a wall is in
+  // drawn LAST among the opaque meshes, at the far end of the depth range: wherever a building, the storefront or a wall is in
   // front, early depth rejection skips the sky's pixels (drawn first, the dome was shaded across the whole screen)
   sky.renderOrder = 50;
   sky.position.set(0, 0, 0);
@@ -510,7 +510,7 @@ export function buildRoom(ctx) {
   out.closeDoors = () => { target = 0; signTarget = 0; };
   out.snapDoors = (open) => { progress = target = open ? 1 : 0; signFlip = signTarget = open ? 1 : 0; apply(); };
   out.doorProgress = () => progress;
-  // phase 13 (people.js): the door alone, not the sign: pushed open by whoever comes through (a walk-in, the visitor walking up to it),
+  // (people.js) the door alone, not the sign: pushed open by whoever comes through (a walk-in, the visitor walking up to it),
   // swinging shut behind them
   globalThis.addEventListener?.("sidea:door", (e) => { target = e?.detail?.open ? 1 : 0; });
   const apply = () => {

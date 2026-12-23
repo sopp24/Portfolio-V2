@@ -6,7 +6,7 @@ import { t, L, getLanguage } from "../core/i18n.js";
 const hasText = (value) => !!L(value);
 const list = (value) => (value && (value[getLanguage()] || value.fr)) || [];
 
-export function categoryLabel(categories, id) {
+function categoryLabel(categories, id) {
   const category = categories.find((c) => c.id === id);
   return category ? L(category) : id;
 }
