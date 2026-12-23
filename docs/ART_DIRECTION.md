@@ -1,4 +1,18 @@
-# Art direction v2 — "Midnight Video, but by day"
+# Art direction
+
+> **Current state (phase 21, December 2026).** SIDE A Records is a **hand-painted animated-film set built in real 3D**: a paper theatre
+> of painted decor, ink lines, pencil and paper grain over a light-baked shop, on a **summer afternoon** under cumulus (sunbeams through
+> the shopfront, drifting cloud shadows, a breeze at the door). The visitor **walks** on desktop and has a **fixed view** on touch
+> devices. The cast are **drawn paper cutouts** whose outfits are a homage to famous 1980s looks, with original faces and nobody named
+> (§6). Style only: nothing from any film or studio, no real brand, artist or cover.
+>
+> This file is a log, newest direction last: §10 (phase 8, soft painted) and §11–§18 (phases 9–18) describe what is on screen now.
+> §1–§5 and §7 are the **phase-1 brief** ("Midnight Video, but by day": a game hub in hard daylight, fixed camera) that those phases
+> replaced. Of it, only the palette tokens (§2, still the UI's CSS variables) and the type system (§3) are current; read the rest as
+> history.
+
+## Phase-1 brief (superseded): "Midnight Video, but by day"
+
 
 > Status: implemented (phase 1 of the v2 redesign, November 2026): daylight render, set and signage, UI and fonts, and the revised
 > cast of §6 are in the site. The reference site (midnightvideo.cuchillo.rocks) could **not** be opened from the build
@@ -242,7 +256,9 @@ They walk past in profile and turn through three-quarter drawings (front when co
   to it. The cards' outer edges (hair, hems) trail a little when a figure turns or walks, the face never bends. Under reduced motion only
   the looks remain (no card turn, no nod, no step aside, no trailing). See `docs/CHARACTERS.md`.
 
-## 7. Definition of done (visual)
+## 7. Definition of done (visual) — phase-1 brief, superseded
+
+> The current checks are the before / after shots of each phase section (§10–§18) and `docs/DELIVERY.md` §28.
 
 - Side-by-side with the owner's target renders (`images/35, 27, 28, 30`), the shopkeeper shows the same outfit, finish and silhouette at the hero zoom (chat focus) and still reads well at shop distance; the faces are original. The customers read at shop distance (denim jacket + check shirt + red-panel sneakers; mustard blazer + white tank + light jeans + big curly hair).
 - Day lighting: mean luminance of the home view >= 0.50, saturated paints keep their hue in shade (no crimson/olive drift), the sun is legible from the home pose.
