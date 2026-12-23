@@ -995,3 +995,14 @@ export function createWalkIn({ id = "w", graph, spots, book, rng, pay = null, co
     soon(t = 0) { if (st.mode === "away") st.t = t; }
   };
 }
+
+// The shopkeeper's late sheet (phase 22, people.js): asked for after KEEPER_LATE_AFTER s inside the shop.
+export const KEEPER_LATE_AFTER = 6;
+/** The time inside the shop before the late sheet is asked for: wall-clock seconds (now, s; null: the frame steps), a frame's share capped
+ * at 0.5 s. Pure on `clock` ({ insideT, insideAt }): tests/walkin.test.mjs. people.js asks once it is true. */
+export function keeperLateDue(clock, inside, now, dt) {
+  if (!inside) { clock.insideAt = null; return false; }
+  clock.insideT = (clock.insideT || 0) + (now === null ? dt : clock.insideAt != null ? Math.min(Math.max(now - clock.insideAt, 0), 0.5) : 0);
+  clock.insideAt = now;
+  return clock.insideT >= KEEPER_LATE_AFTER;
+}

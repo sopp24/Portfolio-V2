@@ -154,8 +154,10 @@ visitor's circle inside the room and out of every collider. After each close and
 (record, chat, menu, sheet, notes, 2D); the crosshair shown exactly when the walk state says the centre aims and nothing blocks it, never
 in the fixed view.
 
-Runs (200 s each): seeds 601–608 (the eight device × language × tier pairs; desktop runs started walking, 608 in bursts), then, with the
-fixes, 611–618 and 601 again. Bugs found and fixed:
+Runs (200 s each, desktop 1280×720, phone 390×844 touch): seeds 601–608 (the eight device × language × tier pairs; the desktop runs
+started walking but one, 608 in bursts), then, with the fixes, 611–618 (the eight pairs again: three desktop runs walking, one fixed,
+one in bursts) and 601 again: **0 invariant failures, 0 console errors** in all ten; `npm run fuzz` (seed 1, 60 s): 0. Bugs found and
+fixed:
 
 | Bug (seed) | Before | After |
 | --- | --- | --- |

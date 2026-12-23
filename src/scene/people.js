@@ -10,7 +10,7 @@ const loadCharacter = async (...args) => (await import("./character.js")).loadCh
 import { loadSheet, createCutout, setCutoutCamera, setCutoutTier, createContactShadow } from "./cutout.js";
 import {
   createRng, buildNavGraph, spotsFromColliders, createSpotBook, createShopper, keeperNext, insideBox, yawOf, turnToward,
-  createWalkIn, createMeeting, createNotice, createGroove, WALKIN, breathOf, glanceTurn, createKeeperLife, greetGate
+  createWalkIn, createMeeting, createNotice, createGroove, WALKIN, breathOf, glanceTurn, createKeeperLife, greetGate, keeperLateDue
 } from "./behavior-core.js";
 import { buildTalkLines, createTalkBook, createWalkInTalkBook, resolveLine, lineTimes, walkedAway, TALK } from "./talk-core.js";
 import { createBubble } from "./bubble.js";
@@ -219,7 +219,6 @@ export function updateShopkeeper(rig, dt, elapsed, opts) {
 // Phase 18: short gestures between the chores (a record slid into its sleeve, the needle set down), dropped on the spot when he is talked
 // to; a look over (and now and then a nod) when the visitor pulls a record out within his view (behavior-core.js createKeeperLife).
 const KEEPER_ATTEND = { distance: 3.4, viewHeight: 3.2 };
-const KEEPER_LATE_AFTER = 6;     // s inside the shop before the chores' and gestures' drawings are fetched (phase 22)
 // Phase 12: the cast's small sounds when the visitor is near (a record flipped while digging or sorting, a sleeve pulled out), quiet,
 // panned by distance and side (footsteps.js spatial), throttled: one every `gap` seconds at most for the whole cast.
 const AMBIENT = { digEvery: [1.3, 3.0], near: 1.2, far: 6.5, min: 0.06, gap: 0.35, gain: 0.85 };
@@ -274,9 +273,12 @@ function updateDrawnShopkeeper(rig, dt, elapsed, { greeting = false, talking = f
   rig.root.getWorldPosition(keeperTmp);
   // phase 22: his chores and gestures are drawn in a second atlas (cutout.js loadLate), fetched once the visitor has spent a few seconds in
   // the shop (not during the intro: the first visit's budget). Until then they do not exist (c.has): he looks round the shop instead
-  if (!rig.lateAsked && cameraPosition && cameraPosition.x > ROOM.x0 && cameraPosition.x < ROOM.x1 && cameraPosition.z > ROOM.zBack && cameraPosition.z < ROOM.zFront) {
-    rig.insideT = (rig.insideT || 0) + dt;
-    if (rig.insideT >= KEEPER_LATE_AFTER) { rig.lateAsked = true; c.loadLate?.(); }
+  // (phase 23: counted in wall-clock seconds, each frame's share capped at 0.5 s for a hidden tab: the frame step is clamped to 0.1 s, so
+  // at a few frames per second, the weak devices and the software renderers, "6 s" of frame time took half a minute or more and the
+  // sheet came very late)
+  if (!rig.lateAsked) {
+    const inside = !!cameraPosition && cameraPosition.x > ROOM.x0 && cameraPosition.x < ROOM.x1 && cameraPosition.z > ROOM.zBack && cameraPosition.z < ROOM.zFront;
+    if (keeperLateDue(rig, inside, typeof performance !== "undefined" ? performance.now() / 1000 : null, dt)) { rig.lateAsked = true; c.loadLate?.(); }
   }
   // the visitor close by, or the camera zoomed on him (the chat framing)
   let attend = false;

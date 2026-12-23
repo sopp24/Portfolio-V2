@@ -428,6 +428,13 @@ the phone every file is in by ~15 s and the build, the warm-up and the first fra
 own CPU (`shopfit.js` ~0.9 s, the record sleeves ~0.5 s, the localized canvases ~0.45 s, the neon canvases ~0.35 s at 4x), and, over
 HTTP/1.1, the module count (a bundle would remove ~5 s of round trips; the site has no build step).
 
+### Fonts (phase 23)
+
+Subsets built by `npm run fonts` (fontTools 4.55.3 + brotli 1.1.0, `assets/fonts/subset.json`) to the 174 characters the site uses,
+8 faces (Unbounded 800/900, Space Grotesk 400–700, JetBrains Mono 500/700): 201.6 KB / 11 files → 77.5 KB / 8; first visit 203.7 →
+80.8 KB on the wire; the intro's three preloads 56.8 → 30.9 KB; all `font-display: swap`; the canvas aliases share the same files.
+`artwork.js ensureFonts` waits only for shipped cuts. First-visit bytes with the subsets: low 3.61 MB, medium 4.03–4.43 MB.
+
 ## Payload, phase 21: the low tier back under budget
 
 Budget: what a first visit downloads in its first 25 s without entering (decoded bytes, `bytes.cjs`-style count of every response):

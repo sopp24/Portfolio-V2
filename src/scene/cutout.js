@@ -48,6 +48,10 @@ function prepTexture(t, anisotropy = 4) {
   t.magFilter = THREE.LinearFilter;
   return t;
 }
+// phase 23: world.js uploads a late atlas in an idle task before the cutouts switch to it (the first frame that bound it uploaded it)
+let lateUploader = null;
+export function setLateUploader(fn) { lateUploader = typeof fn === "function" ? fn : null; }
+
 /** Loads a character sheet: { meta, texture, hi() } (hi(): the hi-res bust atlas, loaded on first use). low = the half-size set. */
 export function loadSheet(id, { base = SPRITE_BASE, low = false } = {}) {
   const key = base + id + (low ? ".low" : "");
@@ -71,8 +75,10 @@ export function loadSheet(id, { base = SPRITE_BASE, low = false } = {}) {
     let latePromise = null;
     sheet.loadLate = () => {
       if (!meta.lateAtlas) return Promise.resolve(null);
-      latePromise ??= loader.loadAsync(new URL(meta.lateAtlas, base).href).then((t) => {
-        sheet.lateTexture = prepTexture(t); sheet.lateTexture.name = "cutout-late:" + id;
+      latePromise ??= loader.loadAsync(new URL(meta.lateAtlas, base).href).then(async (t) => {
+        const late = prepTexture(t); late.name = "cutout-late:" + id;
+        if (lateUploader) { try { await lateUploader(late); } catch { /* uploaded at first use */ } }
+        sheet.lateTexture = late;
         Object.assign(sheet.index, indexSheet(meta, true));
         sheet.epoch++;
         return sheet.lateTexture;

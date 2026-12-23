@@ -283,8 +283,7 @@ Added, with no new drawing (the sheets and budgets were unchanged; phase 17 then
 Looked at in motion at medium (the two regulars and the walk-in: a per-frame probe of position, turn, drawing, view, card scale and
 contact shadow; then the same logic at 30 Hz over the real shop for 20 minutes, `behavior-core.js` alone). No pop inside the shop
 (the walk-in shows and hides 9.5 m along the pavement, to the side of the shop front), no teleport (> 0.2 m in a frame), no drawing
-flicker (A → B → A within 0.2 s, the loops aside), the contact shadow always on and under the feet (a child of the card's root). Three
-things fixed:
+flicker (A → B → A within 0.2 s, the loops aside), the contact shadow always on and under the feet (a child of the card's root). Fixed:
 
 * **The walk-in's stride at the door.** Its walk drawings are driven by the distance walked (1.3 m a cycle). Coming in, the shopper that
   takes over inside started its own count at 0: the drawing went back half a step at the threshold; going out, the street's count resumed
@@ -298,6 +297,13 @@ things fixed:
 
 * **The walk-in's card on every visit.** It dissolved in (0.5 s) only the first time it showed; on its later visits it popped in on the
   pavement (seen from close to a window). `cutout.js fadeInAgain()`, called on its `spawn` event. Test: `tests/cutout.test.mjs`.
+
+* **The shopkeeper's late sheet came very late on slow devices.** It is asked for after 6 s inside the shop, but those seconds were
+  counted in frame steps, clamped to 0.1 s: at a few frames per second "6 s" lasted much longer (headless, desktop medium: 41 s after
+  entering). Now wall-clock seconds (`behavior-core.js keeperLateDue`, a frame's share capped at 0.5 s for a hidden tab, time outside the
+  shop not counted): probe `keeperlate.cjs`, desktop medium, phone medium and phone low: asked for as the opening ends (~6 s after the
+  click), never during the intro. And (the decor agent's hook) the late atlas is uploaded in an idle task before the cutouts switch to it
+  (`cutout.js setLateUploader`, called by `world.js`). Test: `tests/walkin.test.mjs` (2, 5, 30 and 60 fps all ask at 6 s).
 
 Left as it is: making room (0.3 m along the rack at 0.5 m/s) still moves in the standing drawings (a side step has no drawing; the walk
 drawings face forward); the shopkeeper stays behind the counter and was not part of this pass.

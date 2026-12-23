@@ -122,8 +122,9 @@ export function prefetchShop(search = location.search) {
   const manifest = shopManifest();
   manifest.catch(() => { /* the shop's own loader reports it */ });
   // the canvas artwork's type (artwork.js ensureFonts waits for these, up to 4 s, before printing the sleeves and signs): the cuts the
-  // page's own text does not use were only requested then, sharing the link with the shop's files (~4 s on Fast 3G); now with the scripts
-  try { for (const f of ['600 40px "Unbounded"', '400 40px "Unbounded"', '400 24px "JetBrains Mono"', '700 24px "JetBrains Mono"']) document.fonts?.load?.(f, "Aa0").catch?.(() => {}); } catch { /* a nicety */ }
+  // page's own text does not use were only requested then, sharing the link with the shop's files (~4 s on Fast 3G); now with the scripts.
+  // (phase 23: the shipped cuts only, assets/fonts/fonts.css: the canvas's two Unbounded aliases share the 900 / 800 files)
+  try { for (const f of ['800 40px "Unbounded"', '400 40px "Unbounded Black"', '400 40px "Unbounded Bold"', '700 24px "JetBrains Mono"']) document.fonts?.load?.(f, "Aa0").catch?.(() => {}); } catch { /* a nicety */ }
   engineArrived().then(() => manifest).then((m) => {
     performance.mark?.("prefetch:shop");   // (load profiling)
     // two waves (phase 23): the geometry and the two lightmaps, then, once the geometry is in, the rest of the first frame's files.

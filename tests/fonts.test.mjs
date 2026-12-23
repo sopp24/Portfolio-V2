@@ -62,3 +62,15 @@ test("fonts: the SIL OFL notice of each family ships with it, and none has a Res
     assert.doesNotMatch(text.split("\n")[0], /Reserved Font Name/i, `${fam}: Reserved Font Name`);
   }
 });
+
+// the scripts' font loads (artwork.js FONT_REQUESTS, prefetch.js) name shipped faces: a weight that is not shipped would fall back to the
+// nearest one (no error, no extra file), but the list would say something untrue about what is waited for
+test("fonts: the scripts load only shipped faces (or the canvas aliases)", () => {
+  const shipped = new Set(Object.values(manifest.files).map((f) => `${f.weight} ${f.family}`));
+  for (const file of ["src/scene/artwork.js", "src/scene/prefetch.js"]) {
+    const src = readFileSync(path.join(root, file), "utf8");
+    const loads = [...src.matchAll(/'(\d{3}) \d+px "([^"]+)"'/g)];
+    assert.ok(loads.length, `${file}: font loads found`);
+    for (const [, w, fam] of loads) assert.ok(/^Unbounded (Black|Bold)$/.test(fam) || shipped.has(`${w} ${fam}`), `${file}: ${w} "${fam}" is not a shipped face`);
+  }
+});
