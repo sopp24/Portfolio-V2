@@ -132,7 +132,7 @@ function outsideCards() {
 export async function buildGreenery({ quality, exterior = true }) {
   const atlas = await loadPaperAtlas(BASE, { low: quality.id === "low", anisotropy: Math.min(4, quality.anisotropy || 1) });
   const inside = createPaperCards(atlas, insideCards(), { name: "greenery-inside" });
-  const outside = exterior ? createPaperCards(atlas, outsideCards(), { name: "greenery-outside" }) : null;
+  const outside = exterior ? createPaperCards(atlas, outsideCards(), { name: "greenery-outside", wind: 1 }) : null;   // (wind: phase 16, the street's breeze)
   return {
     inside, outside,
     update(t) { inside.update(t); outside?.update(t); },

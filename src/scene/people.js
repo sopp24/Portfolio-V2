@@ -10,7 +10,7 @@ const loadCharacter = async (...args) => (await import("./character.js")).loadCh
 import { loadSheet, createCutout, setCutoutCamera, setCutoutTier, createContactShadow } from "./cutout.js";
 import {
   createRng, buildNavGraph, spotsFromColliders, createSpotBook, createShopper, keeperNext, insideBox, yawOf, turnToward,
-  createWalkIn, createMeeting, createNotice, createGroove, WALKIN
+  createWalkIn, createMeeting, createNotice, createGroove, WALKIN, breathOf, glanceTurn
 } from "./behavior-core.js";
 import { buildTalkLines, createTalkBook, createWalkInTalkBook, resolveLine, lineTimes, walkedAway, TALK } from "./talk-core.js";
 import { createBubble } from "./bubble.js";
@@ -174,7 +174,7 @@ function buildDrawnShopkeeper(ctx, cut) {
   ctx.scene.add(anchor);
   ctx.pickRoots.push(anchor);
   cut.play("idle", 1.4, { pingPong: true });
-  return { cutout: cut, root: anchor, greeting: 0, talking: 0, face: {}, camera: ctx.camera || null };
+  return { cutout: cut, root: anchor, greeting: 0, talking: 0, face: {}, camera: ctx.camera || null, reduced: !!ctx.reducedMotion };
 }
 
 // The shopkeeper's body pose (bones only; the face is animated by Character.animateFace): counter pose, breathing, greeting wave (greeting
@@ -309,8 +309,10 @@ function updateDrawnShopkeeper(rig, dt, elapsed, { greeting = false, talking = f
     else c.play("idle", 1.3, { pingPong: true });
   }
   c.setFace(driveFace(rig.face, dt, elapsed, rig.talking > 0.5));
-  // a little bounce to the music (the card's own height)
-  c.root.scale.setScalar(1 + Math.max(0, Math.sin(elapsed * 4.2)) * 0.006 * beat);
+  // a little bounce to the music (the card's own height) and, phase 16, a slow breath; neither under reduced motion
+  const bounce = rig.reduced ? 0 : Math.max(0, Math.sin(elapsed * 4.2)) * 0.006 * beat;
+  const breath = breathOf(elapsed, 0.4, { reduced: rig.reduced, standing: rig.greeting < 0.5 });
+  c.root.scale.set(1 + bounce, 1 + bounce + breath, 1 + bounce);
   c.update(dt);
 }
 const keeperTmp = new THREE.Vector3();
@@ -441,7 +443,7 @@ function buildDrawnCustomers(ctx, ca, cb) {
   }
   // each one sees the other (persistent objects: no allocation per frame)
   list[0].env.others.push(list[1].pos); list[1].env.others.push(list[0].pos);
-  list.life = { spots, graph, camera: ctx.camera || null, player: { x: 0, z: 0 }, tmp: new THREE.Vector3(), inside: 0, door: createDoorState() };
+  list.life = { spots, graph, camera: ctx.camera || null, player: { x: 0, z: 0 }, tmp: new THREE.Vector3(), inside: 0, door: createDoorState(), reduced: !!ctx.reducedMotion };
   list.talk = createTalk(ctx, list);
   for (const cu of list) if (cu.proxy) cu.proxy.userData.talk = list.talk.handle(cu);
   // phase 13: B now and then shows A a record (a brief two-person moment)
@@ -494,7 +496,9 @@ function buildWalkIn(ctx, { graph, spots, book, colliders }) {
   const w = {
     key: "w", walkIn: true, api, char: { root }, root, cutout: null, loading: null, ctx, face: {}, cfg: { ...WALKIN_LIFE }, act: null, actT: 0,
     pos: { x: 99, z: 99, id: "w", walking: false }, others: [], env: { player: null, others: null, active: false, ready: false },
-    tint: [...SHOP_TINT], outside: -1, loadIn: WALKIN_LIFE.loadAfter
+    tint: [...SHOP_TINT], outside: -1, loadIn: WALKIN_LIFE.loadAfter,
+    // phase 16: like the regulars, it looks over at the visitor who comes close while it browses (a part turn of the card)
+    notice: createNotice({ rng: createRng(WALKIN_LIFE.seed + 101) }), glance: 0
   };
   w.env.others = w.others;
   root.userData.life = w;      // debugging / tests/visual
@@ -534,7 +538,14 @@ function updateWalkIn(w, life, player, dt, elapsed, talk) {
   for (let i = 0; i < ev.length; i++) if (ev[i] === "door") life.door.walkInAt = elapsed;
   const c = w.cutout;
   if (!c || !st.visible) return;
-  c.root.rotation.y = st.yaw;
+  // phase 16: a glance at the visitor close by while it browses (not while talking: the talk turns it to the visitor already)
+  const browsing = st.mode === "browse" && !st.talking && (st.act === "dig" || st.act === "look" || st.act === "stand" || st.act === "read");
+  const near = player ? Math.hypot(player.x - st.x, player.z - st.z) : Infinity;
+  const glancing = w.notice.update(dt, near, browsing);
+  const want = glancing && player ? glanceTurn(st.yaw, yawOf(player.x - st.x, player.z - st.z)) : 0;
+  w.glance += (want - w.glance) * (1 - Math.exp(-7 * dt));
+  if (Math.abs(w.glance) < 0.002) w.glance = 0;
+  c.root.rotation.y = st.yaw + w.glance;
   const out = THREE.MathUtils.smoothstep(st.z, ROOM.zFront - 0.5, ROOM.zFront + 0.5);
   if (Math.abs(out - w.outside) > 0.01) {
     w.outside = out;
@@ -543,6 +554,9 @@ function updateWalkIn(w, life, player, dt, elapsed, talk) {
   }
   const speaking = !!talk?.speaking(w);
   showAct(w, st, dt, elapsed, speaking);
+  if (glancing && st.act === "dig") c.setPose("stand0");    // it looks up from the crate
+  const breath = breathOf(elapsed, WALKIN_LIFE.seed, { standing: st.act !== "walk" });
+  c.root.scale.set(w.cfg.scale, w.cfg.scale * (1 + breath), w.cfg.scale);
   c.setFace(driveFace(w.face, dt, elapsed, speaking));
   c.update(dt);
 }
@@ -752,11 +766,14 @@ function updateDrawnCustomers(customers, dt, elapsed) {
       const atRack = st.mode === "act" && !speaking;
       const near = player ? Math.hypot(player.x - st.x, player.z - st.z) : Infinity;
       if (cu.notice.update(dt, near, atRack && (st.act === "dig" || st.act === "look" || st.act === "stand" || st.act === "read"))) c.setPose("glance");
-      const groove = cu.groove.update(dt, music, atRack && (st.act === "stand" || st.act === "look" || st.act === "read"));
+      // (phase 16: no nodding / foot tapping under reduced motion; a slow breath on the card while standing, none under reduced motion)
+      const reduced = !!life?.reduced;
+      const groove = reduced ? 0 : cu.groove.update(dt, music, atRack && (st.act === "stand" || st.act === "look" || st.act === "read"));
       const beat = Math.max(0, Math.sin(elapsed * 8.4 + cu.cfg.seed));
       if (groove === 1 && !cu.notice.state.on && beat > 0.55) c.setPose("nod");
       const tap = groove === 2 ? beat * beat : 0;
-      c.root.scale.set(cu.baseScale, cu.baseScale * (1 + 0.009 * tap), cu.baseScale);
+      const breath = breathOf(elapsed, cu.cfg.seed, { reduced, standing: st.act !== "walk" });
+      c.root.scale.set(cu.baseScale, cu.baseScale * (1 + 0.009 * tap + breath), cu.baseScale);
       // phase 12: digging -> a record flipped now and then; pulling one out -> the sleeve's rustle (only near the visitor)
       if (player) {
         if (st.act === "dig") {

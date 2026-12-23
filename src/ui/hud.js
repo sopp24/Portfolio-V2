@@ -37,7 +37,7 @@ export function createHud({ world, findEntity, isTouch, getNav = () => "fixed" }
 
   function describe(info) {
     switch (info.kind) {
-      case "project": case "music": { const e = findEntity(info.kind, info.id); return [e ? L(e.title) : "", t("hover.project")]; }
+      case "project": case "music": { const e = findEntity(info.kind, info.id); return [e ? L(e.title) : "", t(info.touch ? "hover.tapAgain" : "hover.project")]; }
       case "app": { const e = findEntity("app", info.id); return [e ? e.name : "", t("hover.app")]; }
       case "shopkeeper": return [t("chat.title"), t("hover.shopkeeper")];
       case "poster": return [t("poster.title"), t("hover.poster")];

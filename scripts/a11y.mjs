@@ -97,6 +97,42 @@ const FLOW = [
     const ok = await page.evaluate(() => { if (typeof window.__store.perfFloor !== "function") return false; window.__store.perfFloor({ tier: "low", ratio: .75, frameMs: 41 }); return true; });
     if (!ok) throw new Error("this build exposes no perf-floor debug hook (window.__store.perfFloor)");
     await page.waitForSelector("#perf-notice .perf-notice-text");
+  } },
+  // phase 16, phones: the notes unfold over the whole width and hide the dock; the performance notice waits; the notes' foot carries
+  // the dock's ways out ("back to the record", "put back in the bin")
+  { id: "notes-phone-fr", what: "phone (390 px): notes over the dock, perf notice waiting (FR)", run: async (page) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => window.__store.world.presentProject("rapmap"));
+    await page.waitForSelector("#record-dock:not([hidden]) #dock-details", { timeout: 30000 });
+    await page.waitForFunction(() => !document.getElementById("dock-details").disabled, null, { timeout: 15000 });
+    await page.click("#dock-details");
+    await page.waitForSelector("#liner-panel:not([hidden]) #liner-title", { timeout: 15000 });
+    // (the sheet rises into place: give it a moment to settle before measuring)
+    await page.waitForFunction(() => { const b = document.querySelector("#liner-actions .liner-act-back"); const r = b && b.getBoundingClientRect();
+      return !!r && r.height > 0 && r.bottom <= innerHeight + 1; }, null, { timeout: 5000 }).catch(() => {});
+    const s = await page.evaluate(() => {
+      const shown = (el) => !!el && getComputedStyle(el).display !== "none" && el.getClientRects().length > 0;
+      const notice = document.getElementById("perf-notice");
+      const back = document.querySelector("#liner-actions .liner-act-back");
+      const r = back && back.getBoundingClientRect();
+      return { dock: shown(document.getElementById("record-dock")), notice: !!notice && notice.childElementCount > 0 && shown(notice), actions: shown(document.getElementById("liner-actions")),
+        backInView: !!r && r.height >= 44 && r.top >= 0 && r.bottom <= innerHeight + 1 };
+    });
+    if (s.dock) throw new Error("the dock is expected under the notes on a phone");
+    if (s.notice) throw new Error("the performance notice shows over the notes (it should wait while they are open)");
+    if (!s.actions || !s.backInView) throw new Error("the notes' way back to the record is not in view (" + JSON.stringify(s) + ")");
+  } },
+  { id: "notes-back-fr", what: "phone: “back to the record” → dock usable again (FR)", run: async (page) => {
+    await page.click("#liner-actions .liner-act-back");
+    await page.waitForSelector("#liner-panel", { state: "hidden", timeout: 15000 });
+    await page.waitForFunction(() => { const h = window.__store.world.getHeld(); return !!h && !h.open; }, null, { timeout: 10000 })
+      .catch(() => { throw new Error("back to the record did not close the sleeve"); });
+    await page.waitForFunction(() => { const d = document.getElementById("record-dock"); const f = document.getElementById("dock-flip");
+      return !d.hidden && getComputedStyle(d).display !== "none" && d.getBoundingClientRect().height > 0 && !f.disabled; }, null, { timeout: 15000 })
+      .catch(() => { throw new Error("the dock did not come back usable after the notes closed"); });
+    await page.click("#dock-flip");
+    await page.waitForFunction(() => !!window.__store.world.getHeld()?.flipped, null, { timeout: 10000 })
+      .catch(() => { throw new Error("the dock's flip button did nothing after the notes closed"); });
   } }
 ];
 

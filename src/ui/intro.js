@@ -66,6 +66,7 @@ export function createIntro({ onEnter, onDirect, onTwoD, onLanguage }) {
       for (const b of [$("#enter-sound"), $("#enter-silent")]) b.setAttribute("aria-disabled", "true");
     },
     ready() {
+      performance.mark?.("intro:ready");   // (load profiling: the 3D shop can be entered from here)
       pending = queued = false;
       intro.classList.remove("is-pending", "is-queued");
       for (const b of [$("#enter-sound"), $("#enter-silent")]) b.removeAttribute("aria-disabled");

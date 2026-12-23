@@ -207,6 +207,25 @@ label is "A passer-by" / "Un client de passage"):
   that cutout.js swaps in when it fills the view; the sheet itself went from 150 to 165 px/m. Drawn cast after this: 1.30 MB on medium /
   high, 521 KB on low (budgets 1.35 MB / 560 KB).
 
+## Small life (phase 16)
+
+What was already there (kept): blinks for every drawn face (`driveFace`: every 2.5-6 s, sometimes double), the drawn breathing poses
+(`stand0` / `stand1`, the shopkeeper's `idle` loop), the shopkeeper's chores (sorting a stack with a look up now and then, wiping a record,
+changing the record on the deck, serving the walk-in), the regulars digging through a crate, pulling a sleeve out and reading its back,
+looking up at the visitor who comes close (`createNotice`) and nodding / tapping a foot to the music (`createGroove`).
+
+Added, with no new drawing (the sheets and budgets are unchanged):
+* **A breath on the card** (`behavior-core.js` `breathOf`, `BREATH`): the card rises by ~0.35 % on a slow ~4 s breath, each character on
+  its own phase, only while standing (never walking). Shopkeeper, regulars and walk-in.
+* **The walk-in looks over at the visitor** who comes within 1.7 m while it browses (its own `createNotice`; not while talking, the talk
+  turns it already): it looks up from the crate (a standing drawing) and its card turns part of the way toward the visitor
+  (`glanceTurn`: 60 % of the angle, the short way round, none for a visitor behind it), so the drawing flips toward the three-quarter
+  front; eased in and out, about 1-2 s, then a 14-30 s cool-down.
+* **Reduced motion**: no card breathing, no nodding or foot tapping to the music for the regulars, no music bounce for the shopkeeper
+  (the walk-in was already off; the regulars still go about the shop at a walk). Blinks and the drawn poses stay.
+* Tests: `tests/walkin.test.mjs` (the breath's amplitude, phases and reduced-motion / walking cut-offs; the glance's short way round,
+  its cap and the visitor-behind case).
+
 ## In the painted decor (phase 14)
 
 The drawn cast was re-styled to sit in the hand-painted animation background rather than on top of it (`scripts/sprites/illustrate.js`,

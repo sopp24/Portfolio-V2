@@ -36,6 +36,7 @@ attribute vec4 aFrame;    // u0, v0, du, dv (du < 0: mirrored)
 attribute vec4 aSway;     // amplitude, phase, speed, mode (0 fixed, 1 billboard, 2 flutter, 3 turn + the largest view angle / 10)
 attribute vec4 aTint;     // rgb tint, pivot (0 bottom, 1 top, .5 centre)
 uniform float uTime;
+uniform float uWind;      // phase 16: the street's breeze (0 indoors): gusts travelling down the street, coming and going
 varying vec2 vUv;
 varying vec3 vTint;
 varying float vMove;
@@ -48,6 +49,10 @@ void main() {
   float mode = aSway.w;
   float t = uTime * aSway.z + aSway.y;
   float s = aSway.x * (sin(t) + .4 * sin(t * 2.17 + 1.3)) * w * w;
+  vec3 io = instanceMatrix[3].xyz;
+  float gust = .5 + .5 * sin(dot(io.xz, vec2(.31, .17)) - uTime * .8);
+  gust *= .6 + .4 * sin(uTime * .21 + io.x * .05);
+  s *= 1. + uWind * (2.4 * gust * gust - .3);
   p.x += s;
   p.z += s * .4;
   if (mode > 1.5 && mode < 2.5) p.x *= .18 + .82 * abs(sin(uTime * 10.5 + aSway.y * 3.));   // wing beat
@@ -130,7 +135,7 @@ function frameOf(atlas, name) {
   return { u0: x / W, v0: 1 - (y + h) / H, du: w / W, dv: h / H, aspect: w / h, pivot: PIVOT[f.pivot] ?? 0 };
 }
 
-function makeMaterial(atlas, shadow, { shadowAlpha, shadowColor, mask, maskMove }) {
+function makeMaterial(atlas, shadow, { shadowAlpha, shadowColor, mask, maskMove, wind = 0 }) {
   return new THREE.ShaderMaterial({
     name: shadow ? "paper-shadow" : "paper-card",
     vertexShader: VERT, fragmentShader: FRAG, fog: true, side: THREE.DoubleSide,
@@ -138,7 +143,7 @@ function makeMaterial(atlas, shadow, { shadowAlpha, shadowColor, mask, maskMove 
     polygonOffset: shadow, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       map: { value: null }, uTime: { value: 0 }, uLevel: { value: 1 }, uShadow: { value: shadow ? shadowAlpha : 0 }, uMask: { value: mask }, uMaskMove: { value: maskMove },
-      uShadowColor: { value: new THREE.Color(...shadowColor) }
+      uShadowColor: { value: new THREE.Color(...shadowColor) }, uWind: { value: wind }
     }])
   });
 }
@@ -163,7 +168,7 @@ function instanced(atlas, material, rows) {
 }
 
 /** Builds the cards (and their shadows) of one layer: two InstancedMeshes in `group`. */
-export function createPaperCards(atlas, cards, { name = "paper", shadowAlpha = .3, shadowColor = [.1, .09, .17], noInk = true } = {}) {
+export function createPaperCards(atlas, cards, { name = "paper", shadowAlpha = .3, shadowColor = [.1, .09, .17], noInk = true, wind = 0 } = {}) {
   const rand = mulberry(cards.length * 7919 + 17);
   const cardRows = [], shadowRows = [];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
@@ -200,7 +205,7 @@ export function createPaperCards(atlas, cards, { name = "paper", shadowAlpha = .
   const group = new THREE.Group();
   group.name = name;
   // mask .25 = no ink, no smoothing; .15 = the same, and moving (swaying): the TAA resolve keeps less history there (no ghost trails)
-  const opts = { shadowAlpha, shadowColor, mask: noInk ? .25 : 1, maskMove: noInk ? .15 : 1 };
+  const opts = { shadowAlpha, shadowColor, mask: noInk ? .25 : 1, maskMove: noInk ? .15 : 1, wind };
   const cardMesh = instanced(atlas, makeMaterial(atlas, false, opts), cardRows);
   cardMesh.name = `${name}-cards`;
   cardMesh.renderOrder = 1;

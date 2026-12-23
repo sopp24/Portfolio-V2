@@ -4,28 +4,28 @@
  "glb": "shop.glb",
  "lightmap": {
   "files": {
-   "2048": "lightmap-2k.webp",
-   "1024": "lightmap-1k.webp"
+   "1024": "lightmap-1k.webp",
+   "2048": "lightmap-2k.webp"
   },
-  "scale": 4.83516,
+  "scale": 4.84619,
   "gain": 0.9,
   "encoding": "srgb",
   "note": "texel = srgb(irradiance / scale); the runtime multiplies by scale (and pi: three.js divides indirect diffuse by pi); gain = exposure trim of the bake vs the site's grade",
   "painted": {
-   "headroom": 1.319,
+   "headroom": 1.3155,
    "note": "texel = painted light / (scale * headroom): paint_light.py folded the painter's ramp in"
   }
  },
  "lightmapExt": {
   "files": {
-   "1024": "lightmap-ext.webp",
-   "512": "lightmap-ext-512.webp"
+   "512": "lightmap-ext-512.webp",
+   "1024": "lightmap-ext.webp"
   },
-  "scale": 9.65892,
+  "scale": 9.56142,
   "gain": 0.5,
   "note": "the exterior atlas (materials with lightmap: ext): daylight, sun + sky; not dimmed with the shop lights",
   "painted": {
-   "headroom": 1.3627,
+   "headroom": 1.3639,
    "note": "texel = painted light / (scale * headroom): paint_light.py folded the painter's ramp in"
   }
  },
@@ -236,7 +236,7 @@
   },
   "tube": {
    "emissive": [
-    1.0,
+    1,
     0.93,
     0.82
    ],
@@ -244,11 +244,11 @@
   },
   "lens": {
    "emissive": [
-    1.0,
+    1,
     0.82,
     0.6
    ],
-   "intensity": 3.0
+   "intensity": 3
   },
   "street": {
    "emissiveMap": "street",
@@ -256,7 +256,7 @@
   },
   "neon_coral": {
    "emissive": [
-    1.0,
+    1,
     0.36,
     0.29
    ],
@@ -450,7 +450,7 @@
    "emissive": [
     0.92,
     0.93,
-    1.0
+    1
    ],
    "intensity": 1.16,
    "fog": true
@@ -458,6 +458,7 @@
  },
  "textures": {
   "dir": "tex",
+  "ext": "webp",
   "lowSuffix": "-512",
   "low": [
    "floor",
@@ -469,32 +470,51 @@
    "x-brick",
    "x-facades",
    "x-pave"
-  ]
+  ],
+  "placeholder": {
+   "file": "interior-ph.webp",
+   "size": 128,
+   "cols": 6,
+   "names": [
+    "plaster",
+    "floor",
+    "ceiling",
+    "wood",
+    "wood-dark",
+    "leather",
+    "rug",
+    "cardboard",
+    "pegboard",
+    "spines",
+    "stack",
+    "street"
+   ]
+  }
  },
  "anchors": {
   "home-camera": [
-   0.0,
+   0,
    1.64,
-   3.0
+   3
   ],
   "probe": [
-   0.0,
+   0,
    1.3,
    0.2
   ],
   "shopkeeper": [
    2.6,
-   0.0,
+   0,
    -4.35
   ],
   "customer-a": [
    -2.602,
-   0.0,
+   0,
    -1.25
   ],
   "customer-b": [
    2.94,
-   0.0,
+   0,
    -2.58
   ],
   "counter": [
@@ -514,12 +534,12 @@
   ],
   "apps-rack": [
    3.62,
-   0.0,
+   0,
    1.95
   ],
   "about": [
    -3.7,
-   0.0,
+   0,
    -4.3
   ],
   "neon-sign": [
@@ -574,30 +594,30 @@
   ],
   "plant-lounge": [
    -3.38,
-   0.0,
+   0,
    -5.12,
    1.5
   ],
   "plant-window": [
    -1.2,
-   0.0,
+   0,
    -5.2,
    1.25
   ],
   "plant-counter": [
    3.45,
-   0.0,
+   0,
    -4.7,
    1.9
   ],
   "plant-door": [
    -3.3,
-   0.0,
+   0,
    4.4,
    1.5
   ],
   "fascia": [
-   0.0,
+   0,
    3.31,
    5.36
   ],
@@ -608,7 +628,7 @@
   ],
   "tree": [
    -5.4,
-   0.0,
+   0,
    7.7
   ]
  },
@@ -657,7 +677,7 @@
   },
   {
    "name": "wall-left",
-   "x0": -4.0,
+   "x0": -4,
    "z0": -5.8,
    "x1": -3.7,
    "z1": 5.2
@@ -666,21 +686,21 @@
    "name": "wall-right",
    "x0": 3.7,
    "z0": -5.8,
-   "x1": 4.0,
+   "x1": 4,
    "z1": 5.2
   },
   {
    "name": "wall-back",
-   "x0": -4.0,
+   "x0": -4,
    "z0": -5.8,
-   "x1": 4.0,
+   "x1": 4,
    "z1": -5.5
   },
   {
    "name": "wall-front",
-   "x0": -4.0,
+   "x0": -4,
    "z0": 4.9,
-   "x1": 4.0,
+   "x1": 4,
    "z1": 5.2
   },
   {
@@ -708,7 +728,7 @@
    "name": "floor-lamp-plant",
    "x0": -3.7,
    "z0": 3.7,
-   "x1": -3.0,
+   "x1": -3,
    "z1": 4.65
   },
   {
@@ -736,17 +756,18 @@
  "bake": {
   "size": 2048,
   "samples": 96,
-  "seconds": 722,
+  "seconds": 698,
   "exterior": {
    "size": 1024,
-   "seconds": 86
+   "seconds": 63
   },
   "volume": {
-   "seconds": 83
+   "seconds": 59
   },
   "denoise": "OIDN (compositor, normal guide)",
   "blender": "5.3.0",
   "faces": 5851,
   "facesExterior": 6436
- }
+ },
+ "glbGzip": "shop.glb.gz"
 }

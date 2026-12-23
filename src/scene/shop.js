@@ -4,12 +4,13 @@
 //              (where the dynamic, procedural objects go) and "collider:<name>" (2D walking boxes), with their values in glTF extras
 //   shop.json  material table, lightmap files + scale, the same anchors / colliders
 //   lightmap-2k.webp / lightmap-1k.webp   srgb(irradiance / scale)
-//   tex/*.jpg  tiling CC0 textures (assets/shop/CREDITS.md), *-512 variants for the low tier
+//   tex/*.webp tiling CC0 textures (assets/shop/CREDITS.md), *-512 variants for the low tier (JPEG before phase 16); interior-ph.webp:
+//              the interior maps' 128 px placeholders (phase 16, see placeholderTextures)
 //   lightmap-ext.webp (-512)              the exterior atlas: the storefront, the building's facade, the pavement and the street, baked
 //              with daylight (sun + physical sky); materials with `lightmap: "ext"` (not dimmed with the shop lights)
 //   light-volume.webp                     the light of the crates on a 3D grid (scripts/blender/volume.py): the filler sleeves and the
 //              project records standing in the crates take their diffuse light from it (patchVolumeMaterial), so they sit in the bake
-//   tex/sky.jpg                           the sky backdrop (Blender's physical sky + drawn clouds, the sky of the bake)
+//   tex/sky.webp                          the sky backdrop (Blender's physical sky + drawn clouds, the sky of the bake)
 // Lightmapped materials take their diffuse light from the lightmap only: the shader drops the image-based diffuse and the real-time
 // lights' diffuse term (both are already in the bake), and keeps their SPECULAR (track spots glinting on the sealed floor, the room probe
 // reflected by wood and leather). Dynamic objects (apps, characters) are lit by the probe captured from this shop + a few spots.
@@ -21,7 +22,7 @@ import { createCanvas } from "./util.js";
 import { FONT } from "./artwork.js";
 import { installCourtyard } from "./courtyard.js";
 import { BACK_WINDOW, ROOM } from "./layout.js";
-import { shopFiles } from "./prefetch.js";
+import { shopFiles, shopManifest, takeEarly, glbUrl } from "./prefetch.js";
 
 const BASE = new URL("../../assets/shop/", import.meta.url);
 
@@ -110,16 +111,35 @@ export function patchBakedMaterial(material, { sunLit = false, painted = 0, glin
   return material;
 }
 
-function loadTexture(loader, url, { srgb = true, anisotropy = 4, channel = 0 } = {}) {
-  return new Promise((resolve, reject) => {
-    loader.load(url, (t) => {
-      t.flipY = false;                                   // glTF UV convention (the GLB's UVs come from Blender's exporter)
-      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      t.wrapS = t.wrapT = channel === 1 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-      t.anisotropy = anisotropy;
-      t.channel = channel;
-      resolve(t);
-    }, undefined, reject);
+// Phase 16: the shop's images are decoded off the main thread (createImageBitmap on the fetched bytes: prefetch.js requested most of them
+// already) instead of by an <img> on the main thread at its first upload, inside the first frame. The bitmap keeps the file's orientation
+// (glTF's, as `flipY = false` did) and its colour values (no conversion for data maps, as three does for NoColorSpace textures); the shop's
+// images are opaque. An <img> stands in where createImageBitmap is missing or refuses (it decodes the same cached bytes).
+const imageElement = (url) => new Promise((resolve, reject) => {
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.onload = () => resolve(img); img.onerror = () => reject(new Error(`${url}: image failed`));
+  img.src = url;
+});
+async function decodeImage(url, srgb = true) {
+  if (typeof createImageBitmap !== "function") return imageElement(url);
+  try {
+    const res = await (takeEarly(url) || fetch(url));
+    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+    const blob = await res.blob();
+    return await createImageBitmap(blob, { imageOrientation: "none", premultiplyAlpha: "none", colorSpaceConversion: srgb ? "default" : "none" });
+  } catch { return imageElement(url); }
+}
+function loadTexture(url, { srgb = true, anisotropy = 4, channel = 0 } = {}) {
+  return decodeImage(url, srgb).then((image) => {
+    const t = new THREE.Texture(image);
+    t.flipY = false;                                   // glTF UV convention (the GLB's UVs come from Blender's exporter)
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.wrapS = t.wrapT = channel === 1 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+    t.anisotropy = anisotropy;
+    t.channel = channel;
+    t.needsUpdate = true;
+    return t;
   });
 }
 
@@ -294,8 +314,87 @@ const MAPS_VOLUME = THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradianc
 // loads their texture with loadShopTexture, only when the painted decor atlas fails)
 // (DEFERRED_TEXTURES and the file list live in prefetch.js since phase 15: main.js requests the same images at once)
 export function loadShopTexture(name) {
-  return loadTexture(new THREE.TextureLoader(), new URL(`tex/${name}.jpg`, BASE).href, { srgb: true, anisotropy: 1 });
+  return loadTexture(new URL(`tex/${name}.${texExt}`, BASE).href, { srgb: true, anisotropy: 1 });
 }
+
+// Phase 16: the GLB as shipped gzipped (manifest.glbGzip, scripts/blender/bake.mjs: 454 -> 220 KB on the critical path; GitHub Pages
+// does not compress .glb), inflated here with DecompressionStream; browsers without it (Safari < 16.4), or a failed request, load the
+// plain GLB. A server that already sent it with Content-Encoding: gzip hands over the inflated bytes: checked by the magic number.
+async function fetchGlbBuffer(manifest, onBytes) {
+  const read = async (url) => {
+    const res = await (takeEarly(url) || fetch(url));   // (prefetch.js started it, normally)
+    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+    const total = Number(res.headers.get("content-length")) || 0;
+    if (!res.body || !total) return new Uint8Array(await res.arrayBuffer());
+    const parts = [], reader = res.body.getReader();
+    for (let n = 0; ;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value); n += value.length; onBytes(Math.min(1, n / total));
+    }
+    return new Uint8Array(await new Blob(parts).arrayBuffer());
+  };
+  const plain = new URL(manifest.glb, BASE).href;
+  const url = glbUrl(manifest);
+  if (url !== plain) {
+    try {
+      const bytes = await read(url);
+      if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      return await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+    } catch (error) { console.warn("Gzipped shop geometry unavailable, loading the plain GLB.", error); }
+  }
+  const bytes = await read(plain);
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+}
+
+// Phase 16: the interior's maps start as 128 px placeholders cut from one sheet (prefetch.js shopFiles: `deferred`, `placeholder`);
+// normal and roughness maps start flat (a 1 px canvas: a canvas, not a DataTexture, so the full image can replace it). Same settings as
+// loadTexture, so the swap changes nothing but the detail.
+function placeholderTexture(image, { srgb, anisotropy }) {
+  const t = new THREE.Texture(image);
+  t.flipY = false;
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = anisotropy;
+  t.needsUpdate = true;
+  return t;
+}
+async function placeholderTextures(f, quality, textures) {
+  const { url, size, cols, names } = f.placeholder;
+  let sheet = null;
+  try { sheet = await decodeImage(url); } catch (error) { console.warn("Interior placeholders unavailable.", error); }
+  const flat = (rgb) => { const c = document.createElement("canvas"); c.width = c.height = 1; const g = c.getContext("2d"); g.fillStyle = rgb; g.fillRect(0, 0, 1, 1); return c; };
+  for (const [name, { srgb, kind }] of f.deferred) {
+    let image;
+    const i = names.indexOf(name);
+    if (kind === "normal") image = flat("rgb(128,128,255)");
+    else if (kind === "roughness") image = flat("#fff");
+    else if (sheet && i >= 0) {
+      image = document.createElement("canvas"); image.width = image.height = size;
+      image.getContext("2d").drawImage(sheet, (i % cols) * size, Math.floor(i / cols) * size, size, size, 0, 0, size, size);
+    } else image = flat("#888");
+    textures.set(name, placeholderTexture(image, { srgb, anisotropy: quality.anisotropy }));
+  }
+}
+// Resolves (once all are decoded) to one swap per map, not applied: world.js applies them one per idle task, each followed by its upload,
+// with the frame governor told to skip the frames after it (twelve uploads in one frame read as a slow device and dropped the tier).
+// A swap returns the texture it changed.
+function loadDeferredTextures(f, textures, quality) {
+  if (!f.deferred.size) return Promise.resolve([]);
+  return Promise.all([...f.deferred].map(async ([name, { url, srgb }]) => {
+    try {
+      const image = await decodeImage(url, srgb);
+      return () => {
+        const t = textures.get(name);
+        if (!t) return null;
+        t.dispose();                       // (the GPU storage is sized for the placeholder: three re-allocates on the next upload)
+        t.image = image; t.anisotropy = quality.anisotropy; t.needsUpdate = true;
+        return t;
+      };
+    } catch (error) { console.warn("shop texture", name, error); return null; }
+  })).then((swaps) => swaps.filter(Boolean));
+}
+let texExt = "webp";   // (manifest textures.ext, read by fetchBakedShop)
 
 export function fetchBakedShop(quality, { onProgress = () => {} } = {}) {
   const low = quality.id === "low";
@@ -303,36 +402,39 @@ export function fetchBakedShop(quality, { onProgress = () => {} } = {}) {
   const report = () => onProgress(Math.min(1, .55 * prog.glb + .45 * (prog.files / prog.total)));
   const done = (value) => { prog.files++; report(); return value; };
   return (async () => {
-    const manifest = await (await fetch(new URL("shop.json", BASE))).json();
+    const manifest = await shopManifest();
     const gltfLoader = new GLTFLoader();
     gltfLoader.setMeshoptDecoder(MeshoptDecoder);
-    const texLoader = new THREE.TextureLoader();
-    const loadImage = (url) => new Promise((resolve, reject) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = url; });
     // the files of this tier (prefetch.js, shared with main.js's early requests): textures used by the materials (normal / roughness maps
     // are skipped on the low tier)
     const f = shopFiles(manifest, low);
+    texExt = manifest.textures.ext || "jpg";
     const wanted = f.textures;
-    prog.total = 3 + (f.sky ? 1 : 0) + wanted.size;
+    prog.total = 3 + (f.sky ? 1 : 0) + (f.placeholder ? 1 : 0) + wanted.size;
     const textures = new Map();
     const [gltf, lightMap, extLightMap, volImage, skyMap] = await Promise.all([
-      MeshoptDecoder.ready.then(() => gltfLoader.loadAsync(new URL(manifest.glb, BASE).href, (e) => { if (e.total > 0) { prog.glb = e.loaded / e.total; report(); } })).then((v) => { prog.glb = 1; report(); return v; }),
-      loadTexture(texLoader, f.lightmap, { srgb: true, anisotropy: 1, channel: 1 }).then(done),
-      f.extLightmap ? loadTexture(texLoader, f.extLightmap, { srgb: true, anisotropy: 1, channel: 1 }).catch(() => null).then(done) : done(null),
-      f.volume ? loadImage(f.volume).catch(() => null).then(done) : done(null),
-      f.sky ? loadTexture(texLoader, f.sky, { srgb: true, anisotropy: 1 }).catch(() => null).then(done) : null,
+      Promise.all([fetchGlbBuffer(manifest, (k) => { prog.glb = k; report(); }), MeshoptDecoder.ready])
+        .then(([buffer]) => gltfLoader.parseAsync(buffer, BASE.href)).then((v) => { prog.glb = 1; report(); return v; }),
+      loadTexture(f.lightmap, { srgb: true, anisotropy: 1, channel: 1 }).then(done),
+      f.extLightmap ? loadTexture(f.extLightmap, { srgb: true, anisotropy: 1, channel: 1 }).catch(() => null).then(done) : done(null),
+      f.volume ? decodeImage(f.volume).catch(() => null).then(done) : done(null),
+      f.sky ? loadTexture(f.sky, { srgb: true, anisotropy: 1 }).catch(() => null).then(done) : null,
       ...[...wanted].map(async ([name, { url, srgb }]) => {
-        try { textures.set(name, await loadTexture(texLoader, url, { srgb, anisotropy: quality.anisotropy })); } catch (error) { console.warn("shop texture", name, error); }
+        try { textures.set(name, await loadTexture(url, { srgb, anisotropy: quality.anisotropy })); } catch (error) { console.warn("shop texture", name, error); }
         done();
-      })
+      }),
+      f.placeholder ? placeholderTextures(f, quality, textures).then(done) : null
     ]);
-    return { manifest, gltf, lightMap, extLightMap, volImage, skyMap, textures };
+    // phase 16: the interior's full maps, requested once the critical files are in, swapped into the same texture objects as they arrive
+    const deferredSwaps = loadDeferredTextures(f, textures, quality);
+    return { manifest, gltf, lightMap, extLightMap, volImage, skyMap, textures, deferredSwaps };
   })();
 }
 
 export async function loadBakedShop(ctx, { files = null, onProgress = () => {} } = {}) {
   const { quality, assets } = ctx;
   const low = quality.id === "low";
-  const { manifest, gltf, lightMap, extLightMap, volImage, skyMap, textures } = await (files || fetchBakedShop(quality, { onProgress }));
+  const { manifest, gltf, lightMap, extLightMap, volImage, skyMap, textures, deferredSwaps = Promise.resolve([]) } = await (files || fetchBakedShop(quality, { onProgress }));
   const extDef = manifest.lightmapExt || null;
   const volDef = manifest.volume || null;
   lightMap.generateMipmaps = true;
@@ -460,6 +562,7 @@ export async function loadBakedShop(ctx, { files = null, onProgress = () => {} }
   apply();
   return {
     root, meshes, anchors, colliders, manifest, materials, lightMap,
+    deferredSwaps,   // phase 16: resolves to the swaps that put the interior's full maps in place of their placeholders (world.js)
     floor: meshes.find((o) => o.userData.bakedMaterial === "floor") || null,
     anchor: (name) => anchors.get(name)?.position.clone() || null,
     setLevel(k) { state.level = k; apply(); },

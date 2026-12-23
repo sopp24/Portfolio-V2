@@ -221,6 +221,20 @@ They walk past in profile and turn through three-quarter drawings (front when co
   motion).
 - **The walk-in talks** (see `docs/CHARACTERS.md`): a few words, a real crate worth a look, a polite goodbye.
 
+### 6.9 Phase 16: phones first, and a cast that breathes
+- **The verso on a phone** (the smaller side of the screen under 600 px) is drawn in its *large* layout while in hand: rows ~58 px of
+  1024 (labels 34), two skills instead of three, the title capped at 84 px; on the light tier at 1x the rows read at about 15-18 css px.
+  The rest of the time (and on larger screens) the verso keeps its phase 15 layout. No change to the render scale.
+- **A touch "hover"**: a first tap on a sleeve (or a press held still ~0.3 s) lifts it with the same warm glow as the desktop hover and names
+  it ("Tap again to pull it out"); a second tap pulls it out. Looking round (a drag) puts it down and never pulls; so does a tap elsewhere
+  or six seconds without touching.
+- **The notes on a phone** cover the dock, so their foot carries the dock's two ways out, always in view: "Back to the record" (sun yellow,
+  the notes fold away, the dock comes back) and "Put back in the bin". The performance notice waits while the notes are open (as for the
+  chat). Short landscape screens keep the side-by-side layout.
+- **The cast breathes**: a slow rise of the card (~0.35 %, ~4 s, each its own phase) while standing, on top of the drawn breathing poses;
+  the walk-in now looks over at a visitor who comes close while it browses (a part turn of the card, never over its back). Under reduced
+  motion: no card breathing, no nodding or foot tapping to the music, no bounce (blinks and the drawn poses stay).
+
 ## 7. Definition of done (visual)
 
 - Side-by-side with the owner's target renders (`images/35, 27, 28, 30`), the shopkeeper shows the same outfit, finish and silhouette at the hero zoom (chat focus) and still reads well at shop distance; the faces are original. The customers read at shop distance (denim jacket + check shirt + red-panel sneakers; mustard blazer + white tank + light jeans + big curly hair).
@@ -616,3 +630,25 @@ is calm at rest and slightly livelier in motion; low has no filter (painted text
    geometry jitter was added to the bake (it would need a full lightmap re-bake).
 4. **Budget**: the broad maps are saved at 768 px (painted maps lose nothing at that size), the low-tier `-512` versions 10 JPEG points
    lower: 2.27 MB on medium / high (budget 2.3), 1.38 MB on low (budget 1.4).
+
+## 17. Phase 16: drawn edges, calm plaster, a breeze (environment)
+
+> Status: implemented (December 2026). Same brief: inside a hand-painted animated film in 3D. Style only: nothing from any film or
+> studio, no real brand, artist or cover. What already existed was checked first and kept (window light shafts with drifting dust,
+> `lighting.js`; slow cloud drift, `sky.js uDrift`; foliage sway, `paper.js`).
+
+1. **Long edges drawn by hand** (`scripts/blender/shoplib.py hand_wobble`, `build_shop.py`): the beams, trims, shelves, crates, counter,
+   wall runs, the storefront's frames and cornice and the facades across the street are split along their long edges and bent by a slow
+   3D field, like a line drawn freehand over a few metres: 4-6 mm inside (wavelength 2.6-3 m), 4 mm on the storefront, 2 cm on the
+   facades across the street. Drawn, not broken: inside, the field only moves things up and down (the horizontal members bend; no
+   face comes toward the camera through the category labels, cards and covers placed in front of it at runtime: a first version let
+   the island's front rail cross its labels) and fades out within 10-25 cm of the walls (the wall runs, ledges under the covers, poster
+   frames, the apps rack and the about corner stay as they were); what touches the ceiling stays on it, nothing lifts off the floor,
+   the colliders and anchors do not move (the walk is unchanged). The lightmaps are re-baked on the new geometry. Walls, floor and
+   ceiling stay straight (their cells meet in T-junctions).
+2. **Calmer plaster near the eye** (`brush.py` `plaster`): broader, softer, glazed strokes (80 / 44 / 22 px layers, 75 % opacity) with
+   less value and warm / cool spread, a stronger underpainting; it no longer reads busy or dappled at close range (the wall behind the
+   long crate run), closer to the calm pier plaster. The stains stay as accents.
+3. **A breeze in the street** (`paper.js uWind`, the outside paper layer of `greenery.js`): gusts travel through the ivy, window boxes
+   and trees (a slow wave across the street plus a slower swell), so the leaves move together in puffs rather than each on its own
+   clock. Vertex-only, no extra draw. Off under reduced motion (the foliage then stands still, as the shafts' dust and the clouds do).

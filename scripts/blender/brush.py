@@ -235,9 +235,9 @@ def _angdiff(a, b):
 # they are (normal / roughness maps, record spines and stacks: printed detail, the back-window view: already defocused).
 PI2 = math.pi / 2
 PRESETS = {
-    "plaster":   dict(grain=.5, grain_jitter=.6, layers=((52, 1), (28, .4), (14, .12)), length=(1.4, 2.6), dry=.3, families=5,
-                      family_pull=.55, broken=.1, value_jitter=.055, warmcool=.08, under_var=.09,   # (calmer: in shade the stronger
-                      # jitter read as camouflage on the front piers)
+    # (phase 16: calmer near the eye: broad, soft, glazed strokes, little value spread; it read busy / dappled behind the crates)
+    "plaster":   dict(grain=.5, grain_jitter=.6, layers=((80, 1), (44, .3), (22, .05)), length=(1.3, 2.2), dry=.25, families=4,
+                      family_pull=.4, broken=.05, value_jitter=.035, warmcool=.05, under=1.8, under_var=.07, opacity=.75,
                       accents=dict(stains=6, scuffs=12, stain_size=(.05, .14), scuff_len=(.02, .06), stain_k=.2)),
     "ceiling":   dict(grain=0, grain_jitter=.5, layers=((18, 1), (9, .5), (4, .3)), length=(1.8, 3.5), edge=.06, families=4,
                       value_jitter=.05, warmcool=.07, accents=dict(stains=2, stain_size=(.06, .12), stain_k=.14)),

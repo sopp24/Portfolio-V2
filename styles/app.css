@@ -803,3 +803,21 @@ button,input,select{touch-action:manipulation;-webkit-tap-highlight-color:transp
   .record-dock, .liner-panel, .hud-chip, .hint-item, .hover-label, .toast, .menu-button { background-image: none; }
   .liner h2 { background: none; }
 }
+
+/* ------------------------------------------------------------------ phase 16: phones, the notes over the dock (record viewer)
+   The notes unfold over the whole width and hide the record dock: their foot carries the dock's two ways out (sticky, always in view):
+   back to the record (the notes fold away, the dock returns) and put it back in the bin. The performance notice waits while the notes
+   are open, as it does for the chat (it stays in the DOM: its text is still announced). */
+.liner-actions { display: none; }
+/* (not on short landscape screens: there the notes are a side panel and the dock stays beside them) */
+@media (max-width: 860px) and (min-height: 521px), (max-width: 860px) and (orientation: portrait) {
+  .has-sheet .liner-actions:not([hidden]) {
+    position: sticky; bottom: calc(-2rem - 1px); z-index: 3; display: grid; grid-template-columns: 1fr 1fr; gap: .6rem;
+    margin: 1.4rem -1.2rem -2rem; padding: .8rem 1.2rem calc(.9rem + var(--safe-bottom, 0px));
+    background: var(--paper, #fbf0da); border-top: var(--hair); box-shadow: 0 -10px 18px -12px rgba(58, 38, 32, .35);
+  }
+  .liner-act { min-height: 48px; padding: .55rem .8rem; white-space: normal; }
+  /* (a phone keeps :hover where the finger last was, often right here, on "read the notes": the way back stays sun-yellow) */
+  .liner-panel .liner-act-back, .liner-panel .liner-act-back:hover { background-color: var(--sun); }
+  #experience.has-sheet .perf-notice:not(:empty) { display: none; }
+}

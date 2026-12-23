@@ -105,7 +105,8 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
   }
 
   function setPointer(point) {
-    if (!point) { pointer.active = false; setHovered(null); return; }
+    // (a finger that lifted: the sleeve it lifted stays up until the next tap, a drag elsewhere, or the time-out)
+    if (!point) { pointer.active = false; if (!touchLift || hovered !== touchLift.root) setHovered(null); return; }
     const rect = canvas.getBoundingClientRect();
     pointer.x = point.x; pointer.y = point.y; pointer.type = point.type || "mouse";
     pointer.nx = ((point.x - rect.left) / rect.width) * 2 - 1;
@@ -121,16 +122,47 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     canvas.style.cursor = root && aim === "pointer" ? (pull ? "grab" : "pointer") : "";
     let x = pointer.x, y = pointer.y;
     if (aim === "center") { const rect = canvas.getBoundingClientRect(); x = rect.left + rect.width / 2; y = rect.top + rect.height / 2; }
-    onHover(root ? { ...root.userData.pick, x, y, aim } : null);
+    onHover(root ? { ...root.userData.pick, x, y, aim, touch: !!touchLift && touchLift.root === root } : null);
     if (root && (root.userData.pick.kind === "project" || root.userData.pick.kind === "music" || root.userData.pick.kind === "app")) onSound("hover");
   }
 
-  let lastTap = 0;
+  // Phase 16, touch: the sleeve's "hover" on a phone. A first tap on a sleeve (or a press held still ~0.3 s) lifts it with the warm glow
+  // and names it ("tap again to pull it out"); a second tap on it pulls it out. A tap elsewhere, a look-around drag over something else or
+  // a few seconds without touching put it down. So looking round or scrolling never pulls a record out by accident.
+  const TOUCH_LIFT = { hold: 300, keep: 6000, slop: 10 };
+  let touchLift = null;            // { root, at (ms), fresh: lifted by the press that is still ending (its own tap must not pull it) }
+  let press = null;                // { id, x, y, timer }
+  const liftable = (root) => !!root && (root.userData.pick.kind === "project" || root.userData.pick.kind === "music");
+  function liftByTouch(root, fresh) {
+    touchLift = { root, at: performance.now(), fresh };
+    hovered = null;                // re-announce (the label switches to the touch wording)
+    setHovered(root);
+  }
+  function dropTouchLift() {
+    if (!touchLift) return;
+    const root = touchLift.root;
+    touchLift = null;
+    if (hovered === root && !pointer.active) setHovered(null);
+  }
+  function cancelPress() { if (press) { clearTimeout(press.timer); press = null; } }
+
+  let lastTap = 0, lastTouchUp = -1e9;
   function handleTap(point) {
     if (!active || held) return;
     lastTap = performance.now();
     setPointer(point);
     const root = pick();
+    if (point.type === "touch" && liftable(root)) {
+      if (touchLift && touchLift.root === root && hovered === root) {
+        if (touchLift.fresh) { touchLift.fresh = false; return; }     // the end of the press that lifted it
+        touchLift = null;
+        activate(root);
+        return;
+      }
+      liftByTouch(root, false);
+      return;
+    }
+    dropTouchLift();
     if (root) activate(root);
     else advanceTalk();
   }
@@ -138,6 +170,8 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
   function handleClick(event) {
     if (event.button !== 0 || !active || held) return;
     if (performance.now() - lastTap < 600) return; // the click synthesized after a touch tap: already handled
+    // (phase 16) any click a finger made (a press held to lift a sleeve ends in one): touch goes through handleTap only
+    if (event.pointerType === "touch" || performance.now() - lastTouchUp < 800) return;
     // pointer locked (walking): the crosshair is the pointer
     if (document.pointerLockElement === canvas) { const root = hovered || pick(); if (root) activate(root); else advanceTalk(); return; }
     setAim("pointer");
@@ -428,6 +462,20 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     return raycaster.intersectObject(held.root, true).length > 0;
   };
   function onDown(event) {
+    if (!held && active && event.pointerType === "touch") {
+      // a press held still on a sleeve lifts it (the touch hover); moving the finger (looking round) cancels it
+      cancelPress();
+      if (touchLift) touchLift.fresh = false;
+      const x = event.clientX, y = event.clientY;
+      press = { id: event.pointerId, x, y, timer: setTimeout(() => {
+        if (!press || held || !active) return;
+        press = null;
+        setPointer({ x, y, type: "touch" });
+        const root = pick();
+        if (liftable(root)) liftByTouch(root, true);
+      }, TOUCH_LIFT.hold) };
+      return;
+    }
     if (!held || held.machine.state.carry < 1 || held.machine.state.carryTarget !== 1 || event.button > 0) return;
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.size === 2) {
@@ -441,6 +489,8 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     canvas.setPointerCapture?.(event.pointerId);
   }
   function onMove(event) {
+    // a finger that moves is looking round: no lift, and a sleeve lifted before is put down
+    if (press && press.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > TOUCH_LIFT.slop) { cancelPress(); dropTouchLift(); }
     if (!held) return;
     const rect = canvas.getBoundingClientRect();
     if (event.pointerType === "mouse") {
@@ -477,6 +527,8 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     }
   }
   function onUp(event) {
+    if (event.pointerType === "touch") lastTouchUp = performance.now();
+    if (press && press.id === event.pointerId) cancelPress();
     pointers.delete(event.pointerId);
     if (pointers.size < 2) pinch = null;
     if (!drag || drag.id !== event.pointerId) return;
@@ -488,6 +540,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     if (!d.mode && d.moved < 8 && performance.now() - d.t < 450 && held.record && overHeld(event.clientX, event.clientY)) held.machine.toggleOpen();
   }
   function onCancel(event) {
+    if (press && press.id === event.pointerId) cancelPress();
     pointers.delete(event.pointerId);
     if (pointers.size < 2) pinch = null;
     if (drag && drag.id === event.pointerId) { if (drag.mode === "turn") held?.machine.dragEnd(0); drag = null; }
@@ -505,6 +558,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
   function update(dt, elapsed) {
     if (destroyed) return;
     pickTimer += dt;
+    if (touchLift && (held || !active || performance.now() - touchLift.at > TOUCH_LIFT.keep || (hovered !== touchLift.root && !touchLift.fresh))) dropTouchLift();
     if (active && !held && (pointer.active || aim === "center") && (pointer.dirty || pickTimer > (aim === "center" ? .08 : .12))) {
       pickTimer = 0; pointer.dirty = false;
       // ... but shows no prompt on their face while the bubble is up (E / click anywhere moves the conversation on)
@@ -602,6 +656,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     },
     findRoot(kind, id) { return pickRoots.find((r) => r.userData.pick && r.userData.pick.id === id && (!kind || r.userData.pick.kind === kind)) || null; },
     destroy() {
+      cancelPress();
       destroyed = true;
       canvas.removeEventListener("click", handleClick);
       canvas.removeEventListener("pointerdown", onDown);

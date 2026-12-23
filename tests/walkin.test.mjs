@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   createRng, inflate, insideBox, buildNavGraph, findPath, spotsFromColliders, createSpotBook, createShopper, createWalkIn, createMeeting,
-  createNotice, createGroove, WALKIN
+  createNotice, createGroove, WALKIN, breathOf, glanceTurn, BREATH, wrapAngle
 } from "../src/scene/behavior-core.js";
 import { ROOM, CAMERA, SHOPKEEPER_POS } from "../src/scene/layout.js";
 
@@ -339,4 +339,30 @@ test("walk-in talk: a visitor standing in the doorway is never kept waiting by a
   W.disengage({ leave: true });
   const r = runVisit(W, { player: { x: D.x, z: D.zIn - 0.3 }, seconds: 400 });
   assert.ok(Number.isFinite(r.t), "it leaves");
+});
+
+// Phase 16: the cast's small life on paper
+test("breath: a hair of rise while standing, none walking or under reduced motion", () => {
+  let max = 0;
+  for (let t = 0; t < 10; t += 0.05) max = Math.max(max, Math.abs(breathOf(t, 3)));
+  assert.ok(max > BREATH.amp * 0.9 && max <= BREATH.amp + 1e-9, "the card rises and falls by at most the breath's amplitude");
+  assert.ok(BREATH.amp < 0.006, "barely visible: under a centimetre on a 1.7 m figure");
+  for (const t of [0.3, 1.1, 2.7]) {
+    assert.equal(breathOf(t, 3, { standing: false }), 0);
+    assert.equal(breathOf(t, 3, { reduced: true }), 0);
+  }
+  assert.notEqual(breathOf(1, 1), breathOf(1, 2), "each character breathes on its own phase");
+  assert.equal(breathOf(NaN, 1), 0);
+});
+test("glance: a part turn toward the visitor, the short way round, never over the back", () => {
+  assert.ok(Math.abs(glanceTurn(0, 1, 0.6) - 0.6) < 1e-9);
+  assert.ok(Math.abs(glanceTurn(0.4, -0.6, 0.5) + 0.5) < 1e-9, "to the other side too");
+  // across the +-pi seam it turns the short way (3 -> -3 is 0.28 rad, not 6)
+  const t = glanceTurn(3, -3, 0.5);
+  assert.ok(t > 0 && t < 0.2, "the short way round");
+  // a visitor right behind: no turn (and so no flip from one side to the other as they pass behind)
+  assert.equal(glanceTurn(0, Math.PI - 0.1), 0);
+  assert.equal(glanceTurn(0, -Math.PI + 0.1), 0);
+  for (let a = -Math.PI; a <= Math.PI; a += 0.05) assert.ok(Math.abs(glanceTurn(0, a)) <= 0.6 * 2.5 + 1e-9);
+  assert.equal(glanceTurn(NaN, 1), 0);
 });
