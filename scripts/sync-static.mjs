@@ -73,9 +73,9 @@ export const TEXT = {
     privacy: "Confidentialité",
     privacyItems: [
       "Aucun cookie, aucune mesure d’audience, aucun traceur publicitaire. Les polices et toutes les ressources du site sont servies par le site lui-même.",
-      "Quelques préférences restent sur votre appareil (stockage local du navigateur, jamais envoyé) : la langue, les réglages du son, le fait d’être déjà venu, le mode de navigation, la qualité graphique choisie ou mesurée et l’avancement des astuces. Vous pouvez les effacer avec les données du site dans votre navigateur.",
-      "La musique (lecteur YouTube, domaine youtube-nocookie.com) ne se charge que lorsque vous l’activez ; YouTube applique alors ses propres règles de confidentialité.",
-      "Le disquaire : si son service d’IA est en ligne, les questions que vous lui écrivez sont envoyées au serveur du site puis au fournisseur d’IA pour obtenir une réponse ; le site ne les conserve pas et la conversation disparaît quand la page se recharge. N’y écrivez pas de données personnelles. Sans ce service, il répond depuis la page, sans rien envoyer.",
+      "Quelques préférences restent sur ton appareil (stockage local du navigateur, jamais envoyé) : la langue, les réglages du son, le fait d’être déjà venu, le mode de navigation, la qualité graphique choisie ou mesurée et l’avancement des astuces. Tu peux les effacer avec les données du site dans ton navigateur.",
+      "La musique (lecteur YouTube, domaine youtube-nocookie.com) ne se charge que si tu l’actives ; YouTube applique alors ses propres règles de confidentialité.",
+      "Le disquaire : si son service d’IA est en ligne, les questions que tu lui écris sont envoyées au serveur du site puis au fournisseur d’IA pour obtenir une réponse ; le site ne les conserve pas et la conversation disparaît quand la page se recharge. N’y écris pas de données personnelles. Sans ce service, il répond depuis la page, sans rien envoyer.",
       "Le site est hébergé par GitHub Pages : GitHub traite les données techniques de chaque requête (comme l’adresse IP) selon sa propre politique de confidentialité."
     ],
     notFoundTitle: "Page introuvable — Adam Soppelsa — Projects Store",

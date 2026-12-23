@@ -1281,9 +1281,11 @@ def paint_lights(scale=None, scale_x=None):
     scale = scale or man["lightmap"]["scale"]
     scale_x = scale_x or man["lightmapExt"]["scale"]
     glb = PLIGHT.read_glb(os.path.join(CACHE, "shop-raw.glb"))
-    for mesh, tag, kind, sc, key, files, q in (
-            ("shop_static", "lightmap", "interior", scale, "lightmap", (("2048", "lightmap-2k.webp"), ("1024", "lightmap-1k.webp")), 92),
-            ("shop_exterior", "lightmap-ext", "exterior", scale_x, "lightmapExt", (("1024", "lightmap-ext.webp"), ("512", "lightmap-ext-512.webp")), 90)):
+    for mesh, tag, kind, sc, key, files in (
+            # WebP quality per file. The low tier's half-size maps use less (phase 21: at q88 / q85 they stay as close to the full map,
+            # downscaled, as they were at q92 / q90 - 41.4 vs 41.3 dB and 35.5 vs 35.3 dB PSNR - for 35 KB and 10 KB less)
+            ("shop_static", "lightmap", "interior", scale, "lightmap", (("2048", "lightmap-2k.webp", 92), ("1024", "lightmap-1k.webp", 88))),
+            ("shop_exterior", "lightmap-ext", "exterior", scale_x, "lightmapExt", (("1024", "lightmap-ext.webp", 90), ("512", "lightmap-ext-512.webp", 85)))):
         E = _denoised(tag)[::-1] / sc
         size = E.shape[0]
         tri = PLIGHT.triangles(glb[mesh])
@@ -1291,7 +1293,7 @@ def paint_lights(scale=None, scale_x=None):
         out = PLIGHT.paint_light(E, tri, tid, bary, kind=kind, room={**ROOM, "counter": L["COUNTER"]} if kind == "interior" else None, log=log)
         K = float(max(1.0, np.percentile(out[tid >= 0].max(1), 99.8)))
         enc = S.linear_to_srgb(np.clip(out / K, 0, 1))
-        for px, name in files:
+        for px, name, q in files:
             if int(px) > size and key == "lightmap":
                 continue
             S.save_image(enc if int(px) == size else S.resize(enc, int(px)), os.path.join(OUT, name), q)

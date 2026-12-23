@@ -8,6 +8,7 @@ import { SLEEVE, ensureRecordDetail, ensureRecordHiBack, dropRecordHiBack, setRe
 import { createRecordMachine } from "./record-core.js";
 import { pickThrough } from "./cutout-logic.js";
 import { softDotTexture } from "./textures.js";
+import { orderHotspots, isBrowsable } from "./keynav-core.js";
 
 const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -118,17 +119,19 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     pointer.nx = ((point.x - rect.left) / rect.width) * 2 - 1;
     pointer.ny = -((point.y - rect.top) / rect.height) * 2 + 1;
     pointer.active = true; pointer.dirty = true;
+    // the mouse / a finger takes over from the keyboard browser: its highlight goes (the card keeps its place for the keyboard)
+    if (keyRoot) { keyRoot = null; if (keyRing) keyRing.visible = false; }
   }
 
-  function setHovered(root) {
+  function setHovered(root, at = null) {
     if (hovered === root) return;
     hovered = root;
     // a sleeve that can be pulled out shows an open hand (it can be taken); anything else, the pointing hand
     const pull = root && (root.userData.pick.kind === "project" || root.userData.pick.kind === "music");
     canvas.style.cursor = root && aim === "pointer" ? (pull ? "grab" : "pointer") : "";
     let x = pointer.x, y = pointer.y;
-    if (aim === "center") { const rect = canvas.getBoundingClientRect(); x = rect.left + rect.width / 2; y = rect.top + rect.height / 2; }
-    onHover(root ? { ...root.userData.pick, x, y, aim, touch: !!touchLift && touchLift.root === root } : null);
+    if (aim === "center" || at) { const rect = canvas.getBoundingClientRect(); x = rect.left + rect.width / 2; y = rect.top + rect.height / 2; }
+    onHover(root ? { ...root.userData.pick, x, y, aim, touch: !!touchLift && touchLift.root === root, keyboard: !!at } : null);
     if (root && (root.userData.pick.kind === "project" || root.userData.pick.kind === "music" || root.userData.pick.kind === "app")) onSound("hover");
   }
 
@@ -573,7 +576,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     if (destroyed) return;
     pickTimer += dt;
     if (touchLift && (held || !active || performance.now() - touchLift.at > TOUCH_LIFT.keep || (hovered !== touchLift.root && !touchLift.fresh))) dropTouchLift();
-    if (active && !held && (pointer.active || aim === "center") && (pointer.dirty || pickTimer > (aim === "center" ? .08 : .12))) {
+    if (active && !held && !keyRoot && (pointer.active || aim === "center") && (pointer.dirty || pickTimer > (aim === "center" ? .08 : .12))) {
       pickTimer = 0; pointer.dirty = false;
       // ... but shows no prompt on their face while the bubble is up (E / click anywhere moves the conversation on)
       const root = pick();
@@ -637,13 +640,106 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     }
     if (held) updateHeld(dt);
     updateMarkers(elapsed);
+    updateKeyRing(elapsed);
   }
+
+  // ------------------------------------------------------------------------------------------
+  // Phase 21 (brief §19): keyboard browsing in the fixed view. src/ui/keynav.js drives it (arrows choose, Enter acts, Esc leaves): the
+  // focused object gets its hover reaction, a ring drawn in the scene and the camera turned to it (at once with reduced motion), and
+  // Enter does exactly what a click on it does. The page receives this API through a window event ("sidea:keynav"), like the talk lines.
+  // ------------------------------------------------------------------------------------------
+  let keyRoot = null;
+  let keyRing = null;
+  const keyCenter = new THREE.Vector3();
+  const keyBox = new THREE.Box3();
+  function ringTexture() {
+    const c = document.createElement("canvas"); c.width = c.height = 128;
+    const g = c.getContext("2d");
+    // a sun-yellow ring on an ink edge: it reads on the warm walls and on the dark crates alike
+    g.lineWidth = 14; g.strokeStyle = "#16182b"; g.beginPath(); g.arc(64, 64, 52, 0, Math.PI * 2); g.stroke();
+    g.lineWidth = 7; g.strokeStyle = "#ffd34d"; g.beginPath(); g.arc(64, 64, 52, 0, Math.PI * 2); g.stroke();
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+  function placeKeyRing(root) {
+    if (!keyRing) {
+      keyRing = new THREE.Sprite(new THREE.SpriteMaterial({ map: ringTexture(), transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
+      keyRing.renderOrder = 21; keyRing.userData.isMarker = true; keyRing.visible = false;
+      scene.add(keyRing);
+    }
+    keyBox.setFromObject(root);
+    keyBox.getCenter(keyCenter);
+    // round the object, and never smaller than ~6 % of the view's height (a sleeve across the shop still gets a ring that reads)
+    const fit = keyBox.isEmpty() ? .3 : Math.min(1.4, keyBox.getSize(tmpV).length() * .62);
+    const size = Math.max(fit, keyCenter.distanceTo(camera.position) * .075);
+    keyRing.position.copy(keyCenter);
+    keyRing.scale.setScalar(size);
+    keyRing.userData.base = size;
+  }
+  function updateKeyRing(time) {
+    if (!keyRing) return;
+    keyRing.visible = !!keyRoot && active && !held;
+    if (keyRing.visible && !reducedMotion) keyRing.scale.setScalar(keyRing.userData.base * (1 + .04 * Math.sin(time * 4)));
+  }
+  const keyFov = (kind) => (kind === "shopkeeper" ? 30 : kind === "poster" || kind === "about" ? 44 : 40);
+  const keyNav = {
+    /** Whether the browser can run now (in the shop, nothing in hand, no panel open). */
+    available: () => active && !held && !destroyed,
+    /** The objects, grouped and in reading order (left to right from where the visitor looks). */
+    list() {
+      // (always as seen from the view's home direction, so the order does not change with where the visitor happens to look)
+      const eye = camera.getWorldPosition(new THREE.Vector3());
+      const home = look?.getHome?.();
+      const dir = home && Number.isFinite(home.yaw) ? { x: -Math.sin(home.yaw), z: -Math.cos(home.yaw) } : camera.getWorldDirection(new THREE.Vector3());
+      const items = [];
+      for (const root of pickRoots) {
+        const info = root.userData.pick;
+        if (!info || !isBrowsable(info.kind)) continue;
+        let visible = true;
+        root.traverseAncestors((a) => { if (!a.visible) visible = false; });
+        if (!visible || !root.visible) continue;
+        const p = root.getWorldPosition(new THREE.Vector3());
+        items.push({ kind: info.kind, id: info.id, x: p.x, z: p.z });
+      }
+      return orderHotspots(items, { x: eye.x, z: eye.z }, { x: dir.x, z: dir.z }).map((g) => ({ group: g.group, items: g.items.map(({ kind, id }) => ({ kind, id })) }));
+    },
+    /** Highlight one object and turn the camera to it. */
+    focus(kind, id) {
+      if (!keyNav.available()) return false;
+      const root = pickRoots.find((r) => r.userData.pick && r.userData.pick.id === id && r.userData.pick.kind === kind);
+      if (!root) return false;
+      keyRoot = root;
+      placeKeyRing(root);
+      hovered = null; setHovered(root, keyCenter);
+      canvas.dispatchEvent(new CustomEvent("sidea:frame", { detail: { point: { x: keyCenter.x, y: keyCenter.y, z: keyCenter.z }, fov: keyFov(kind), hold: 3600, instant: !!reducedMotion } }));
+      return true;
+    },
+    /** Enter / Space: what a click on the focused object does. */
+    activate() {
+      if (!keyRoot || !keyNav.available()) return false;
+      const root = keyRoot;
+      activate(root, { keyboard: true });
+      return true;
+    },
+    current: () => (keyRoot ? { ...keyRoot.userData.pick } : null),
+    /** Leave: the highlight goes; `recenter` brings the view home (Esc), otherwise it stays where it is and the mouse has it back. */
+    clear({ recenter = false } = {}) {
+      const had = !!keyRoot;
+      keyRoot = null;
+      if (keyRing) keyRing.visible = false;
+      if (had) { setHovered(null); pointer.dirty = true; }
+      if (recenter) canvas.dispatchEvent(new CustomEvent("sidea:frame-home", { detail: { instant: !!reducedMotion } }));
+      else if (had) canvas.dispatchEvent(new CustomEvent("sidea:frame-release"));
+    }
+  };
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("sidea:keynav", { detail: keyNav }));
 
   return {
     update,
     setPointer,
     handleTap,
-    setActive(v) { active = !!v; if (!active) { setHovered(null); closeTalk(); } },
+    keyNav,
+    setActive(v) { active = !!v; if (!active) { setHovered(null); closeTalk(); } },   // (a panel / the chat: the ring hides, the key focus stays)
     /** The conversation with a customer: open? (phase 10) */
     isTalking: () => talkOpen(),
     closeTalk,
@@ -679,6 +775,8 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
       window.removeEventListener("pointercancel", onCancel);
       slotShadows.mesh.removeFromParent(); slotShadows.dispose();
       for (const m of markers.values()) { m.material.dispose(); m.removeFromParent(); }
+      if (keyRing) { keyRing.material.map.dispose(); keyRing.material.dispose(); keyRing.removeFromParent(); }
+      if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("sidea:keynav", { detail: null }));
     }
   };
 }

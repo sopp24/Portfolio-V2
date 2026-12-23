@@ -32,10 +32,10 @@ The world emits `perf-floor` (`{ tier, ratio, frameMs }`) at most once per sessi
 | Topic | What exists |
 | --- | --- |
 | **2D alternative** | `src/ui/directory2d.js`: the full collection (6 categories, 10 projects, 8 applications, about, contact, CV) as normal HTML with filters. It is not a bare list: it keeps categories, sleeves and detail sheets. Its status note is a live region only when the collection opens (not on every filter or language re-render). |
-| **Keyboard** | Desktop walking (`src/controls/walk.js`, default on desktop, see §1.8): arrow up / down walk, arrow left / right turn, `W A S D` (`Z Q S D` on AZERTY, same physical keys) move, Page Up / Page Down look up / down, `Home` levels the view, Shift walks faster, `E` (or Enter with nothing focused) uses what the crosshair aims at. Fixed view (`src/controls/look.js`, touch and the "Vue fixe" option): arrow keys look around, `+` / `-` zoom. Both ignore keys while typing in inputs, inside panels / dialogs / the menu / the 2D collection, and with Ctrl/Alt/Meta. Esc opens the menu in the store. Menu and chat keep the focus inside while open, Esc closes them and focus returns to what opened them; the 2D project / About / CV / Contact sheets are native modal dialogs (Esc, focus restored to the sleeve or button). The liner sheet is a non-modal panel: closing it returns focus to the dock button. Held record: flip / open / details / put back are real buttons in the record dock (phase 14: taken with the keyboard, the focus moves to the dock's first button; `F` flip, `O` open / close, `D` read the notes, `R` or Esc put it back, Enter / Space walk through front -> back -> open -> closed; when it is back in its slot the focus returns to what took it). A `role=status` line announces each step (taken, back side, open, closed, put back). Under prefers-reduced-motion every step is instant. Touch: swipe to turn, tap the record to open, pinch to zoom. |
+| **Keyboard** | Desktop walking (`src/controls/walk.js`, default on desktop, see §1.8): arrow up / down walk, arrow left / right turn, `W A S D` (`Z Q S D` on AZERTY, same physical keys) move, Page Up / Page Down look up / down, `Home` levels the view, Shift walks faster, `E` (or Enter with nothing focused) uses what the crosshair aims at. Fixed view (`src/controls/look.js`, touch and the "Vue fixe" option): arrow keys look around, `+` / `-` zoom, and "Parcourir la boutique au clavier" (phase 21, §1.9) goes from object to object. Both ignore keys while typing in inputs, inside panels / dialogs / the menu / the 2D collection, and with Ctrl/Alt/Meta. Esc opens the menu in the store. Menu and chat keep the focus inside while open, Esc closes them and focus returns to what opened them; the 2D project / About / CV / Contact sheets are native modal dialogs (Esc, focus restored to the sleeve or button). The liner sheet is a non-modal panel: closing it returns focus to the dock button. Held record: flip / open / details / put back are real buttons in the record dock (phase 14: taken with the keyboard, the focus moves to the dock's first button; `F` flip, `O` open / close, `D` read the notes, `R` or Esc put it back, Enter / Space walk through front -> back -> open -> closed; when it is back in its slot the focus returns to what took it). A `role=status` line announces each step (taken, back side, open, closed, put back). Under prefers-reduced-motion every step is instant. Touch: swipe to turn, tap the record to open, pinch to zoom. |
 | **Focus** | `:focus-visible` ring (ink + sun) everywhere; the 2D scroll container has `scroll-padding` so a focused element never sits under its sticky bar (WCAG 2.4.11); while the 2D collection covers the store, every other layer is `inert` (no hidden focus stop under it); the intro only takes the focus for its main button if the visitor has not already focused something (e.g. the skip link during loading). |
 | **Reduced motion** | `prefers-reduced-motion` is read by `quality.js` and `world.js`: camera sway and exterior drift off, intro/outro and record flights shortened to ~0.35–0.6 s; CSS animations and transitions are cut to ~0 and the intro ticker stops. |
-| **Skipping the intro** | While the opening sequence plays (first visit, no reduced motion), a "Passer l'intro / Skip intro" button takes the focus; it, Esc, Enter or Space switch the lights and doors on at once and cut the dolly to its last ~0.7 s. A returning visitor is offered "Ce n'est pas votre première visite ? Aller directement aux projets." (local flag, no account). |
+| **Skipping the intro** | While the opening sequence plays (first visit, no reduced motion), a "Passer l'intro / Skip intro" button takes the focus; it, Esc, Enter or Space switch the lights and doors on at once and cut the dolly to its last ~0.7 s. A returning visitor is offered "Ce n’est pas ta première visite ? Va directement aux projets." (local flag, no account). |
 | **No forced sound** | Nothing plays before an explicit choice ("enter with / without sound"); no `AudioContext` and no YouTube request before it; SFX, ambience and music have separate switches; the music can be disabled completely (`music.disable()` destroys the player). Phase 19: play / pause, music volume and mute, general volume, "Mute" (settings kept) and "Sound off" (everything stopped), the same in the menu and on the radio card, all buttons / checkboxes / ranges with names (toggles with `aria-pressed`), 44 px targets on touch; the settings are remembered (`store.sound`) but a new visit always starts silent; a music failure is said in words on the radio card (a live region) with a retry. See `src/audio/README.md`. |
 | **Touch** | Drag, pinch, tap; gyro is opt-in with permission and a real-sensor check; the 3D can be left for the 2D version at any time. |
 | **Controls always discoverable** | Recenter, language switch, "show interactive objects" (hints markers) and close/return controls live in the menu / dock; hints are off by default to preserve realism. |
@@ -55,7 +55,7 @@ npm run a11y -- --skip-3d                 # only what needs no WebGL (about 10 s
 npm run a11y -- --only=text-fr,2d-en --verbose --json=a11y.json
 ```
 
-Scenarios: `text-fr`, `text-en`, `2d-fr` (desktop), `2d-en` (390 px phone), `2d-sheet-fr` (project sheet dialog), `2d-about-en` (About dialog), `nowebgl-fr` (WebGL removed: automatic 2D + notice), then one 3D page at `?quality=low&debug=1` with reduced motion: `intro-fr`, `intro-en`, `menu-fr` (menu open), `chat-fr` (shopkeeper chat), `sheet-3d-fr` (record in hand + liner sheet), `perf-notice-fr` (simulated event). It prints violations by impact (with the failing selectors) and the rules axe could not decide ("needs review"), and exits 1 on any serious or critical violation or a page that fails to load. A 3D step that cannot be reached in time is reported as "not reached" (fails only with `--strict`; raise `--timeout-3d=<s>` on slow machines).
+Scenarios: `text-fr`, `text-en`, `2d-fr` (desktop), `2d-en` (390 px phone), `2d-sheet-fr` (project sheet dialog), `2d-about-en` (About dialog), `nowebgl-fr` (WebGL removed: automatic 2D + notice), then one 3D page at `?quality=low&debug=1` with reduced motion: `intro-fr`, `intro-en`, `menu-fr` (menu open), `chat-fr` (shopkeeper chat), `sheet-3d-fr` (record in hand + liner sheet), `perf-notice-fr` (simulated event), `notes-phone-fr` / `notes-back-fr` (phone notes and the way back), `keynav-fr` (fixed view: Tab reaches "Parcourir la boutique au clavier", the card takes the focus and announces, → moves) and `keynav-en` (Enter pulls the focused record out, putting it back returns the focus to the card, the card follows a language switch, Esc leaves without opening the menu). It prints violations by impact (with the failing selectors) and the rules axe could not decide ("needs review"), and exits 1 on any serious or critical violation or a page that fails to load. A 3D step that cannot be reached in time is reported as "not reached" (fails only with `--strict`; raise `--timeout-3d=<s>` on slow machines).
 
 Results in this environment (headless Chromium, SwiftShader):
 
@@ -63,6 +63,7 @@ Results in this environment (headless Chromium, SwiftShader):
 | --- | --- | --- | --- | --- |
 | Before this pass (11 scenarios audited, text pages absent) | 0 | 0 | 0 | 1 (`aria-allowed-role`: the menu was a `<header role="dialog">`) |
 | After (13 scenarios) | 0 | 0 | 0 | 0 |
+| Phase 21 (17 scenarios, keyboard browsing included) | 0 | 0 | 0 | 0 |
 
 Also fixed from the "needs review" list: `aria-label` on the chat suggestions `div` without a role (now `role="group"`). What stays "needs review" is `color-contrast` where text sits on gradients, translucent glass or the canvas: axe cannot compute those. The relevant nodes (text pages in light and dark, 2D links and notes, intro links, performance notice) were measured instead on rendered pixels with the text hidden: all ≥ 4.5:1, most ≥ 7:1.
 
@@ -88,6 +89,39 @@ Still to verify by a person: NVDA + Firefox/Chrome, JAWS, VoiceOver on macOS and
 - **Shopkeeper chat.** Opening the chat while walking glides the visitor to a spot in front of the counter when the straight way there is free, otherwise frames the shopkeeper from where they stand (the zoom is rescaled by distance); closing the chat glides back to where they were.
 - **Verified** (Playwright, headless Chromium, SwiftShader; frames driven by hand because the software renderer runs at ~3 fps): keys, Shift, turning, collisions (island, counter, walls, storefront) with the baked colliders, crosshair hover and `E`, record hand / put back pauses and resumes, click-to-lock, Esc → menu, chat glide and restore, the mode switch and its stored preference, and a touch device (Pixel 7 emulation) keeping the fixed view with no walking UI. Headless Chromium reports no `movementX` under pointer lock, so mouse look was checked with synthetic movement events. **Not verified:** a real screen reader, real hardware frame rates, Firefox / Safari pointer-lock behaviour.
 
+### 1.9 Keyboard browsing of the shop in the fixed view (phase 21)
+
+In the fixed view (touch devices, and the "Vue fixe" option on desktop) the objects were reachable only by pointing. Now:
+
+- **Entry point.** A skip-style button, **"Parcourir la boutique au clavier" / "Browse the shop by keyboard"** (`#keynav-start`), sits in the Tab order right after the two skip links and before MENU; it shows at the top of the screen when it has the focus, and the fixed view's keycap legend names it (`[TAB] Parcourir au clavier`). The canvas still takes no focus; nothing else in the Tab order moved. It is not offered while walking (the crosshair and `E` do that job there).
+- **The card** (`#keynav`, `tabindex=-1`, a named group described by its key help) takes the focus: area · position ("Les bacs de projets · 2 sur 33"), the object's name, "Entrée : <what it does>" (the same wording as the hover label), and the keys. `←` / `→` next / previous object, `↑` / `↓` next / previous area, `Home` / `End`, `Enter` / `Space` act, `Esc` leave.
+- **Reading order.** `src/scene/keynav-core.js` (pure, `tests/keynav.test.mjs`): areas in a fixed order (the shopkeeper; the project crates; the About shelf with Adam's own records; the apps rack; around the counter: register, notebook, CV folder, personal stereo, photo, turntable, contact cards, cat, tape; the posters), and inside an area left to right as seen from the view's home direction, so the order never depends on where the visitor happens to look. The walking customers are not in the list.
+- **In the scene.** The focused object gets its hover reaction and a sun-yellow ring on an ink edge drawn over the scene (`interaction.js` `keyNav`), sized to the object and never under ~6 % of the view; the camera turns to it (`look.js` frames it through a `sidea:frame` event on the canvas), **at once with `prefers-reduced-motion`** (no glide). Pointer picking pauses while the keyboard holds the focus.
+- **Acting.** Enter does exactly what a click does (pull the record out, open the app case, talk to the shopkeeper, the About / CV / contact / poster panels, the stories, the turntable). Each of those hands the focus back to its opener when it closes, so the visitor lands on the card again and goes on from the same object.
+- **Leaving.** `Esc` hides the card, recentres the view and gives the focus back to the button (the Esc does not also open the menu). `Tab` / `Shift+Tab` simply leave the card (no focus trap): browsing ends where it is and the view stays.
+- **Announcements.** A polite live region (`#keynav-live`) reads "<name>. Entrée : <action>. <area>, <n> sur <total>." on every move, and "Navigation au clavier terminée." on leaving; FR / EN follow the language switch, even with the card open.
+- **Verified** (Playwright, SwiftShader): desktop FR, desktop EN with reduced motion (instant turn checked on the camera), phone FR: 15–16 checks each, 0 console errors; `npm run a11y` `keynav-fr` / `keynav-en` with axe 0 / 0 / 0 / 0. **Not verified:** a real screen reader.
+
+#### Brief §19 requirements
+
+| §19 requirement | Where it stands |
+| --- | --- |
+| 2D alternative | The 2D collection (`#mode-2d`, skip link "Aller au contenu", menu, intro, automatic without WebGL) and the text version (`texte.html` / `text.html`, no JavaScript). |
+| Keyboard navigation where possible | Walking: arrows / WASD, `E`. Fixed view: arrows look, `+`/`-` zoom, and keyboard browsing of every object (§1.9). Record in hand: dock buttons + `F` / `O` / `D` / `R`. Menu, chat, panels, dialogs: Tab, Esc, focus restored. |
+| Sufficient contrast | axe: 0 contrast violations in 17 scenarios; text over gradients / the canvas measured on rendered pixels (≥ 4.5:1). The keyboard ring is sun on ink, readable on the walls and the crates. |
+| Readable text | HTML panels for every detail (liner notes, About, CV, contact); in-scene text auto-fitted; the keyboard card uses the hover label's type scale. |
+| Text alternatives | Canvas accessible name (now naming keyboard browsing too), sleeve alternatives in 2D, live regions for the record steps, the customers' lines, the keyboard focus, the radio's state. |
+| Clearly identifiable controls | Named buttons with visible focus; the keycap legend per way of getting around (now with `[TAB]` in the fixed view); hover label and keyboard card say what an object does before it is used. |
+| Reduced motion | Shorter flights and glides, no sway or bank, CSS animations off; keyboard browsing turns the view instantly. |
+| Turning the music off | Separate music switch, "Mute" and "Sound off" in the menu and on the radio card; nothing plays before the visitor's choice. |
+| Accessible phone controls | Recenter / zoom buttons (44 px), drag / pinch / tap, a first tap lifts a sleeve and names it, the 2D collection one tap away. |
+| Look around | Mouse / drag / arrows (fixed), mouse look + keys (walking); first-visit tips. |
+| Back to the starting position | Menu → RECENTRER, the phone's recenter button, `Esc` in keyboard browsing. |
+| Select a record · see a project | Click / tap (twice on touch) / `E` / Enter in keyboard browsing; then the dock's "Lire les notes" or `D`. |
+| Close a presentation | Dock "Remettre dans le bac" / `R` / `Esc`; the notes' close button; Esc on every panel and dialog. |
+| Use the AI assistant | The shopkeeper (click, `E`, keyboard browsing: first object), menu → LE DISQUAIRE; works offline in catalogue mode. |
+| Change language | Intro and menu FR / EN switches; everything open (record, notes, chat, keyboard card) re-renders in place. |
+
 ## 2. Performance
 
 The 60 fps budget, the per-tier counts (before/after phase 2), the governor and how to measure on real hardware are in
@@ -108,8 +142,8 @@ The 60 fps budget, the per-tier counts (before/after phase 2), the governor and 
 | GTAO ambient occlusion, planar floor reflection | yes | no | no |
 | Bloom | full resolution | half resolution | no |
 | Depth of field while holding a record | yes | no | no |
-| Shopkeeper mesh | hi | lo | lo |
-| Light shafts, dust motes | yes, 420 | yes, 220 | yes, 60 |
+| Drawn cast (sprite sheets) | full size, + the chat close-up sheet | full size, + the chat close-up sheet | half size (`*.low.*`) |
+| Sunbeams through the shopfront, dust motes | yes, 420 | yes, 300 | no beams, 90 motes |
 | Anisotropy | 8 | 4 | 2 |
 
 Override: `?quality=high|medium|low`, or the menu ("Qualité 3D", stored in localStorage). The adaptive governor (`src/scene/governor.js`)
@@ -127,7 +161,7 @@ language), render loop paused when the tab is hidden, picking throttled to point
 | Average laptop (integrated GPU), `medium` | **60 fps** at native resolution, the governor lowering the resolution if needed |
 | Recent desktop or laptop with a discrete GPU, `high` | 60 fps at 1080p |
 | Mid-range phone, `low` | ≥ 30 fps, first interactive frame < 8 s on 4G |
-| Payload | `vendor/` ≈ 1.1 MB, fonts ≈ 0.23 MB, source ≈ 0.85 MB, characters ≈ 0.65 MB each (lo), **no image downloads** |
+| Payload (first visit, measured, decoded bytes) | low ≤ 3.95 MB (3.77 MB at phase 21), medium ≤ 4.6 MB; breakdown and method in `docs/PERFORMANCE.md` |
 
 ### Honest measurement status
 

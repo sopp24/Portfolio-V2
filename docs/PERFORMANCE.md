@@ -371,6 +371,38 @@ the beams; its 90 motes floated alone). CPU ms is within noise: the same probe r
 size, reads 3.6 / 4.5 ms vs 3.8 / 3.4 ms on medium and 2.7 / 2.8 vs 2.8 / 2.7 ms on low. First visit (same static server for both trees):
 medium 4.42 → 4.20 MB, low 3.84 → 3.88 MB (the characters' sprites move both; this phase's code is +2.6 KB gzipped).
 
+## Payload, phase 21: the low tier back under budget
+
+Budget: what a first visit downloads in its first 25 s without entering (decoded bytes, `bytes.cjs`-style count of every response):
+low ≤ 3.95 MB, medium ≤ 4.6 MB. At phase 20 the low tier was at 3.97 MB.
+
+| Change | low | medium | How |
+| --- | --- | --- | --- |
+| three.js tree-shaken | −104 KB | −104 KB | `vendor/three.module.min.js` 731 → 627 KB: `scripts/vendor.mjs` re-exports only the 136 names the site uses (`scripts/three-usage.mjs`); `npm run check` (g) fails on a class the bundle lacks |
+| Low-tier lightmaps re-encoded | −45 KB | — | `lightmap-1k.webp` 122 → 87 KB (q92 → q88) and `lightmap-ext-512.webp` 45 → 35 KB (q90 → q85), from the 2k / 1k maps downscaled. Fidelity against the full map downscaled is unchanged (PSNR 41.4 vs 41.3 dB interior, 35.5 vs 35.3 dB exterior). `build_shop.py` writes these qualities on the next bake |
+| The chat's knowledge and catalogue answers loaded on demand (characters agent) | −65 KB | −65 KB | `local-faq.js` and `knowledge.js` leave the first load |
+
+Result (same tree, 1280×720): **low 3.97 → 3.76–3.79 MB** (3.83 MB from this tier's own changes alone). Medium is **4.37 MB**
+when the medium shopkeeper drawing (`shopkeeper.webp`, 378 KB) has not arrived within the 25 s window and **4.74 MB** when it has.
+It is that one file which decides whether the medium count is over the budget: the sprites belong to the cast pipeline
+(`docs/CHARACTERS.md`).
+
+Considered and left: moving `UnrealBloomPass` (off on low) out of the first bundle saves only 9.5 KB and would delay the
+pipeline's construction; the two heaviest font weights are both used by the painted signage; no source exists to re-encode the
+medium / high textures without a second generation of loss.
+
+Load time, Fast 3G + 4× CPU throttling, SwiftShader, cold cache, the Pages-like server (gzip, `max-age=600`), two runs each:
+
+| | Before (phase 20) | After |
+| --- | --- | --- |
+| Phone (390×844, auto tier = low): transferred | 2 494 KB | 2 407 KB |
+| Phone: first paint / intro / 3D ready | 1.9 s / 7.2 s / 21.3 and 24.7 s | 1.9 s / 6.9 s / 22.9 and 22.7 s |
+| Desktop `?quality=low`: transferred | 2 524 KB | 2 438 KB |
+| Desktop low: first paint / intro / 3D ready | 2.0 s / 7.1 s / 23.9 and 22.1 s | 1.9 s / 7.1 s / 23.8 and 24.2 s |
+
+The 3D-ready time is within the ±20 % run-to-run spread of SwiftShader (shader compilation dominates): no regression, and no gain
+claimed. The bytes are the reliable number.
+
 ## Audit, cleanup and robustness (phase 17)
 
 ### Per-frame cost per tier, phase 14 → phase 17
@@ -430,7 +462,7 @@ it is the count of `progress()` calls, the same on every path.
 | Criterion | Status | Evidence |
 | --- | --- | --- |
 | §18 initial load time | met, H/1.1 borderline | 3D ready 16.5-16.8 s on Fast 3G + 4x CPU over HTTP/2 (GitHub Pages), 20.1-20.6 s over HTTP/1.1 ("Loading, phase 16") |
-| §18 camera fluidity | met | fixed camera with damped look (`look.js`), TAA at rest on medium, the 60 fps governor (resolution first, then the tier), no held frame on a tier switch |
+| §18 camera fluidity | met | damped walking with collisions on desktop (`walk.js`) and the damped fixed view on touch (`look.js`), TAA at rest on medium, the 60 fps governor (resolution first, then the tier), no held frame on a tier switch |
 | §18 animation cost | met | low tier: 30 fps at rest; hidden tab: no frame; reduced motion: no sway, breeze, cloud drift or grain motion; the breeze and sway are vertex-only; idle jobs pause while hidden |
 | §18 texture quality | met | WebP per file at the PSNR of the former JPEG; crisp mask for covers and lettering (`crispcheck` PASS on medium / high) |
 | §18 GPU memory | met, fixed | flat `renderer.info.memory` across tier switches and resizes (a depth-texture leak per resize fixed in this phase); low loads 512 px maps and half-size neon glows; postfx `dispose` frees its depth textures |

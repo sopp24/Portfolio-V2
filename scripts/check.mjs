@@ -365,6 +365,24 @@ section("(f) Trackers, external links, Content-Security-Policy");
   console.log(`${shipped.length} shipped files scanned, ${blank} new-tab links checked`);
 }
 
+// ---------------------------------------------------------------- (g) the tree-shaken three.js
+section("(g) three.js exports used vs vendored");
+{
+  // vendor/three.module.min.js keeps only the exports the site imports (scripts/vendor.mjs): a class used for the first time must be
+  // re-vendored, or it is `undefined` at run time (a crash on the tier or page that uses it, which no other check would see)
+  const { threeNamesUsed, bundleExports } = await import(pathToFileURL(path.join(root, "scripts/three-usage.mjs")).href);
+  const { names, where } = await threeNamesUsed(root);
+  const shipped = bundleExports(await readFile(path.join(root, "vendor/three.module.min.js"), "utf8"));
+  let full = null;
+  try { full = await import(pathToFileURL(path.join(root, "node_modules/three/build/three.module.js")).href); } catch { /* not installed: only compare with the bundle */ }
+  for (const n of names) {
+    if (shipped.has(n)) continue;
+    if (full && !(n in full)) warn(`${where.get(n)}: "${n}" is not a three.js export (typo?)`);
+    else fail(`${where.get(n)}: three.js "${n}" is used but not in vendor/three.module.min.js: run \`npm run vendor\``);
+  }
+  console.log(`${names.size} three.js names used, ${shipped.size} exported by the vendored build`);
+}
+
 console.log("");
 for (const w of warnings) console.log("warning: " + w);
 if (errors.length) {

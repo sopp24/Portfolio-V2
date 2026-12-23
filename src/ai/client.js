@@ -8,10 +8,20 @@
 // says `mode:'catalogue'` (with `degraded:true` + `errorCode` when an AI call was attempted and failed),
 // so the UI can state plainly that the AI is not connected. Raw provider/server text is never surfaced.
 
-import { answerLocally, detectLanguage, STARTER_QUESTIONS } from "./local-faq.js";
-import { getDefaultKnowledge } from "../data/knowledge.js";
+// The catalogue (local-faq.js and the knowledge base, ~70 KB) is chat-only: it is imported on first use, i.e. when the chat opens
+// (`preload()`) or the first question is asked, never on the first load. Same-origin module, so the CSP's script-src 'self' covers it.
+import { STARTER_QUESTIONS } from "./starters.js";
 
 export { STARTER_QUESTIONS };
+
+let catalogue = null;
+/** Loads the local catalogue once; a failed load (offline before it ever arrived) is retried on the next call. */
+export function loadCatalogue() {
+  catalogue ??= Promise.all([import("./local-faq.js"), import("../data/knowledge.js")])
+    .then(([faq, knowledge]) => ({ answerLocally: faq.answerLocally, detectLanguage: faq.detectLanguage, getDefaultKnowledge: knowledge.getDefaultKnowledge }))
+    .catch((error) => { catalogue = null; throw new ShopkeeperError("network", 0, error); });
+  return catalogue;
+}
 
 const REQUEST_TIMEOUT_MS = 25_000;
 const HEALTH_TIMEOUT_MS = 6_000;
@@ -22,8 +32,8 @@ const RETRY_DELAY_MS = 600;
 
 export class ShopkeeperError extends Error {
   /** @param {'aborted'|'timeout'|'network'|'rate_limited'|'budget_exceeded'|'not_configured'|'bad_request'|'upstream_error'|'origin_not_allowed'|'invalid_response'} code */
-  constructor(code, status = 0) {
-    super(code);
+  constructor(code, status = 0, cause = undefined) {
+    super(code, cause ? { cause } : undefined);
     this.name = "ShopkeeperError";
     this.code = code;
     this.status = status;
@@ -119,8 +129,8 @@ export function createShopkeeperClient({ endpoint = "", getLanguage = () => "fr"
     throw lastError;
   }
 
-  function local(text, language, extra = {}) {
-    const result = answerLocally(text, { language, kb: knowledge || getDefaultKnowledge() });
+  function local(faq, text, language, extra = {}) {
+    const result = faq.answerLocally(text, { language, kb: knowledge || faq.getDefaultKnowledge() });
     return { reply: result.reply, actions: result.actions, mode: "catalogue", intent: result.intent, ...extra };
   }
 
@@ -134,18 +144,23 @@ export function createShopkeeperClient({ endpoint = "", getLanguage = () => "fr"
     const history = trimHistory(messages);
     if (!history.length) throw new ShopkeeperError("bad_request");
     const question = history[history.length - 1].content;
-    const language = detectLanguage(question, getLanguage() === "en" ? "en" : "fr");
-    if (!base) return local(question, language);
+    const faq = await loadCatalogue();   // already there once the chat has opened (preload); throws 'network' if it cannot arrive
+    if (signal?.aborted) throw new ShopkeeperError("aborted");
+    const language = faq.detectLanguage(question, getLanguage() === "en" ? "en" : "fr");
+    if (!base) return local(faq, question, language);
     try {
       return await callBackend(history, language, signal);
     } catch (error) {
       if (error instanceof ShopkeeperError && error.code === "aborted") throw error;
       if (error?.code === "not_configured") health = { value: "offline", at: Date.now() };
-      return local(question, language, { degraded: true, errorCode: error?.code || "upstream_error" });
+      return local(faq, question, language, { degraded: true, errorCode: error?.code || "upstream_error" });
     }
   }
 
-  return { isConfigured, checkHealth, ask, starterQuestions: (lang) => STARTER_QUESTIONS[lang === "en" ? "en" : "fr"] };
+  /** Start fetching the catalogue (the chat calls it when it opens); never throws. */
+  function preload() { loadCatalogue().catch(() => {}); }
+
+  return { isConfigured, checkHealth, ask, preload, starterQuestions: (lang) => STARTER_QUESTIONS[lang === "en" ? "en" : "fr"] };
 }
 
 /** Reads the endpoint from `<meta name="assistant-endpoint" content="...">` (empty → catalogue mode). */

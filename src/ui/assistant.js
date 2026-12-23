@@ -25,8 +25,11 @@ export function createAssistant({ world, client, findEntity, onAction, sfx }) {
     statusEl.textContent = mode === "ai" ? t("chat.statusAi") : mode === "offline" ? t("chat.statusCatalogue") : t("chat.statusChecking");
   }
 
+  // phase 21 (§23): the shopkeeper's replies use the site's typographic apostrophe (’), like every other line of the interface; what the
+  // visitor typed is shown as typed
+  const curly = (text) => String(text ?? "").replace(/(\p{L})'(\p{L})/gu, "$1\u2019$2");
   function bubble(role, text, { note = false, thinking = false } = {}) {
-    const el = h("div", { class: `msg ${note ? "msg-note" : role === "user" ? "msg-user" : "msg-bot"}${thinking ? " msg-thinking" : ""}`, text });
+    const el = h("div", { class: `msg ${note ? "msg-note" : role === "user" ? "msg-user" : "msg-bot"}${thinking ? " msg-thinking" : ""}`, text: role === "user" ? text : curly(text) });
     log.append(el);
     reveal(el);
     return el;
@@ -119,6 +122,7 @@ export function createAssistant({ world, client, findEntity, onAction, sfx }) {
     isOpen = true;
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     panel.hidden = false;
+    client.preload?.();   // the catalogue (local FAQ + knowledge base) is fetched now, while the visitor reads the welcome line
     sfx("chat-open");
     if (!log.childElementCount) reset();
     renderStatus();
