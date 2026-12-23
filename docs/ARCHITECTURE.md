@@ -201,6 +201,12 @@ No key, token or secret exists in the browser or the repository (`scripts/check.
   shop is built instead (`world.js`, "Baked shop unavailable"), the intro comes up as usual. A tiling texture (`tex/`): that material keeps
   its placeholder or flat colour, the baked shop stays. The paper decor's atlas: the procedural 3D plants stand in. (Phase 17: each case
   loaded, entered and rendered with no page error.)
+- **A stalled connection** (a shop file that never answers, no error either; phase 19) → `world.js stallGuard`: no progress on the shop's
+  files for 20 s (hidden time not counted; any GLB chunk or texture restarts the wait, so a slow link is never cut off) → the procedural
+  shop, as for a 404. Measured (`?quality=medium`, the request held forever): the manifest, the GLB, the lightmaps, the textures, or all
+  of `assets/shop`, `sprites` and `characters` at once → the intro is ready at 27–39 s, the shop opens. The paper decor's atlas or the
+  cast's sheets held → no effect (ready at ~17 s, they are not on the critical path). Not covered: a stalled `assets/fonts/fonts.css` (a
+  render-blocking stylesheet in `<head>`: the browser holds the whole page, no script runs).
 - **Hidden tab** → the render loop draws nothing (`document.hidden`), the intro's idle jobs wait (`runIntroJobs`), the clock skips the
   hidden time; hidden or frozen during the load, the load finishes when the tab comes back.
 - **Resize / phone rotation** → `applySize()`: renderer, camera aspect, composer and its passes; each composer target gets a new depth
@@ -210,7 +216,34 @@ No key, token or secret exists in the browser or the repository (`scripts/check.
 - **Slow device** → pixel ratio then tier step-down (see §4).
 - **Audio / YouTube / AI unavailable** → each reports its state; the visitor sees the status, nothing blocks browsing. AI unreachable → catalogue mode, labelled as such.
 
-## 10. Known limitations
+## 10. Arrival and sound: audit against the brief (phase 19)
+
+§5 (arrival), §12 (sound), §18 (audio cost). Checked in the running site (`scratchpad` probes: Playwright with an analyser tapped on
+everything that reaches the `AudioContext`'s destination, an `OfflineAudioContext` render, request logs) and in `tests/ambience.test.mjs`.
+
+| Brief | Requirement | Where | Status |
+| --- | --- | --- | --- |
+| §5.1 | First visit: an intro, FERMÉ / OUVERT / EXPÉRIENCE RÉDUITE states, the shop "opens" | `ui/intro.js` (status chip), `world.openStore` (lights, neon, doors, the dolly in; 5.3 s) | OK |
+| §5.1 | Allow skipping the intro animations | "Passer l'intro" button + Space / Enter (`skipIntro`: ~0.7 s to settle) | OK |
+| §5.2 | Two choices, "Entrer avec le son / sans le son" | `#enter-sound`, `#enter-silent` | OK |
+| §5.2 / §12.2 | Never force audio; sound only after a voluntary action | No `AudioContext`, no `sfx.js` / `ambience.js` request before the click (probe: 0 contexts, 0 nodes, levels 0); "sans le son" and "go straight to the projects" keep everything off | OK (fixed: the effects and soundscape code were preloaded) |
+| §5.3 | Recognise a return visit, offer « Aller directement aux projets » | `storage.isReturningVisitor`, `#intro-direct` (shown only then); local flag, no account | OK |
+| §5.3 | A return visit skips or shortens what a first visit needs | "Enter" on a return visit: the brisk opening (lights, neon, doors in 0.4 s, 2.8 s in all instead of 5.3, the greeting kept); the direct button: 0.9 s, no sound | Fixed (was the full first-visit opening) |
+| §5.4 | Real progress, never simulated | the ring and the enter buttons' bar = downloads (45 %) + build steps (55 %), monotonic | OK |
+| §5.4 | The loader never sticks | 404 / offline / context lost (phase 17); a stalled request: `stallGuard` → procedural shop (above); the 2D collection is always one button away | Fixed (a stalled GLB or manifest held the loader forever) |
+| §12.1 | A real, spatial shop soundscape | `ambience.js`: room tone, hum, crackle, creaks; the street through the door (traffic hush, breeze, air, cars, scooter, bicycle bell, sparrows, swifts, cicadas) | New |
+| §12.1 | Louder near the door, muffled deeper inside, clearer at the intro | `streetMix` (listener = `world.getListener`): street gain 0.47 → 0.12 and low-pass 6.5 kHz → 0.75 kHz from the door to the back; outside: full, 12 kHz, room tone 15 %. Measured: 1–3 kHz +7.6 dB, 3–8 kHz +4.4 dB at the door vs the back | OK |
+| §12.1 / §12.3 | Never repetitive | beds of 7.3 / 11.9 / 5.3 / 6.7 / 9.1 s under unrelated LFOs; one-shots: a gap range per kind, ≥ 1.6 s apart, never the same sound twice in a row, 2–4 variants each + random parameters (tested over simulated hours) | OK |
+| §12.1 | Footsteps vary and match the floor and the pace | one per stride (cadence = speed); tiles / entrance mat / lounge rug; random filter, length, pitch and gain each step, alternating feet; slow < walk < run (phase 19: a run lands heavier) | OK |
+| §12.2 | "Son de la boutique" independent of music and effects | its own bus and switch; effects off leaves it on and the reverse (probe) | OK |
+| §12.2 | Volume, mute, full disable | slider → master gain (default 0.7 = the slider's, was 0.8); 0 → silence (probe: −999 dB); full disable in the menu (`sound-controls.js`) | OK |
+| §12.2 | Hidden tab: suspended; visible: resume only if it was on | `engine.js onVisibility`: context suspended, a playing music paused; back: resumed, and only what was on (probe) | Fixed (only the render loop paused before) |
+| §12.2 | Reduced motion mutes nothing, no sudden loud event | footsteps and the cast's small sounds kept (at 70 %, they were dropped); a firmer, slower compressor; one-shots 4.4 dB softer and 1.6× sparser; the crackle without its big pops. The loudest 50 ms of the soundscape stay within ~8 dB of its median level | Fixed (sounds were dropped) |
+| §12.3 | Original or licensed | all synthesised at run time (no file, nothing downloaded) | OK |
+| §18 | Lazy audio, nothing on the critical path | context and buffers created in the click; `sfx.js` + `ambience.js` (~40 KB) imported then, no decoding at all (no audio file) | Fixed (they were modulepreloaded) |
+| §18 | Cost after 2 min, no leak | see `PERFORMANCE.md` "Sound (phase 19)" | OK |
+
+## 11. Known limitations
 
 - Performance has been measured only in headless Chromium on a software renderer (SwiftShader): no frame-rate claim exists for real hardware. See `docs/ACCESSIBILITY_PERFORMANCE.md` for the protocol.
 - All sleeves are **provisional generated artwork**; `visualStatus: "provisional"` marks them. `cover.front` / `cover.back` are consumed by `records.js` (see `docs/CONTENT.md`) but have not been exercised with a real image yet.

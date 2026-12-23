@@ -1,6 +1,6 @@
 // Safe localStorage wrapper. Everything is optional: private windows, blocked storage and quota errors
 // must never break the experience. Only non-personal preferences are stored (language, visited flag,
-// quality override). Sound is never auto-enabled from a stored preference.
+// quality override, the sound settings of src/audio/sound-controls.js). Sound is never auto-enabled from a stored preference.
 const PREFIX = "store.";
 
 export function getPref(key, fallback = null) {

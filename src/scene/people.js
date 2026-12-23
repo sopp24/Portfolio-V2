@@ -338,6 +338,9 @@ function updateDrawnShopkeeper(rig, dt, elapsed, { greeting = false, talking = f
   else if (st.act === "deck") {
     // phase 13: changing the record on the deck: lifts it off, lowers the next one, the needle drops (heard when near)
     const lower = st.t >= st.dur * 0.55;
+    // phase 19: the tonearm lifted off the record first (a small mechanical click), then the needle drop
+    if (!lower && !rig.armUp) { rig.armUp = true; placeSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "tonearm", { near: 1.2, far: 6, gain: 0.5 }); }
+    if (lower) rig.armUp = false;
     if (lower && !rig.dropped) { rig.dropped = true; placeSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "needle-drop", { near: 1.2, far: 6.5, gain: 0.55 }); }
     if (!lower) rig.dropped = false;
     c.setPose(lower ? "deck1" : "deck0");
@@ -345,7 +348,8 @@ function updateDrawnShopkeeper(rig, dt, elapsed, { greeting = false, talking = f
   else if (st.pose && c.has(st.pose)) {
     // phase 18, a short gesture: its drawings in turn (the last step hands back to the idle drawings); its small sound when near
     if (st.pose !== rig.gesturePose) {
-      if (st.pose === "needle1") placeSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "needle-drop", { near: 1.2, far: 6.5, gain: 0.5 });
+      if (st.pose === "needle0") placeSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "tonearm", { near: 1.2, far: 6, gain: 0.45 });
+      else if (st.pose === "needle1") placeSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "needle-drop", { near: 1.2, far: 6.5, gain: 0.5 });
       else if (st.pose === "sleeve1") ambientSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "sleeve-rustle", elapsed);
     }
     c.setPose(st.pose);
