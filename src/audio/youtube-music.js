@@ -17,6 +17,7 @@ const LIVE_EDGE_S = 90;
 const PLAYER_SIZE = 200; // YouTube policy: embedded players must be visible and at least 200×200.
 
 let apiPromise = null;
+const LATE_EVENT = "sidea:yt-api-late";   // the API script arrived after API_TIMEOUT_MS (a slow phone or network)
 
 function loadApi() {
   if (typeof window === "undefined" || typeof document === "undefined") return Promise.reject(new Error("no-dom"));
@@ -33,20 +34,27 @@ function loadApi() {
       clearTimeout(timer);
       if (error) {
         apiPromise = null; // allow a later retry
-        if (script && script.parentNode) script.parentNode.removeChild(script);
+        // a script that failed to load goes; one that is only slow stays (removing it would not stop it): a retry reuses it, and if it
+        // arrives after the timeout, the callback below tells the players so a timed-out radio recovers by itself
+        if (error.message !== "api-timeout" && script && script.parentNode) script.parentNode.removeChild(script);
         reject(error);
       } else resolve(window.YT);
     };
     window.onYouTubeIframeAPIReady = () => {
       try { if (typeof previous === "function") previous(); } catch { /* ignore foreign callback errors */ }
+      if (done) { try { window.dispatchEvent(new Event(LATE_EVENT)); } catch { /* no events: the retry button still works */ } return; }
       finish(null);
     };
-    script = document.createElement("script");
-    script.src = API_URL;
-    script.async = true;
+    script = document.querySelector("script[data-yt-api]");
+    if (!script) {
+      script = document.createElement("script");
+      script.src = API_URL;
+      script.async = true;
+      script.dataset.ytApi = "";
+      document.head.appendChild(script);
+    }
     script.onerror = () => finish(new Error("api-load-failed"));
     timer = setTimeout(() => finish(new Error("api-timeout")), API_TIMEOUT_MS);
-    document.head.appendChild(script);
   });
   return apiPromise;
 }
@@ -287,6 +295,13 @@ export function createYouTubeMusic({ videoId = DEFAULT_VIDEO_ID } = {}) {
     return start();
   }
 
+  // the radio timed out waiting for the API, which then arrived: start again without making the visitor press "retry"
+  const onLateApi = () => {
+    if (disposed || !enabled || status.state !== "error" || status.reason !== "timeout") return;
+    clearTimers(); teardownPlayer(); wantPlay = true; start();
+  };
+  if (typeof window !== "undefined" && window.addEventListener) window.addEventListener(LATE_EVENT, onLateApi);
+
   const api = {
     enable() {
       if (disposed) return Promise.resolve();
@@ -356,6 +371,7 @@ export function createYouTubeMusic({ videoId = DEFAULT_VIDEO_ID } = {}) {
     dispose() {
       api.disable();
       disposed = true;
+      if (typeof window !== "undefined" && window.removeEventListener) window.removeEventListener(LATE_EVENT, onLateApi);
       listeners.clear();
       if (wrapper && wrapper.parentNode) wrapper.parentNode.removeChild(wrapper);
       wrapper = null;

@@ -126,6 +126,8 @@ export function patchBakedMaterial(material, { sunLit = false, painted = 0, glin
 // already) instead of by an <img> on the main thread at its first upload, inside the first frame. The bitmap keeps the file's orientation
 // (glTF's, as `flipY = false` did) and its colour values (no conversion for data maps, as three does for NoColorSpace textures); the shop's
 // images are opaque. An <img> stands in where createImageBitmap is missing or refuses (it decodes the same cached bytes).
+// (imageOrientation "from-image": the files carry no EXIF rotation, so it is the stored orientation; "none", the same thing here,
+// is deprecated in Chromium and reported as such by Lighthouse)
 const imageElement = (url) => new Promise((resolve, reject) => {
   const img = new Image();
   img.crossOrigin = "anonymous";
@@ -138,7 +140,7 @@ async function decodeImage(url, srgb = true) {
     const res = await (takeEarly(url) || fetch(url));
     if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
     const blob = await res.blob();
-    return await createImageBitmap(blob, { imageOrientation: "none", premultiplyAlpha: "none", colorSpaceConversion: srgb ? "default" : "none" });
+    return await createImageBitmap(blob, { imageOrientation: "from-image", premultiplyAlpha: "none", colorSpaceConversion: srgb ? "default" : "none" });
   } catch { return imageElement(url); }
 }
 function loadTexture(url, { srgb = true, anisotropy = 4, channel = 0 } = {}) {

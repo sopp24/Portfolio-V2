@@ -79,7 +79,7 @@ test("knowledge: prompt rendering carries flags, pointers and no unconfirmed e-m
     assert.match(text, /historical-unconfirmed/);
     assert.match(text, /\[project:expodata\]/);
     assert.match(text, /\[\[app:veillehebdo\]\]/);
-    assert.ok(!text.includes("adam.s@outlook.fr"));
+    assert.ok(!/outlook|@/.test(text));
     assert.ok(!/\bnull\b|\bundefined\b/.test(text), "null/undefined leaked in " + lang);
   }
   assert.ok(renderKnowledgeForPrompt(kb, { lang: "fr" }).length < renderKnowledgeForPrompt(kb, { lang: "both" }).length);

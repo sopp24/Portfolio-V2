@@ -89,6 +89,7 @@ docs/                 documentation
 - [docs/CONTENT.md](docs/CONTENT.md): add/remove projects and apps, CV, links, profile fields, languages
 - [docs/DEPLOY.md](docs/DEPLOY.md): local run, GitHub Pages, Worker, YouTube, domain, rollback
 - [docs/BACKEND.md](docs/BACKEND.md): AI Worker, configuration, costs, privacy, threat model
+- [docs/SHOPKEEPER.md](docs/SHOPKEEPER.md): how the shopkeeper's catalogue mode answers (never invents), the question/answer audit table, the easter eggs
 - [docs/CHARACTERS.md](docs/CHARACTERS.md): how the rigged 3D characters are sculpted, baked, loaded and animated; how to change them (`npm run bake:characters`)
 - [docs/ACCESSIBILITY_PERFORMANCE.md](docs/ACCESSIBILITY_PERFORMANCE.md): a11y (text version, fallbacks, `npm run a11y`), quality tiers, test protocol
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md): the 60 fps budget per tier, the adaptive governor, `npm run perf` on real hardware

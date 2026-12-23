@@ -142,6 +142,7 @@ const FLOW = [
 // ------------------------------------------------------------------------------------------------ axe
 let axeSource = "";
 async function audit(page) {
+  // (the contexts are created with bypassCSP: the pages' Content-Security-Policy, rightly, refuses this injected inline script)
   if (!(await page.evaluate(() => !!window.axe))) await page.addScriptTag({ content: axeSource });
   return page.evaluate(async (tags) => {
     const r = await window.axe.run(document, { runOnly: { type: "tag", values: tags }, resultTypes: ["violations", "incomplete"] });
@@ -181,7 +182,7 @@ async function main() {
   const browser = await playwright.chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-webgl"] });
   try {
     for (const s of FLAT.filter((x) => wanted(x.id))) {
-      const context = await browser.newContext({ viewport: s.viewport || { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+      const context = await browser.newContext({ viewport: s.viewport || { width: 1280, height: 800 }, deviceScaleFactor: 1, bypassCSP: true });
       const page = await context.newPage();
       const consoleErrors = [];
       page.on("pageerror", (e) => consoleErrors.push(String(e.message || e)));
@@ -201,7 +202,7 @@ async function main() {
     const flow = FLOW.filter((x) => wanted(x.id));
     if (flow.length && SKIP_3D) for (const s of flow) report(s.id, s.what, "index.html", { status: "skipped", reason: "--skip-3d", violations: [], incomplete: [] });
     else if (flow.length) {
-      const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, reducedMotion: "reduce" });
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, reducedMotion: "reduce", bypassCSP: true });
       const page = await context.newPage();
       const consoleErrors = [];
       page.on("pageerror", (e) => consoleErrors.push(String(e.message || e)));

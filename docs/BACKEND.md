@@ -57,6 +57,8 @@ Every response is `Cache-Control: no-store`. `actions` come from `[[project:<id>
    ```html
    <meta name="assistant-endpoint" content="https://side-a-shopkeeper.<subdomain>.workers.dev">
    ```
+   Then run `npm run sync`: it adds the Worker's origin to the page's Content-Security-Policy (`connect-src`). Without it the browser
+   blocks the call (the shopkeeper stays in catalogue mode) and `npm run check` fails, so the CI would not publish.
 9. Reload the site: the client calls `/health`; the shopkeeper panel switches from “catalogue mode” to “AI connected” only if the Worker answers `configured: true`.
 
 ## 3. Configuration reference
@@ -99,7 +101,7 @@ cp .dev.vars.example .dev.vars    # git-ignored; put a real key only here
 npx wrangler dev --port 8787
 npm run dev                        # static site on http://localhost:8080 in another terminal
 ```
-Set `<meta name="assistant-endpoint" content="http://127.0.0.1:8787">` locally (don't commit it) and put `ALLOWED_ORIGINS=http://localhost:8080` in your git-ignored `.dev.vars` (the deployed `wrangler.jsonc` only lists the Pages origin).
+Set `<meta name="assistant-endpoint" content="http://127.0.0.1:8787">` locally and run `npm run sync` (CSP; don't commit either) and put `ALLOWED_ORIGINS=http://localhost:8080` in your git-ignored `.dev.vars` (the deployed `wrangler.jsonc` only lists the Pages origin).
 
 Tests (no key, no network — the provider is mocked):
 ```bash
