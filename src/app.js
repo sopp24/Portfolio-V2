@@ -63,11 +63,6 @@ export async function boot() {
   // phase 12: the scene's own sounds (footsteps, the door bell, the customers' record flips), gain / pan / pitch included
   listenSounds((name, opts) => audio.sfx(name, opts), { reducedMotion });
   const radio = createRadio({ audio, isTouch });
-  async function ensureAudio({ music }) {
-    if (!audio.getState().started) await audio.start({ music: !!music });
-    else if (music) { await audio.music.enable(); audio.music.play(); }
-    radio.setEnabled(audio.music.isEnabled());
-  }
   audio.on("change", () => { if (world) world.setMusicPlaying(audio.music.isPlaying()); radio.setEnabled(audio.music.isEnabled()); });
 
   // ------------------------------------------------------------------ dialogs
@@ -243,7 +238,7 @@ export async function boot() {
     }
   });
   menu = createMenu({
-    world, audio, radio, isTouch, ensureAudio, toast, onLanguage: changeLanguage,
+    world, audio, radio, isTouch, toast, onLanguage: changeLanguage,
     canWalk, getNav: () => navMode,
     onNav: (mode) => {
       if (!canWalk || mode === navMode) return;
@@ -308,7 +303,7 @@ export async function boot() {
       case "poster": sfx("paper"); openInfo(renderPoster({ title: sel.title || sel.id.toUpperCase(), project: sel.project || null }, { onProject: (id) => { info.close(); goToRecord(id); } })); break;
       case "story": {
         // the shopkeeper's objects: a short décor story, with the sound of the thing being handled (the till's bell and drawer, paper...)
-        sfx({ register: "register", notebook: "page", photo: "paper", "winehouse-tape": "secret" }[sel.id] || "cat-tap");
+        sfx({ register: "register", notebook: "page", photo: "paper", "winehouse-tape": "secret" }[sel.id] || "handle");
         const text = `${t(`story.${sel.id}.title`)} — ${t(`story.${sel.id}.text`)}`;
         toast(text, { duration: Math.max(6000, text.length * 55) });
         break;
@@ -325,10 +320,10 @@ export async function boot() {
     presentTimer = setTimeout(() => { if (inStore && !world.getHeld() && !directory.isVisible() && !info.open && $("#site-header").hidden) world.presentProject(id); }, 1500);
   }
   async function toggleMusic() {
-    if (!audio.music.isEnabled()) { await ensureAudio({ music: true }); radio.expand(); toast(t("secret.turntableOn")); sfx("needle-drop"); return; }
+    if (!audio.music.isEnabled()) { radio.controls.setMusic(true); radio.expand(); toast(t("secret.turntableOn")); sfx("needle-drop"); return; }
     const wasPlaying = audio.music.isPlaying(); // the player's state changes asynchronously: announce the action, not a guess
     if (!wasPlaying) sfx("needle-drop");        // the needle goes back on the record (brief §12.3: a record placed on a deck)
-    audio.music.toggle();
+    radio.controls.toggle();
     toast(wasPlaying ? t("secret.turntableOff") : t("secret.turntableOn"));
   }
 
@@ -350,26 +345,23 @@ export async function boot() {
       // phase 15: the 3D shop is still being built: the visit waits for it (the click's audio starts now, inside the gesture)
       if (pendingEntry) return;
       pendingEntry = { sound, direct };
-      if (sound) ensureAudio({ music: true }).catch(() => {});
+      if (sound) radio.controls.enter(true);
       intro.queue();
       return;
     }
     const returning = isReturningVisitor();   // (read before markVisited: a return visit gets the shorter opening, brief §5.3)
     markVisited();
-    if (sound && !queued) { ensureAudio({ music: true }).catch(() => {}); }
+    if (!queued || !sound) radio.controls.enter(!!sound);   // phase 19: the remembered mix (src/audio/sound-controls.js)
     intro.opening();
     pendingDirect = direct;
     world.openStore({ instant: direct || reducedMotion, brisk: returning });
     if (!direct && !reducedMotion) showSkip(true);
     if (sound) radio.expand();
-    // the engine is the source of truth: "enter without sound" really disables SFX and ambience, not just the checkboxes
-    audio.setSfxEnabled(!!sound); audio.setAmbienceEnabled(!!sound);
-    $("#opt-sfx").checked = !!sound; $("#opt-ambience").checked = !!sound; $("#opt-music").checked = !!sound;
   }
   function leaveStore() {
     if (!inStore) return;
     hud.setVisible(false); hideSheet(); assistant.close(); dock.update(null);
-    audio.stop(); radio.setEnabled(false);
+    radio.controls.leave();
     toast(t("toast.leaving"));
     world.closeStore();
   }
