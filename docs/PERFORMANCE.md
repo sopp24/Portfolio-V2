@@ -332,6 +332,24 @@ High over medium: MSAA x4, half-resolution GTAO contact shadows, planar floor re
   `capture=1`, 1280x720): medium 1018 ms with the filter / 658 ms without; a manual switch to high with the walk-in still walking:
   1346 / 863 ms (phase 12 high home: 1341 / 868). No console error; the door opened for it (progress 1) and swung shut behind it.
 
+## Sound (phase 19)
+
+Brief §18: nothing for the sound before the visitor asks for it, nothing that keeps costing after.
+
+- **Before opt-in:** no `AudioContext`, no node, no buffer. `sfx.js` and `ambience.js` (24 + 18 KB) are no longer in the modulepreload block:
+  `engine.start()` imports them inside the click. On the critical path stay `engine.js`, `sound-bus.js`, `ambience-plan.js` (pure, 5 KB),
+  `footsteps.js` (scene code needs it) and the YouTube wrapper (no request before `enable()`). There is no audio file to download or
+  decode, before or after.
+- **After opt-in** (Playwright probe, the soundscape and effects on, 2 min): 40 persistent nodes; ~130–220 short-lived nodes created a
+  minute (the one-shots and effects), at most 2–3 one-shot voices at once (capped at 24), each freeing its nodes when it ends; ~2.1 MB of
+  loop buffers at 8 / 16 / 22 kHz plus the effects' shared 3 s noise buffer. JS heap over the 2 min: medium 16.8 → 16.6 MB, low 15.9 →
+  16.2 MB (stable).
+- **DSP** (this sandbox's CPU, 60 s rendered offline at 48 kHz stereo): the beds 1.9 s (~3 % of one core in real time); with the one-shots,
+  driven through 150 suspend / resume round-trips of the offline context, 4.8 s (an upper bound: the round-trips cost most of it). The
+  scheduler is one 400 ms timer, only while the soundscape runs.
+- **No leak:** 10 × the shop's sound off / on and 10 × the menu open / closed: the same 40 persistent nodes, heap +0.2 MB.
+- **Hidden tab:** the context is suspended (no audio thread work at all) and a playing music paused; resumed on return only if it was on.
+
 ## Summer-afternoon light and air (phase 18)
 
 What it adds (ART_DIRECTION.md section 18): the sunbeams rebuilt as camera-facing bands (one mesh, as before), the dust inside them,

@@ -48,7 +48,7 @@ export async function boot() {
   // invisible (screen readers still read and activate them; sighted keyboard users have the real links in the 2D collection).
   for (const link of $$("#seo-content a")) link.tabIndex = -1;
 
-  const audio = createAudioEngine();
+  const audio = createAudioEngine({ reducedMotion });
   const client = createShopkeeperClient({ endpoint: readEndpointFromDocument(), getLanguage });
   let world = null;
   let pendingEntry = null;   // phase 15: Enter pressed on the intro before the 3D shop was ready ({ sound, direct })
@@ -213,6 +213,7 @@ export async function boot() {
       onProgress: (p, key) => intro.progress(p, key)
     });
     if (getLanguage() !== language) world.setLanguage(getLanguage());   // (switched on the intro while the shop was being built)
+    audio.setListenerSource(() => world.getListener());   // the shop's sound follows the visitor (the street through the door)
   } catch (error) {
     console.error("3D store failed to start", error);
     loading3d = false;
@@ -353,11 +354,12 @@ export async function boot() {
       intro.queue();
       return;
     }
+    const returning = isReturningVisitor();   // (read before markVisited: a return visit gets the shorter opening, brief §5.3)
     markVisited();
     if (sound && !queued) { ensureAudio({ music: true }).catch(() => {}); }
     intro.opening();
     pendingDirect = direct;
-    world.openStore({ instant: direct || reducedMotion });
+    world.openStore({ instant: direct || reducedMotion, brisk: returning });
     if (!direct && !reducedMotion) showSkip(true);
     if (sound) radio.expand();
     // the engine is the source of truth: "enter without sound" really disables SFX and ambience, not just the checkboxes

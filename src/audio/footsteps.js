@@ -11,7 +11,8 @@ import { WALK } from "../controls/walk-core.js";
 export const STEP = {
   stride: WALK.stride, // metres per step: the head bob's own step (walk-core.js), so a foot lands at the bottom of each bob
   minSpeed: 0.18,      // below this speed ratio no step is played (a crawl, a slide along a wall)
-  gain: [0.55, 1]      // quiet at a slow walk, full (still very soft: the sounds are quiet themselves) at walking speed and above
+  gain: [0.5, 0.88],   // quiet at a slow walk, fuller at walking speed (still very soft: the sounds are quiet themselves)
+  runGain: 0.12        // running (Shift) lands heavier: up to full gain (phase 19)
 };
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -33,7 +34,7 @@ export function stepTick(state, walked, speedRatio) {
   if (speedRatio < STEP.minSpeed) return null;
   const run = clamp((speedRatio - 1) / 0.6, 0, 1);
   state.side ^= 1;
-  const gain = STEP.gain[0] + (STEP.gain[1] - STEP.gain[0]) * clamp((speedRatio - STEP.minSpeed) / (1 - STEP.minSpeed), 0, 1);
+  const gain = STEP.gain[0] + (STEP.gain[1] - STEP.gain[0]) * clamp((speedRatio - STEP.minSpeed) / (1 - STEP.minSpeed), 0, 1) + STEP.runGain * run;
   return { side: state.side, gain, rate: (state.side ? 1.03 : 0.97) * (1 + 0.04 * run) };
 }
 

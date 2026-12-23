@@ -60,6 +60,19 @@ async function preuploadWhile(renderer, pending, roots) {
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
 }
+const STALL_S = 20;
+// rejects when `promise` has made no progress (lastProgress() unchanged) for STALL_S seconds; its own result otherwise
+function stallGuard(promise, lastProgress) {
+  return new Promise((resolve, reject) => {
+    let awake = performance.now();   // (a hidden tab's network is throttled and its timers slowed: that time is not a stall)
+    const timer = setInterval(() => {
+      const now = performance.now();
+      if (document.hidden) { awake = now; return; }
+      if (now - Math.max(lastProgress(), awake) > STALL_S * 1000) { clearInterval(timer); reject(new Error(`no progress for ${STALL_S} s`)); }
+    }, 1000);
+    promise.then((v) => { clearInterval(timer); resolve(v); }, (e) => { clearInterval(timer); reject(e); });
+  });
+}
 const idle = (fn) => (window.requestIdleCallback ? window.requestIdleCallback(fn, { timeout: 800 }) : setTimeout(fn, 60));
 
 export { MUSIC_PROJECTS };
@@ -124,7 +137,11 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // everything the first frame needs is requested at once, before the CPU-bound setup below: the baked shop's files (all of them
   // together, shop.js fetchBakedShop), the cast's drawing sheets (cutout.js caches them: people.js picks the same promises up) and the
   // paper decor's atlas (greenery.js: the ivy, window boxes and street trees of the intro shot).
-  const shopFiles = useBaked ? fetchBakedShop(quality, { onProgress: (f) => { steps.net = Math.max(steps.net, f); report(); } }) : null;
+  // phase 19: a stalled connection (a request that never answers, no error either) must not hold the loader forever: with no progress
+  // on the shop's files for STALL_S seconds, the procedural shop is built instead (the same path as a failed download). Any progress
+  // (a chunk of the GLB, a texture in) restarts the wait, so a slow link is never cut off.
+  let lastNet = performance.now();
+  const shopFiles = useBaked ? stallGuard(fetchBakedShop(quality, { onProgress: (f) => { lastNet = performance.now(); steps.net = Math.max(steps.net, f); report(); } }), () => lastNet) : null;
   shopFiles?.catch(() => {});
   const captureShots = !!new URLSearchParams(location.search).get("capture");
   // the cast's sheets are fetched after the intro is up (loadPeople), not with the shop's files (they shared the slow link with them)
@@ -535,7 +552,9 @@ export async function createWorld({ canvas, projects, categories, applications, 
     if (name === "greet-end") state.greeting = false;
   }
 
-  function openStore({ instant = false } = {}) {
+  // instant: reduced motion and "go straight to the projects" (a 0.9 s settle). brisk (phase 19, a returning visitor, brief §5.3): the
+  // same opening, shortened (the lights, neon and doors in 0.4 s, a 2.4 s dolly: 2.8 s in all instead of 5.3), the greeting kept.
+  function openStore({ instant = false, brisk = false } = {}) {
     if (state.open || state.transition) return;
     finishShopProbe();   // (normally done during the intro already)
     state.open = true;
@@ -546,6 +565,12 @@ export async function createWorld({ canvas, projects, categories, applications, 
       state.transition = { kind: "open", t: 0, duration: .9, from: camera.position.clone(), fromQuat: camera.quaternion.clone(), fromFov: camera.fov };
       emit("cue", "lights-on"); emit("cue", "neon-on");
       schedule(.1, "doors-open");
+    } else if (brisk) {
+      schedule(0, "lights-on");
+      schedule(.15, "neon-on");
+      schedule(.35, "doors-open");
+      schedule(1.4, "greet"); schedule(3.2, "greet-end");
+      state.transition = { kind: "open", t: -.4, duration: 2.4, from: camera.position.clone(), fromQuat: camera.quaternion.clone(), fromFov: camera.fov };
     } else {
       schedule(0, "lights-on");
       schedule(.5, "neon-on");
@@ -1028,6 +1053,9 @@ export async function createWorld({ canvas, projects, categories, applications, 
       if (quality !== before && !disposed && !paused && !document.hidden) { clock.getDelta(); tick(); clock.getDelta(); }
     },
     setLanguage, openStore, closeStore, skipIntro,
+    // the soundscape's listener (audio/engine.js setListenerSource): where the eye is on the floor, its right vector, and how far inside
+    // the shop it is (0 in the street at the intro .. 1 inside: the eye adaptation's own factor)
+    getListener: () => { const e = camera.matrixWorld.elements; return { x: camera.position.x, z: camera.position.z, rx: e[0], rz: e[2], inside: insideNow }; },
     isOpening: () => state.transition?.kind === "open",
     isOpen: () => state.open && !state.transition,
     recenter: () => (nav === "walk" ? walk.recenter() : look.recenter()),
