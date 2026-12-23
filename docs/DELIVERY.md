@@ -3,7 +3,7 @@
 The handover document. For each part of the brief's closing sections (§24 to §29): what was asked, its status, and the evidence (a
 file, a test, a check or a measured run). The last section lists exactly what the owner still has to provide and where it goes.
 
-Evidence was gathered on the final state of phase 21 (December 2026) in headless Chromium on a software renderer (SwiftShader),
+Evidence was gathered on the final state of phase 22 (December 2026) in headless Chromium on a software renderer (SwiftShader),
 through the dev server. "Headless" results say nothing about frame rate on real hardware, real phones, screen readers or listening.
 
 **Status words.**
@@ -158,24 +158,27 @@ where it landed (`docs/ART_DIRECTION.md`, `docs/PERFORMANCE.md`, `docs/CHARACTER
 | §23 Tone of voice | done | the site says "tu" in French everywhere, generated pages included; the shopkeeper's register: `docs/SHOPKEEPER.md` "Voice and tone" |
 | §16, §17, §20, §21, §22 | done | `docs/ARCHITECTURE.md` §12 (phase 20 audit) |
 
-## The final run (phase 21)
+## The final run (phase 22)
 
 | Check | Result |
 | --- | --- |
-| `npm test` | 187 passed, 0 failed |
+| `npm test` | 195 passed, 0 failed |
 | `npm run check` | OK, 0 warnings |
 | `npm run a11y` | 17 / 17 scenarios audited, 0 violations of any impact |
-| UI tours: desktop FR, desktop EN, phone | 17 steps each, 0 console errors |
+| UI tours: desktop FR, desktop EN, phone | 0 console errors |
 | Walk test: low / medium / high | 35 / 36 / 35 passed, 0 failed |
-| Sound opt-in: desktop / phone | 54 / 54 passed, 0 failed |
+| Sound opt-in | 54 / 54 passed, 0 failed |
 | Language switch with a record in hand | 12 passed, 0 failed |
-| Loads: low, medium, high, medium and low procedural, 2D, phone | all entered (2D: none needed), 0 console errors, 0 CSP refusals |
+| Keyboard browsing of the fixed view | 15 / 15 (desktop FR), 16 / 16 (EN, reduced motion), 15 / 15 (phone) |
+| Interaction fuzzer (`scripts/fuzz.cjs`, phase 22) | about 30 seeded runs over desktop / phone, FR / EN, low / medium, bursts included: 3 bugs found and fixed (`docs/ACCESSIBILITY_PERFORMANCE.md` §1.10), then 0 invariant failures, 0 errors |
+| See-through seams (`npm run seams`, low) | 34 spots × 24 views: 0 views over the limit, worst 59 px |
+| Loads: low, medium, high, procedural, 2D, rare modes (`chars=3d`, visual harness) | 0 console errors, 0 CSP refusals |
 | Fault injection: missing GLB, lightmap or JSON; offline; hidden tab; rotation | all passed |
 | CSP probe | 0 violations everywhere (see criterion 30) |
-| Crispness (medium) | 3 / 3 views |
-| Lighthouse 12: `index.html` (low), `texte.html`, `text.html` | accessibility 100, best practices 100, SEO 100 each |
-| First-visit bytes (25 s, decoded) | low **3.79 MB** (budget 3.95); medium **4.76 MB** when the medium shopkeeper drawing (378 KB) arrives inside the window, 4.37 MB when it does not (budget 4.6: over by that one file, `docs/PERFORMANCE.md` "Payload, phase 21") |
-| Load time, Fast 3G + 4× CPU (phone, low) | 3D ready in 22.7–22.9 s (before: 21.3–24.7 s); 2 407 KB transferred (before: 2 494 KB) |
+| Crispness (medium, high) | all views pass |
+| Lighthouse 12 (phase 21): `index.html` (low), `texte.html`, `text.html` | accessibility 100, best practices 100, SEO 100 each |
+| First-visit bytes (25 s, decoded) | low **3.73 MB** (budget 3.95); medium **4.16 MB** (budget 4.6): the shopkeeper's chores and gestures are a second drawing fetched once inside the shop (`docs/CHARACTERS.md`) |
+| Load time, Fast 3G + 4× CPU (phone, low, phase 21) | 3D ready in 22.7–22.9 s; 2 407 KB transferred |
 
 ## What the owner must provide
 
@@ -191,6 +194,6 @@ where it landed (`docs/ART_DIRECTION.md`, `docs/PERFORMANCE.md`, `docs/CHARACTER
 | 8 | Who did what in the collective projects whose split is not documented (RAPMAP, student housing, #JugarSiQuieres, SWIM SYNC, Portfolio V1) | `role` / `collaborators` in `src/data/projects.js` | same |
 | 9 | Final sleeve artwork (front, optionally back) for the 10 projects | `assets/covers/`; `cover.front` / `cover.back`, `visualStatus: "final"` | same; check the first one by eye |
 | 10 | The real AI: a Cloudflare account, a provider API key with a spend limit at the provider; optionally a KV namespace for a daily budget shared by all Worker instances | `docs/BACKEND.md` §2 (deploy the Worker, `wrangler secret put AI_API_KEY`); the Worker URL in `<meta name="assistant-endpoint">` (`index.html`) | `npm run sync` (CSP), `npm run check` |
-| 11 | A decision on the candidate e-mail address that is still in two old commits (d0004a5, 86f11fd) and in `tests/ai.test.mjs` | rewriting history is the owner's call; the test is a one-line change | — |
+| 11 | A decision on the candidate e-mail address that is still in two old commits (d0004a5, 86f11fd) | rewriting history is the owner's call | — |
 | 12 | Optional: a custom domain | `docs/DEPLOY.md` "Custom domain later" | — |
 | 13 | Real-device passes the sandbox cannot do: frame rate (`HEADED=1 npm run perf`), a real phone (touch, gyroscope permission on iOS), a screen reader, a listening pass of the sound, the live YouTube random start | `docs/PERFORMANCE.md` "Measuring on real hardware", `docs/ACCESSIBILITY_PERFORMANCE.md` | report back what differs |

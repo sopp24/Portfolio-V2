@@ -387,6 +387,11 @@ when the medium shopkeeper drawing (`shopkeeper.webp`, 378 KB) has not arrived w
 It is that one file which decides whether the medium count is over the budget: the sprites belong to the cast pipeline
 (`docs/CHARACTERS.md`).
 
+Phase 22 closed the medium gap: the shopkeeper's drawing is now two atlases. The first holds idle, talk and wave
+(`shopkeeper.webp` 378 → 139 KB, low 125 → 48 KB); the chores and gestures (`shopkeeper[.low].late.webp`, 230 / 77 KB) are
+fetched after 6 s inside the shop, and he never starts a gesture before they arrive (`docs/CHARACTERS.md`). First-visit bytes:
+**low 3.73 MB, medium 4.16 MB** (five medium runs 4.16–4.17 MB, one 4.40 MB under concurrent CPU load).
+
 Considered and left: moving `UnrealBloomPass` (off on low) out of the first bundle saves only 9.5 KB and would delay the
 pipeline's construction; the two heaviest font weights are both used by the painted signage; no source exists to re-encode the
 medium / high textures without a second generation of loss.
