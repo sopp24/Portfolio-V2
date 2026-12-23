@@ -53,7 +53,7 @@ export const PROFILE = {
   ],
   experience: [
     { id: "bmw-2023", confirmed: false, kind: "internship", year: 2023,
-      organisation: "BMW et BMW Motorrad", location: "La Rochelle", title: { fr: "Stage", en: "Internship" } },
+      organisation: "BMW / BMW Motorrad", location: "La Rochelle", title: { fr: "Stage", en: "Internship" } },
     { id: "tlc-2024", confirmed: false, kind: "internship", year: 2024,
       organisation: "The Lifestyle Company", location: null, title: { fr: "Stage", en: "Internship" } }
   ],

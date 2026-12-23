@@ -4,7 +4,7 @@
 //   * stickers on the furniture (the shared sticker atlas: shop slang and décor nods to Adam's projects) and hand-written notes taped to
 //     the counter (cells of the shop-fit atlas, localized);
 //   * the boss's personal objects, each with a short story (pick kind "story", texts in src/core/i18n.js "story.<id>.*"): the old cash
-//     register (baked: an invisible pick box), his Walkman with orange foam headphones, the photo pinned behind the counter, the orders
+//     register (baked: an invisible pick box), his personal cassette stereo with orange foam headphones, the photo pinned behind the counter, the orders
 //     notebook, and an easter egg: a home-made "Winehouse" cassette tucked in the tape shelf (a nod to Adam's album, labelled as décor).
 // Draw cost: the cases, stickers and notes join the static batch (1 draw for the cases, 0 for the rest: they share existing materials);
 // each story object is one small mesh sharing one material (4 draws), the register box is never drawn.
@@ -158,7 +158,7 @@ function drawStoryAtlas(lang) {
   const fr = lang === "fr";
   g.fillStyle = "#777"; g.fillRect(0, 0, SA.W, SA.H);
   SWATCH_HEX.forEach((hex, i) => { g.fillStyle = hex; g.fillRect(i * 32, 0, 32, 32); });
-  // Walkman lid seen from above: brushed blue-grey body, the tape window with its reels, the transport keys, a small "auto reverse" line
+  // the cassette stereo's lid seen from above: brushed blue-grey body, the tape window with its reels, the transport keys, a small "auto reverse" line
   {
     const [x, y, w, h] = REG.walkman;
     const grad = g.createLinearGradient(x, y, x + w, y + h); grad.addColorStop(0, "#5f6f86"); grad.addColorStop(1, "#3f4a5c");
@@ -170,7 +170,7 @@ function drawStoryAtlas(lang) {
     for (const fx of [.26, .56]) { g.fillStyle = "#0d0f12"; g.beginPath(); g.arc(x + w * fx, y + h * .58, h * .11, 0, PI * 2); g.fill(); g.fillStyle = "#cfc8b8"; g.beginPath(); g.arc(x + w * fx, y + h * .58, h * .05, 0, PI * 2); g.fill(); }
     drawMarker(g, fr ? "FACE B" : "SIDE B", x + w * .41, y + h * .37, { px: h * .1, color: "#1f3fae", seed: 4 });
     ["#d9d9d9", "#d9d9d9", "#e8443a", "#d9d9d9"].forEach((col, k) => { g.fillStyle = col; g.fillRect(x + w * .78, y + h * (.16 + k * .16), w * .14, h * .11); });
-    g.fillStyle = "#c9ced6"; g.font = `700 ${Math.round(h * .07)}px ${FONT.mono}`; g.textBaseline = "alphabetic"; g.fillText("AUTO REVERSE · DOLBY B", x + w * .1, y + h * .92);
+    g.fillStyle = "#c9ced6"; g.font = `700 ${Math.round(h * .07)}px ${FONT.mono}`; g.textBaseline = "alphabetic"; g.fillText("AUTO REVERSE · NR ON", x + w * .1, y + h * .92);
   }
   // the photo pinned behind the counter: the shopfront on a sunny morning, faded colour print with a white border and a date stamp
   const photo = ([x, y, w, h], seed, stamp) => {
@@ -323,7 +323,7 @@ export function buildDressing(ctx, { atlas, projects, categories }) {
     out.stories.push(root);
   }
 
-  // the boss's Walkman and his orange foam headphones, next to the CV folder
+  // the boss's cassette stereo and his orange foam headphones, next to the CV folder
   {
     const parts = [];
     parts.push(place(painted(new THREE.BoxGeometry(.112, .03, .082), SWATCH.grey, { face: 2, region: REG.walkman }), [0, .015, 0]));
