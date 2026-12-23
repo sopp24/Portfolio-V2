@@ -3,7 +3,7 @@
 The handover document. For each part of the brief's closing sections (§24 to §29): what was asked, its status, and the evidence (a
 file, a test, a check or a measured run). The last section lists exactly what the owner still has to provide and where it goes.
 
-Evidence was gathered on the final state of phase 22 (December 2026) in headless Chromium on a software renderer (SwiftShader),
+Evidence was gathered on the final state of phase 23 (December 2026) in headless Chromium on a software renderer (SwiftShader),
 through the dev server. "Headless" results say nothing about frame rate on real hardware, real phones, screen readers or listening.
 
 **Status words.**
@@ -158,11 +158,11 @@ where it landed (`docs/ART_DIRECTION.md`, `docs/PERFORMANCE.md`, `docs/CHARACTER
 | §23 Tone of voice | done | the site says "tu" in French everywhere, generated pages included; the shopkeeper's register: `docs/SHOPKEEPER.md` "Voice and tone" |
 | §16, §17, §20, §21, §22 | done | `docs/ARCHITECTURE.md` §12 (phase 20 audit) |
 
-## The final run (phase 22)
+## The final run (phase 23)
 
 | Check | Result |
 | --- | --- |
-| `npm test` | 195 passed, 0 failed |
+| `npm test` | 208 passed, 0 failed |
 | `npm run check` | OK, 0 warnings |
 | `npm run a11y` | 17 / 17 scenarios audited, 0 violations of any impact |
 | UI tours: desktop FR, desktop EN, phone | 0 console errors |
@@ -170,15 +170,15 @@ where it landed (`docs/ART_DIRECTION.md`, `docs/PERFORMANCE.md`, `docs/CHARACTER
 | Sound opt-in | 54 / 54 passed, 0 failed |
 | Language switch with a record in hand | 12 passed, 0 failed |
 | Keyboard browsing of the fixed view | 15 / 15 (desktop FR), 16 / 16 (EN, reduced motion), 15 / 15 (phone) |
-| Interaction fuzzer (`scripts/fuzz.cjs`, phase 22) | about 30 seeded runs over desktop / phone, FR / EN, low / medium, bursts included: 3 bugs found and fixed (`docs/ACCESSIBILITY_PERFORMANCE.md` §1.10), then 0 invariant failures, 0 errors |
+| Interaction fuzzer (`npm run fuzz`, `scripts/fuzz.cjs`, phases 22–23) | about 50 seeded runs over desktop / phone, FR / EN, low / medium, bursts, desktop walking, the 2D collection and the text version included: 5 bugs found and fixed (`docs/ACCESSIBILITY_PERFORMANCE.md` §1.10), then 0 invariant failures, 0 errors |
 | See-through seams (`npm run seams`, low) | 34 spots × 24 views: 0 views over the limit, worst 59 px |
 | Loads: low, medium, high, procedural, 2D, rare modes (`chars=3d`, visual harness) | 0 console errors, 0 CSP refusals |
 | Fault injection: missing GLB, lightmap or JSON; offline; hidden tab; rotation | all passed |
 | CSP probe | 0 violations everywhere (see criterion 30) |
 | Crispness (medium, high) | all views pass |
 | Lighthouse 12 (phase 21): `index.html` (low), `texte.html`, `text.html` | accessibility 100, best practices 100, SEO 100 each |
-| First-visit bytes (25 s, decoded) | low **3.73 MB** (budget 3.95); medium **4.16 MB** (budget 4.6): the shopkeeper's chores and gestures are a second drawing fetched once inside the shop (`docs/CHARACTERS.md`) |
-| Load time, Fast 3G + 4× CPU (phase 23, HTTP/1.1) | 3D ready in 18.8–19.4 s on the phone (low), 18.4–19.9 s on desktop `?quality=low` (22.7–22.9 s at phase 21); 16.2–18.2 s over HTTP/2; 2 419 KB transferred (phone) |
+| First-visit bytes (25 s, decoded) | low **3.61 MB** (budget 3.95); medium **4.03–4.43 MB** (budget 4.6; the cast's drawings now fall inside the 25 s window since the intro is ready sooner): font subsets (`npm run fonts`), the shopkeeper's chores and gestures a second drawing fetched once inside the shop (`docs/CHARACTERS.md`) |
+| Load time, Fast 3G + 4× CPU (phase 23, HTTP/1.1) | 3D ready in 16.7–17.6 s on the phone (low) and 16.8 s on desktop `?quality=low` with the font subsets (18.4–19.9 s without them; 22.7–22.9 s at phase 21); 16.2–18.2 s over HTTP/2; 2 419 KB transferred (phone) |
 
 ## What the owner must provide
 
