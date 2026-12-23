@@ -100,7 +100,7 @@ Phase 16 (§17): **WebP textures, a gzipped GLB, interior placeholders, a hand-d
 - `INTERIOR_TEXTURES` are also packed as 128 px tiles into `tex/interior-ph.webp` (6 columns, ~26 KB; `placeholder_manifest()` →
   `shop.json textures.placeholder`): the runtime draws the inside from these first and swaps the full maps in when they arrive
   (`src/scene/prefetch.js shopFiles` `deferred`). Normal and roughness maps start flat.
-- `bake.mjs` gzips the packed GLB (`shop.glb.gz`, level 9, `shop.json glbGzip`: 521 → 301 KB; GitHub Pages does not compress `.glb`).
+- `bake.mjs` gzips the packed GLB (`shop.glb.gz`, level 9, `shop.json glbGzip`: 518 → 291 KB; GitHub Pages does not compress `.glb`).
   The runtime inflates it with `DecompressionStream` and falls back to `shop.glb` without it. gltfpack now quantises positions on 16
   bits (`-vp 16`): it uses one grid for the whole scene, ~70 m wide with the street, and at 14 bits (~4 mm) the 2 mm gaps between a
   poster and its paper backing, or a flyer and the wall, survived or not depending on the scene's bounds (the wobble moved them: the
@@ -111,8 +111,10 @@ Phase 16 (§17): **WebP textures, a gzipped GLB, interior placeholders, a hand-d
   metal (4-6 mm, λ 2.6-3 m, split every 1.2-1.4 m), the storefront's frames, paint, stone and iron (4 mm, λ 3 m) and the facades
   across the street (2 cm, λ 4.5 m); not to the walls, floor and ceiling (their cells meet in T-junctions a wobble would open), nor to
   the colliders or anchors (the walk is unchanged). The vertical component fades to 0 within 6 cm of the floor (feet stay on the
-  ground); `pins` keep what touches a wall or the ceiling on it (within 1.5 cm, only the wobble along the plane). `SHOP_WOBBLE=0`
-  builds without it. Cost: 3,007 vertices, 24.9k → 29.6k triangles in the GLB (+52 KB gzipped; splitting every 0.3 m doubled the
+  ground); `pins` keep what touches a wall or the ceiling on it (within 1.5 cm, only the wobble along the plane). Inside, `axes=(0, 1, 0)`
+  (up and down only: no face moves toward the camera through the runtime labels, cards and covers in front of it) and `calm=` the four
+  walls (no wobble within 10 cm of a wall, full from 25 cm: wall runs, ledges, frames, racks). `SHOP_WOBBLE=0`
+  builds without it. Cost: 3,007 vertices, 24.9k → 29.6k triangles in the GLB (+42 KB gzipped; splitting every 0.3 m doubled the
   triangles and cost +108 KB), and a full re-bake (the lightmaps follow the new geometry: ~18 min on 4 cores).
 
 Options of `build_shop.py` (after `--`): `--lightmap 2048|1024` (the interior atlas; the exterior one is half of it unless

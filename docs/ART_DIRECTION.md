@@ -640,9 +640,12 @@ is calm at rest and slightly livelier in motion; low has no filter (painted text
 1. **Long edges drawn by hand** (`scripts/blender/shoplib.py hand_wobble`, `build_shop.py`): the beams, trims, shelves, crates, counter,
    wall runs, the storefront's frames and cornice and the facades across the street are split along their long edges and bent by a slow
    3D field, like a line drawn freehand over a few metres: 4-6 mm inside (wavelength 2.6-3 m), 4 mm on the storefront, 2 cm on the
-   facades across the street. Drawn, not broken: what touches a wall or the ceiling stays on it (the posters, frames and shelves fixed
-   to the walls are not crossed), nothing lifts off the floor, the colliders and anchors do not move (the walk is unchanged). The
-   lightmaps are re-baked on the new geometry. Walls, floor and ceiling stay straight (their cells meet in T-junctions).
+   facades across the street. Drawn, not broken: inside, the field only moves things up and down (the horizontal members bend; no
+   face comes toward the camera through the category labels, cards and covers placed in front of it at runtime: a first version let
+   the island's front rail cross its labels) and fades out within 10-25 cm of the walls (the wall runs, ledges under the covers, poster
+   frames, the apps rack and the about corner stay as they were); what touches the ceiling stays on it, nothing lifts off the floor,
+   the colliders and anchors do not move (the walk is unchanged). The lightmaps are re-baked on the new geometry. Walls, floor and
+   ceiling stay straight (their cells meet in T-junctions).
 2. **Calmer plaster near the eye** (`brush.py` `plaster`): broader, softer, glazed strokes (80 / 44 / 22 px layers, 75 % opacity) with
    less value and warm / cool spread, a stronger underpainting; it no longer reads busy or dappled at close range (the wall behind the
    long crate run), closer to the calm pier plaster. The stains stay as accents.

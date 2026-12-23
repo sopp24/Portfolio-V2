@@ -1059,10 +1059,12 @@ def build_scene():
     # ------------------------------------------------------------------------- phase 16: hand-drawn wobble on long straight edges
     # (beams, trims, crates, shelves, counter, the storefront's frames and cornice, the facades across the street; not the walls, floor
     # and ceiling: their cells meet in T-junctions that a wobble would open). Drawn, not broken: a few millimetres inside, ~2 cm far away.
+    # Inside, only up and down (horizontal members bend; no face moves toward the camera through the category labels, cards and covers
+    # placed in front of it at runtime: the island's rail crossed its labels) and not near the walls (wall runs, ledges, frames, racks).
     wob = 0
     walls = ((0, x0), (0, x1), (2, zb), (2, zf), (1, H))     # (what touches the walls and the ceiling stays on them: shoplib.hand_wobble pins)
-    for builder, mats, kw in () if os.environ.get("SHOP_WOBBLE") == "0" else ((B, ("wood", "pegboard", "cardboard", "metal_black"), dict(amp=.004, wavelength=2.6, max_edge=1.2, seed=161, pins=walls)),
-                              (B, ("wood_dark",), dict(amp=.006, wavelength=3.0, max_edge=1.4, seed=162, pins=walls)),
+    for builder, mats, kw in () if os.environ.get("SHOP_WOBBLE") == "0" else ((B, ("wood", "pegboard", "cardboard", "metal_black"), dict(amp=.004, wavelength=2.6, max_edge=1.2, seed=161, pins=walls, axes=(0, 1, 0), vertical=1, calm=walls[:4])),
+                              (B, ("wood_dark",), dict(amp=.006, wavelength=3.0, max_edge=1.4, seed=162, pins=walls, axes=(0, 1, 0), vertical=1, calm=walls[:4])),
                               (X, ("x_frame", "x_paint", "x_paint_red", "x_stone", "x_iron"), dict(amp=.004, wavelength=3.0, max_edge=1.4, seed=163)),
                               (XF, tuple(XF.parts), dict(amp=.02, wavelength=4.5, max_edge=2.0, seed=164, vertical=.7))):
         for m in mats:

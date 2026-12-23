@@ -634,14 +634,18 @@ def scale_uv_islands(obj, uv_name, face_factor):
     return len(islands)
 
 
-def hand_wobble(part, amp=.004, wavelength=1.1, max_edge=.3, seed=0, floor_y=0.0, vertical=.5, pins=(), pin_tol=.015):
+def hand_wobble(part, amp=.004, wavelength=1.1, max_edge=.3, seed=0, floor_y=0.0, vertical=.5, pins=(), pin_tol=.015, axes=(1, 1, 1),
+                calm=(), calm_near=.1, calm_far=.25):
     """Phase 16: a hand-drawn wobble on long straight edges. Edges longer than `max_edge` get extra vertices (shared edges stay welded:
     the new points are shared too), then every vertex moves by one smooth 3D field of `amp` metres (a few sines of `wavelength` and
     longer, a fixed seed): the same field everywhere, so parts that touch keep touching and coincident corners stay together. Vertical
     motion is `vertical` x the horizontal one and fades out at the floor (no furniture lifts off it). Colliders and anchors are not
     geometry and do not move. `pins`: planes ((axis, value), e.g. the room's walls and ceiling) that what touches them stays on: within
     `pin_tol` of one, a vertex keeps only the wobble along the plane (the runtime posters, frames and shelves fixed a few millimetres off
-    a wall would otherwise be crossed by a wall run that drifted off it)."""
+    a wall would otherwise be crossed by a wall run that drifted off it). `axes`: a weight per axis (the inside uses (0, 1, 0): horizontal
+    members bend up and down, no face moves toward the camera through the labels, cards and covers placed in front of it at runtime).
+    `calm`: planes ((axis, value)) near which the wobble fades out (none within `calm_near`, full from `calm_far`): the walls, where the
+    wall runs, ledges, frames and racks carry the runtime covers, posters and cards."""
     if not part.faces:
         return 0
     V = [np.asarray(v, dtype=np.float64) for v in part.verts]
@@ -691,6 +695,11 @@ def hand_wobble(part, amp=.004, wavelength=1.1, max_edge=.3, seed=0, floor_y=0.0
     D[:, 1] *= vertical * lift * lift * (3 - 2 * lift)
     for axis, value in pins:
         D[np.abs(P[:, axis] - value) < pin_tol, axis] = 0
+    D *= np.asarray(axes, dtype=np.float64)
+    if calm:
+        dist = np.min(np.stack([np.abs(P[:, axis] - value) for axis, value in calm]), axis=0)
+        k = np.clip((dist - calm_near) / (calm_far - calm_near), 0, 1)
+        D *= (k * k * (3 - 2 * k))[:, None]
     P = P + D
     part.verts = [tuple(map(float, p)) for p in P]
     part.faces, part.uvs, part.normals = new_faces, new_uvs, new_normals

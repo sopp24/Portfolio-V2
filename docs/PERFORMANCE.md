@@ -336,9 +336,9 @@ High over medium: MSAA x4, half-resolution GTAO contact shadows, planar floor re
 The goal: the 3D shop ready in at most 20 s on Chrome "Fast 3G" + 4x CPU, desktop and phone (27-29 s in phase 15).
 
 - **Fewer bytes on the critical path.** Shop textures and the sky in WebP (quality per file matched to the JPEG it replaces, 80-90;
-  `scripts/blender/README.md`): the baked shop goes from 2.27 to 1.63 MB on medium / high and from 1.38 MB to 1020 KB on low. The GLB is
-  also shipped gzipped (`shop.glb.gz`, inflated with `DecompressionStream`; GitHub Pages does not compress `.glb`): 301 KB instead of
-  521 KB (it carries the phase-16 drawn edges and 16-bit positions; phase 15's GLB was 444 KB raw).
+  `scripts/blender/README.md`): the baked shop goes from 2.27 to 1.62 MB on medium / high and from 1.38 MB to 1015 KB on low. The GLB is
+  also shipped gzipped (`shop.glb.gz`, inflated with `DecompressionStream`; GitHub Pages does not compress `.glb`): 291 KB instead of
+  518 KB (it carries the phase-16 drawn edges and 16-bit positions; phase 15's GLB was 444 KB raw).
 - **The interior after the first frame.** The closed shopfront needs the street, the storefront and the sky; the interior's maps are
   drawn first from a 26 KB sheet of 128 px tiles (`tex/interior-ph.webp`) and swapped for the full maps once the first frame's files are in
   (`prefetch.js shopFiles().deferred`, `shop.js`), one per idle task with its upload, the frame governor skipping the frames after each
