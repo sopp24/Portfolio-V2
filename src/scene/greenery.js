@@ -3,7 +3,7 @@
 // painted in scripts/blender/decor_sprites.py (assets/sprites/decor/). Two layers, inside and outside (the outside one joins the street
 // meshes that are skipped when the storefront is out of view); two draw calls each (cards + their shadows).
 import { createPaperCards, loadPaperAtlas } from "./paper.js";
-import { ROOM } from "./layout.js";
+import { ROOM, FRONT } from "./layout.js";
 
 const BASE = new URL("../../assets/sprites/decor/", import.meta.url);
 const Y = (deg) => deg * Math.PI / 180;
@@ -32,6 +32,8 @@ function insideCards() {
     { frame: "hanging", position: [-1.87, 3.08, zf - .45], height: .82, mode: "turn", sway: .03, shadow: "none", tint: SUNLIT_IN, flip: true },
     { frame: "hanging", position: [-3.32, 3.08, zf - .42], height: .78, mode: "turn", sway: .03, shadow: "none", tint: SUNLIT_IN },
     { frame: "hanging", position: [3.2, 3.08, zf - .42], height: .8, mode: "turn", sway: .03, shadow: "none", tint: SUNLIT_IN },
+    // a small one just inside the door, in its transom (seen from the street at the intro), catching the draught (buildGreenery: DOOR_BREEZE)
+    { frame: "hanging", position: [.22, 3.1, zf - .3], height: .58, mode: "turn", sway: .05, speed: .8, shadow: "none", tint: SUNLIT_IN, flip: true },
     // ivy trailing along the top of the side walls, above the frames (bottom ~2.92 m: the frames and the plaque stop at ~2.8) and clear of
     // the SOPP AGENTS rack and its sign (right wall, z .64 .. 3.26) (drop shadow on the plaster)
     ...[-2.2, -.6, 1.0, 2.6].map((z, i) => ({ frame: "garland", position: [ROOM.x0 + .025, 3.15, z], height: .23, yaw: Y(90), sway: .006, flip: i % 2 === 1, shadowOffset: [.05, -.05, -.018], tint: SHADE_IN })),
@@ -130,7 +132,9 @@ function outsideCards() {
 /** Loads the decor atlas and builds both layers. `exterior`: false for the procedural shop (no baked street to dress). */
 export async function buildGreenery({ quality, exterior = true }) {
   const atlas = await loadPaperAtlas(BASE, { low: quality.id === "low", anisotropy: Math.min(4, quality.anisotropy || 1) });
-  const inside = createPaperCards(atlas, insideCards(), { name: "greenery-inside" });
+  // the open door lets the street's breeze in: the cards within ~1.6 m of it catch its gusts (the inside is still otherwise)
+  const DOOR_BREEZE = { x: (FRONT.door.x0 + FRONT.door.x1) / 2, z: ROOM.zFront, radius: 1.6, strength: .9 };
+  const inside = createPaperCards(atlas, insideCards(), { name: "greenery-inside", breeze: DOOR_BREEZE });
   const outside = exterior ? createPaperCards(atlas, outsideCards(), { name: "greenery-outside", wind: 1 }) : null;   // (wind: the street's breeze)
   return {
     inside, outside,

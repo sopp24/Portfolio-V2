@@ -26,7 +26,8 @@
 //           shadowOffset: [x, y, z],    drop shadow offset in the card's own frame (x right, y up, z out of the card; default [.05,-.04,-.03])
 //           shadowSize: [w, d] }        ground ellipse size in metres (default: .9 x card width, .35 x card width)
 // Options: { name, shadowAlpha (.3), shadowColor, noInk (true: the cards write the postfx mask "no ink, no smoothing": the paper edge is
-//            their line) }
+//            their line), wind (0..1: the street's gusts on every card), breeze ({ x, z, radius, strength }: the gusts on the cards near a
+//            point only, e.g. the draught at an open door) }
 import * as THREE from "three";
 
 const VERT = /* glsl */`
@@ -37,6 +38,7 @@ attribute vec4 aSway;     // amplitude, phase, speed, mode (0 fixed, 1 billboard
 attribute vec4 aTint;     // rgb tint, pivot (0 bottom, 1 top, .5 centre)
 uniform float uTime;
 uniform float uWind;      // the street's breeze (0 indoors): gusts travelling down the street, coming and going
+uniform vec4 uBreeze;     // a local draught (the open door): centre x, z, reach (m), strength; the cards within it catch the gusts too
 varying vec2 vUv;
 varying vec3 vTint;
 varying float vMove;
@@ -52,7 +54,8 @@ void main() {
   vec3 io = instanceMatrix[3].xyz;
   float gust = .5 + .5 * sin(dot(io.xz, vec2(.31, .17)) - uTime * .8);
   gust *= .6 + .4 * sin(uTime * .21 + io.x * .05);
-  s *= 1. + uWind * (2.4 * gust * gust - .3);
+  float wind = uWind + uBreeze.w * (1. - smoothstep(uBreeze.z * .4, uBreeze.z, distance(io.xz, uBreeze.xy)));
+  s *= 1. + wind * (2.4 * gust * gust - .3);
   p.x += s;
   p.z += s * .4;
   if (mode > 1.5 && mode < 2.5) p.x *= .18 + .82 * abs(sin(uTime * 10.5 + aSway.y * 3.));   // wing beat
@@ -135,7 +138,7 @@ function frameOf(atlas, name) {
   return { u0: x / W, v0: 1 - (y + h) / H, du: w / W, dv: h / H, aspect: w / h, pivot: PIVOT[f.pivot] ?? 0 };
 }
 
-function makeMaterial(atlas, shadow, { shadowAlpha, shadowColor, mask, maskMove, wind = 0 }) {
+function makeMaterial(atlas, shadow, { shadowAlpha, shadowColor, mask, maskMove, wind = 0, breeze = null }) {
   return new THREE.ShaderMaterial({
     name: shadow ? "paper-shadow" : "paper-card",
     vertexShader: VERT, fragmentShader: FRAG, fog: true, side: THREE.DoubleSide,
@@ -143,7 +146,8 @@ function makeMaterial(atlas, shadow, { shadowAlpha, shadowColor, mask, maskMove,
     polygonOffset: shadow, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       map: { value: null }, uTime: { value: 0 }, uLevel: { value: 1 }, uShadow: { value: shadow ? shadowAlpha : 0 }, uMask: { value: mask }, uMaskMove: { value: maskMove },
-      uShadowColor: { value: new THREE.Color(...shadowColor) }, uWind: { value: wind }
+      uShadowColor: { value: new THREE.Color(...shadowColor) }, uWind: { value: wind },
+      uBreeze: { value: breeze ? new THREE.Vector4(breeze.x, breeze.z, breeze.radius, breeze.strength ?? 1) : new THREE.Vector4(0, 0, 1, 0) }
     }])
   });
 }
@@ -168,7 +172,7 @@ function instanced(atlas, material, rows) {
 }
 
 /** Builds the cards (and their shadows) of one layer: two InstancedMeshes in `group`. */
-export function createPaperCards(atlas, cards, { name = "paper", shadowAlpha = .3, shadowColor = [.1, .09, .17], noInk = true, wind = 0 } = {}) {
+export function createPaperCards(atlas, cards, { name = "paper", shadowAlpha = .3, shadowColor = [.1, .09, .17], noInk = true, wind = 0, breeze = null } = {}) {
   const rand = mulberry(cards.length * 7919 + 17);
   const cardRows = [], shadowRows = [];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
@@ -205,7 +209,7 @@ export function createPaperCards(atlas, cards, { name = "paper", shadowAlpha = .
   const group = new THREE.Group();
   group.name = name;
   // mask .25 = no ink, no smoothing; .15 = the same, and moving (swaying): the TAA resolve keeps less history there (no ghost trails)
-  const opts = { shadowAlpha, shadowColor, mask: noInk ? .25 : 1, maskMove: noInk ? .15 : 1, wind };
+  const opts = { shadowAlpha, shadowColor, mask: noInk ? .25 : 1, maskMove: noInk ? .15 : 1, wind, breeze };
   const cardMesh = instanced(atlas, makeMaterial(atlas, false, opts), cardRows);
   cardMesh.name = `${name}-cards`;
   cardMesh.renderOrder = 1;

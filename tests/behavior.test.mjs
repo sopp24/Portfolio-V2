@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   createRng, wrapAngle, turnToward, yawOf, inflate, insideBox, segmentHitsBox, segmentClear, buildNavGraph, findPath, pathLength,
-  distToSegment, spotsFromColliders, planVisit, createSpotBook, chooseSpot, createShopper, keeperNext, SHOPPER
+  distToSegment, spotsFromColliders, planVisit, createSpotBook, chooseSpot, createShopper, keeperNext, SHOPPER,
+  createKeeperLife, KEEPER_GESTURES, REACT, createMakeRoom, MAKE_ROOM
 } from "../src/scene/behavior-core.js";
 import { ROOM, CAMERA, SHOPKEEPER_POS } from "../src/scene/layout.js";
 import { pickThrough } from "../src/scene/cutout-logic.js";
@@ -223,7 +224,7 @@ test("the shopkeeper's chores: never twice the same in a row, idle spells betwee
     seen.add(n.act);
     prev = n.act;
   }
-  for (const a of ["idle", "sort", "wipe", "deck"]) assert.ok(seen.has(a), a);
+  for (const a of ["idle", "sort", "wipe", "deck", "sleeve", "needle"]) assert.ok(seen.has(a), a);
 });
 
 // ------------------------------------------------------------------------------------------------ phase 10: talking to the visitor
@@ -335,4 +336,164 @@ test("aim: a customer walking past does not hide the shopkeeper, a stopped one d
   assert.equal(pickThrough(["customer", "project", "shopkeeper"], walking(true, false, false)), 0, "a record between: the passer-by, as before");
   assert.equal(pickThrough(["customer", "project"], walking(true, false)), 0, "only the shopkeeper is seen through a passer-by");
   assert.equal(pickThrough(["project", "shopkeeper"], walking(false, false)), 0);
+});
+
+// ------------------------------------------------------------------------------------------------ phase 18: a living shop
+const DT = 1 / 30;
+test("keeper life: chores and short gestures in turn; every gesture is drawn and ends on the idle drawings", () => {
+  const sheet = JSON.parse(readFileSync(new URL("../assets/sprites/characters/shopkeeper.json", import.meta.url), "utf8"));
+  const drawn = new Set(sheet.frames.map((f) => f.pose));
+  for (const [name, steps] of Object.entries(KEEPER_GESTURES)) {
+    assert.equal(steps[steps.length - 1].pose, null, `${name} hands back to the idle drawings`);
+    for (const st of steps) if (st.pose) assert.ok(drawn.has(st.pose), `${st.pose} is drawn`);
+    assert.ok(steps.reduce((t, x) => t + x.dur, 0) < 4, `${name} is short`);
+  }
+  assert.ok(drawn.has("nod"), "his nod is drawn");
+  const life = createKeeperLife({ rng: createRng(5) });
+  const seen = new Set();
+  let prev = life.state.act, lastReady = true, prevPose = null, changes = 0;
+  for (let t = 0; t < 900; t += DT) {
+    const st = life.update(DT, false);
+    if (st.act !== prev) {
+      changes++;
+      if (KEEPER_GESTURES[prev]) assert.ok(lastReady, `${prev} -> ${st.act}: the gesture ended on a drawing talking can start from`);
+      if (KEEPER_GESTURES[st.act]) assert.equal(st.pose, KEEPER_GESTURES[st.act][0].pose, "a gesture starts at its beginning");
+      prev = st.act;
+    }
+    if (st.pose && prevPose !== st.pose) assert.ok(KEEPER_GESTURES[st.act].some((x) => x.pose === st.pose));
+    lastReady = st.ready; prevPose = st.pose;
+    seen.add(st.act);
+  }
+  for (const a of ["idle", "sort", "wipe", "deck", "sleeve", "needle"]) assert.ok(seen.has(a), a);
+  assert.ok(changes > 60, `the acts come round (${changes} changes in 15 minutes)`);
+});
+
+test("keeper life: E / a tap mid-gesture drops the gesture this very frame; it never resumes halfway", () => {
+  const life = createKeeperLife({ rng: createRng(9) });
+  let caught = 0;
+  for (let t = 0; t < 1200 && caught < 6; t += DT) {
+    const st = life.update(DT, false);
+    if (st.pose) {
+      const was = st.act;
+      const now = life.update(DT, true);                 // busy (greeted, talked to): the very next update
+      assert.equal(now.pose, null); assert.equal(now.act, "idle"); assert.ok(now.ready, "ready to talk at once");
+      for (let i = 0; i < 90; i++) assert.equal(life.update(DT, true).pose, null, "held on the idle drawings while busy");
+      // back to his business: an idle spell first, then a fresh act from its start
+      let resumed = null;
+      for (let i = 0; i < 30 * 30 && !resumed; i++) { const s2 = life.update(DT, false); if (s2.act !== "idle") resumed = { act: s2.act, t: s2.t, pose: s2.pose }; }
+      assert.ok(resumed, `he goes back to work after ${was}`);
+      assert.ok(resumed.t < 0.05, "from the beginning of the act");
+      if (KEEPER_GESTURES[resumed.act]) assert.equal(resumed.pose, KEEPER_GESTURES[resumed.act][0].pose);
+      caught++;
+    }
+  }
+  assert.ok(caught >= 4, `interrupted ${caught} gestures`);
+  // interrupt() itself: the same, without an update
+  const l2 = createKeeperLife({ rng: createRng(3) });
+  for (let t = 0; t < 600 && !l2.state.pose; t += DT) l2.update(DT, false);
+  assert.ok(l2.state.pose);
+  const before = l2.state.interrupted;
+  l2.interrupt();
+  assert.equal(l2.state.pose, null); assert.ok(l2.state.ready); assert.equal(l2.state.interrupted, before + 1);
+});
+
+test("keeper reactions: only within his view and reach, rate-limited, nods never under reduced motion", () => {
+  const life = createKeeperLife({ rng: createRng(4) });
+  const tick = (s, busy = false) => { for (let t = 0; t < s; t += DT) life.update(DT, busy); };
+  assert.equal(life.react("pull", { inView: false, dist: 3 }), false, "out of view");
+  assert.equal(life.react("pull", { inView: true, dist: REACT.far + 1 }), false, "too far");
+  assert.equal(life.react("shout", { inView: true, dist: 3 }), false, "unknown event");
+  assert.equal(life.react("pull", { inView: true, dist: 3 }), true);
+  assert.ok(life.state.look > 0, "he looks over");
+  life.update(DT, false);
+  assert.equal(life.state.pose, null); assert.ok(life.state.ready);
+  tick(2.5);
+  assert.equal(life.state.look, 0, "a short look");
+  assert.equal(life.react("pull", { inView: true, dist: 3 }), false, "not again so soon");
+  tick(4);
+  assert.equal(life.react("back", { inView: true, dist: 3 }), true, "putting it back: a short look");
+  assert.ok(life.state.look <= REACT.back.hold[1]);
+  tick(1.5);
+  assert.equal(life.react("back", { inView: true, dist: 3 }), false);
+  // at most `perWindow` a minute, whatever the spacing
+  let yes = 0;
+  const l2 = createKeeperLife({ rng: createRng(8) });
+  for (let t = 0; t < 120; t += DT) { l2.update(DT, false); if (Math.abs((t % 6.5)) < DT && l2.react(Math.round(t / 6.5) % 2 ? "back" : "pull", { inView: true, dist: 2 })) yes++; }
+  assert.ok(yes <= REACT.perWindow * 2 && yes >= 2, `${yes} reactions in two minutes`);
+  // busy (talking to him): the look is dropped
+  const l3 = createKeeperLife({ rng: createRng(2) });
+  l3.react("pull", { inView: true, dist: 2 });
+  l3.update(DT, true);
+  assert.equal(l3.state.look, 0);
+  // nods: sometimes on a pull from close, never on a put-back, never under reduced motion, never from afar
+  let nods = 0, reducedNods = 0, farNods = 0, backNods = 0;
+  for (let seed = 1; seed < 80; seed++) {
+    const run = (kind, opts) => { const l = createKeeperLife({ rng: createRng(seed) }); l.react(kind, opts); let n = 0; for (let t = 0; t < 2.5; t += DT) if (l.update(DT, false).nod) n++; return n > 0 ? 1 : 0; };
+    nods += run("pull", { inView: true, dist: 3 });
+    reducedNods += run("pull", { inView: true, dist: 3, reduced: true });
+    farNods += run("pull", { inView: true, dist: REACT.nodWithin + 1 });
+    backNods += run("back", { inView: true, dist: 3 });
+  }
+  assert.ok(nods > 15 && nods < 65, `some pulls get a nod (${nods}/79)`);
+  assert.equal(reducedNods, 0); assert.equal(farNods, 0); assert.equal(backNods, 0);
+});
+
+test("make room: a customer at a rack steps aside a little from the visitor who walks right up, and back once they have gone", () => {
+  const free = () => true;
+  const room = createMakeRoom();
+  const at = { x: 0, z: 0, yaw: 0 };                     // facing +z: the rack runs along x
+  const visitor = { x: 0.25, z: 0.45 };                  // right up to it, a little to its +x side
+  let s;
+  for (let t = 0; t < 2; t += DT) s = room.update(DT, visitor, at.x, at.z, at.yaw, free);
+  assert.ok(s.on, "steps aside");
+  assert.ok(Math.abs(Math.hypot(s.x, s.z) - MAKE_ROOM.step) < 1e-6, `by ${MAKE_ROOM.step} m (${Math.hypot(s.x, s.z).toFixed(3)})`);
+  assert.ok(s.x < 0 && Math.abs(s.z) < 1e-9, "along the rack, away from the visitor");
+  for (let t = 0; t < 1; t += DT) s = room.update(DT, { x: 3, z: 3 }, at.x, at.z, at.yaw, free);
+  assert.ok(s.on, "waits a moment before going back");
+  for (let t = 0; t < 3; t += DT) s = room.update(DT, { x: 3, z: 3 }, at.x, at.z, at.yaw, free);
+  assert.ok(!s.on && Math.hypot(s.x, s.z) < 1e-6, "back at its rack");
+  // cooldown: the visitor comes straight back: not again at once
+  for (let t = 0; t < 2; t += DT) s = room.update(DT, visitor, at.x, at.z, at.yaw, free);
+  assert.ok(!s.on, "not again so soon");
+  // its speed is a step's, never a jump
+  const r2 = createMakeRoom();
+  let last = 0, maxStep = 0;
+  for (let t = 0; t < 2; t += DT) { const q = r2.update(DT, visitor, 0, 0, 0, free); const d = Math.hypot(q.x, q.z); maxStep = Math.max(maxStep, Math.abs(d - last)); last = d; }
+  assert.ok(maxStep <= MAKE_ROOM.speed * DT + 1e-9);
+  // a box on the side away from the visitor: never a step towards them; straight in front, either side will do
+  const r3 = createMakeRoom();
+  for (let t = 0; t < 2; t += DT) s = r3.update(DT, visitor, 0, 0, 0, (x) => x > 0);
+  assert.ok(!s.on && s.x === 0, "never steps towards the visitor");
+  const r3b = createMakeRoom();
+  for (let t = 0; t < 2; t += DT) s = r3b.update(DT, { x: 0, z: 0.45 }, 0, 0, 0, (x) => x < 0);
+  assert.ok(s.on && s.x < 0, "the other side when one is blocked");
+  const r4 = createMakeRoom();
+  for (let t = 0; t < 2; t += DT) s = r4.update(DT, visitor, 0, 0, 0, () => false);
+  assert.ok(!s.on && s.x === 0 && s.z === 0, "boxed in: stays put");
+  // under reduced motion: never
+  const r5 = createMakeRoom();
+  for (let t = 0; t < 2; t += DT) s = r5.update(DT, visitor, 0, 0, 0, free, true);
+  assert.ok(!s.on && s.x === 0 && s.z === 0);
+  // a passing visitor (not lingering) does not make it move
+  const r6 = createMakeRoom();
+  for (let t = 0; t < 0.3; t += DT) s = r6.update(DT, visitor, 0, 0, 0, free);
+  for (let t = 0; t < 1; t += DT) s = r6.update(DT, { x: 2, z: 2 }, 0, 0, 0, free);
+  assert.ok(!s.on);
+});
+
+test("make room in the shop: a regular at its rack moves aside on the floor, never into furniture, and carries on", () => {
+  const book = createSpotBook();
+  const spot = SPOTS.find((s) => s.id.startsWith("left")) || SPOTS[0];
+  const A = createShopper({ id: "A", graph: GRAPH, spots: SPOTS, book, rng: createRng(11), x: spot.x, z: spot.z, firstSpot: spot });
+  const visitor = { x: spot.x + Math.sin(spot.yaw) * 0.5 + Math.cos(spot.yaw) * 0.15, z: spot.z + Math.cos(spot.yaw) * 0.5 - Math.sin(spot.yaw) * 0.15 };
+  let moved = 0;
+  for (let t = 0; t < 3; t += DT) {
+    const st = A.update(DT, { player: visitor, others: [] });
+    if (st.mode !== "act") break;
+    moved = Math.max(moved, Math.hypot(st.x - spot.x, st.z - spot.z));
+    assert.ok(freeOf(st.x, st.z, 0.1), `stays off the furniture (${st.x.toFixed(2)}, ${st.z.toFixed(2)})`);
+  }
+  assert.ok(moved > 0.2 && A.room.count === 1, `it made room (${moved.toFixed(2)} m)`);
+  const calm = createShopper({ id: "C", graph: GRAPH, spots: SPOTS, book: createSpotBook(), rng: createRng(11), x: spot.x, z: spot.z, firstSpot: spot });
+  for (let t = 0; t < 3; t += DT) { const st = calm.update(DT, { player: visitor, others: [], calm: true }); if (st.mode === "act") assert.ok(Math.hypot(st.x - spot.x, st.z - spot.z) < 0.05 || st.act === "look", "no step aside under reduced motion"); }
 });

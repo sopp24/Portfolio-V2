@@ -10,6 +10,7 @@
 // is lit by the sky (and a warm bounce), plus a little contact darkening in the corners and a light aerial haze with distance.
 import * as THREE from "three";
 import { createCanvas, rng } from "./util.js";
+import { CLOUD_SHADOW } from "./sky.js";
 
 const VERT = /* glsl */`
 varying vec3 vWorld;
@@ -24,6 +25,7 @@ uniform sampler2D tFacades, tBrick, tPave, tSky, tTree, tProps;
 uniform float uHasSky, uZb, uHb, uExposure;
 uniform vec3 uSun, uSunCol, uSkyCol, uBounce;
 varying vec3 vWorld;
+${CLOUD_SHADOW.glsl}
 // the virtual scene (see courtyard.js)
 const float XL = -4.3, HL = 2.5;            // left garden wall (brick), x and height
 const float XR = 3.6, HR = 6.0;             // right: the neighbour's extension (render)
@@ -158,8 +160,9 @@ void main() {
     float yAt = p.y + s * uSun.y;
     float lit = smoothstep( uHb - 0.5, uHb + 0.5, yAt );
     if ( id == 5 ) lit *= 0.55 + 0.45 * vnoise( p.xy * 2.3 );   // dappled crown
+    vec3 sunCol = uSunCol * cloudTint( cloudShade( p ) );       // the street's drifting cloud shadows (sky.js)
     vec3 amb = uSkyCol * ( 0.55 + 0.45 * n.y ) + uBounce * ( 0.55 + 0.45 * ( 1.0 - abs( n.y ) ) );
-    col = alb * ( uSunCol * ndl * lit + amb * ao ) * uExposure;
+    col = alb * ( sunCol * ndl * lit + amb * ao ) * uExposure;
     // aerial haze toward the far facades
     col = mix( col, skyAt( normalize( vec3( rd.x, 0.05, rd.z ) ) ) * uExposure * 0.9, 1.0 - exp( -tb / 140.0 ) );
   }
@@ -251,7 +254,8 @@ export function installCourtyard(mesh, { window: w, zBack, textures, owned = [] 
       uSun: { value: sunTravel.clone().negate() },
       uSunCol: { value: new THREE.Color(1.0, 0.74, 0.45).multiplyScalar(2.0) },
       uSkyCol: { value: new THREE.Color(0.42, 0.5, 0.64).multiplyScalar(1.1) },
-      uBounce: { value: new THREE.Color(0.66, 0.5, 0.34).multiplyScalar(0.4) }
+      uBounce: { value: new THREE.Color(0.66, 0.5, 0.34).multiplyScalar(0.4) },
+      ...CLOUD_SHADOW.uniforms
     },
     fog: false
   });

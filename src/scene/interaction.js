@@ -388,12 +388,22 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
     onHold?.(hold);
   }
 
+  // phase 18: the shop sees the visitor's records come out of their bins and go back (people.js: the shopkeeper looks over); the window event
+  // "sidea:record" { action: "pull" | "back", x, z } (the bin's place on the floor)
+  const recordAt = new THREE.Vector3();
+  function tellShop(action, root) {
+    try {
+      recordAt.copy(root.userData.home.position);
+      root.parent?.localToWorld(recordAt);
+      globalThis.dispatchEvent?.(new CustomEvent("sidea:record", { detail: { action, x: recordAt.x, z: recordAt.z } }));
+    } catch { /* no DOM (tests) */ }
+  }
   function onMachineEvent(name) {
     const h = held;
     const rec = !!h.record;
     switch (name) {
       case "take": onSound(rec ? "crate-flip" : "click"); break;
-      case "lifted": if (rec) onSound("vinyl-pull"); break;
+      case "lifted": if (rec) { onSound("vinyl-pull"); tellShop("pull", h.root); } break;
       case "in-hand":
         h.settle = reducedMotion ? 0 : 1;
         // a sharper verso for the record in hand (drawn after it has landed, so the flight never hitches)
@@ -419,7 +429,7 @@ export function createInteraction({ scene, camera, canvas, pickRoots, records, a
           h.record.frontMat.emissive.setScalar(0); h.record.backMat.emissive.setScalar(0);
         }
         h.nudge?.reset();
-        if (rec) onSound("sleeve-rustle");
+        if (rec) { onSound("sleeve-rustle"); tellShop("back", root); }
         // the landing: a short tactile settle in the slot (the hover loop plays it; not under reduced motion)
         root.userData.hover = 0;
         root.userData.settleT = reducedMotion || !rec ? 0 : SETTLE;

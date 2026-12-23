@@ -139,13 +139,14 @@ test("every sheet (both tiers): frames and patches inside their atlas, the poses
   assert.ok(sk.frames.find((f) => f.pose === "idle0" && f.view === 0).hi.patches.a, "talking mouths on the bust");
 });
 
-// phase 13: + the walk-in's sheet (loaded lazily, once the shop is on screen) and the shopkeeper's serving drawings
-test("payload budget: the drawn cast is <= 1.35 MB at medium / high and <= 560 KB on the low tier", () => {
+// phase 13: + the walk-in's sheet (loaded lazily, once the shop is on screen) and the shopkeeper's serving drawings; phase 18: + his short
+// gestures and nod (the cast's budget raised by 150 KB / 60 KB for them, from 1.32 MB / 528 KB)
+test("payload budget: the drawn cast is <= 1.47 MB at medium / high and <= 588 KB on the low tier", () => {
   const files = readdirSync(DIR);
   const size = (f) => statSync(new URL(f, DIR)).size;
   const low = files.filter((f) => f.includes(".low.")).reduce((s, f) => s + size(f), 0);
   const main = files.filter((f) => !f.includes(".low.")).reduce((s, f) => s + size(f), 0);
-  assert.ok(main <= 1.35 * 1024 * 1024, `medium/high ${(main / 1024).toFixed(0)} KB`);
-  assert.ok(low <= 560 * 1024, `low ${(low / 1024).toFixed(0)} KB`);
+  assert.ok(main <= 1.47 * 1024 * 1024, `medium/high ${(main / 1024).toFixed(0)} KB`);
+  assert.ok(low <= 588 * 1024, `low ${(low / 1024).toFixed(0)} KB`);
   assert.ok(!files.some((f) => f.includes("-wip")), "no trial bakes left");
 });

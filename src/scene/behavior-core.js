@@ -287,7 +287,16 @@ export const SHOPPER = {
 export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, speed = SHOPPER.speed, firstSpot = null, maxVisits = Infinity }) {
   const st = { id, x, z, yaw, act: "stand", phase: 0, mode: "plan", spot: null, path: null, pathI: 0, v: 0, retry: 0, stuck: 0, repaths: 0,
     steps: null, stepI: 0, stepT: 0, idle: 0, recent: [], walked: 0, baseX: x, baseZ: z, speed, dirX: Math.sin(yaw), dirZ: Math.cos(yaw),
-    engagedFrom: null, engagedAct: null, lookX: 0, lookZ: 0, facing: false, visits: 0, goal: null };
+    engagedFrom: null, engagedAct: null, lookX: 0, lookZ: 0, facing: false, visits: 0, goal: null, roomX: 0, roomZ: 0 };
+  // phase 18: making room for the visitor who walks right up to it at a rack (the offset is added to where it stands)
+  const room = createMakeRoom();
+  let roomOthers = null;
+  const roomFree = (x, z) => {
+    if (graph.boxes.some((b) => insideBox(x, z, b))) return false;
+    if (graph.bounds && !(x > graph.bounds.x0 && x < graph.bounds.x1 && z > graph.bounds.z0 && z < graph.bounds.z1)) return false;
+    if (roomOthers) for (const o of roomOthers) if (Math.hypot(o.x - x, o.z - z) < SHOPPER.otherPersonal) return false;
+    return true;
+  };
   if (firstSpot && book.reserve(firstSpot.id, id)) {
     // starts at its first spot, already busy
     st.spot = firstSpot; st.x = firstSpot.x; st.z = firstSpot.z; st.yaw = firstSpot.yaw;
@@ -460,7 +469,7 @@ export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, spee
       if (d - step < 0.02) {
         st.pathI++;
         if (st.pathI >= st.path.length) {
-          st.x = st.spot.x; st.z = st.spot.z; st.baseX = st.x; st.baseZ = st.z; st.v = 0;
+          st.x = st.spot.x; st.z = st.spot.z; st.baseX = st.x; st.baseZ = st.z; st.v = 0; room.reset(); st.roomX = st.roomZ = 0;
           if (st.spot.kind === "goal") { st.mode = "arrived"; st.act = st.spot.act || "stand"; return st; }
           st.mode = "act"; st.steps = planVisit(st.spot.kind, rng); st.stepI = 0; st.stepT = 0; st.act = st.steps[0].act;
         }
@@ -475,7 +484,14 @@ export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, spee
     if (s.back) {
       // a step back from the rack (to look up at the ledges), eased over 0.8 s
       const u = Math.min(1, st.stepT / 0.8), e = u * u * (3 - 2 * u);
-      st.x = st.baseX - Math.sin(st.spot.yaw) * s.back * e; st.z = st.baseZ - Math.cos(st.spot.yaw) * s.back * e;
+      st.x = st.baseX + st.roomX - Math.sin(st.spot.yaw) * s.back * e; st.z = st.baseZ + st.roomZ - Math.cos(st.spot.yaw) * s.back * e;
+    }
+    // phase 18: a little step aside for the visitor (and back), on top of where it stands; standing while it moves
+    if (env?.player || room.state.on || room.state.moving) {
+      roomOthers = env?.others || null;
+      const r = room.update(dt, env?.player || null, st.x - st.roomX, st.z - st.roomZ, st.spot.yaw, roomFree, !!env?.calm);
+      st.x += r.x - st.roomX; st.z += r.z - st.roomZ; st.roomX = r.x; st.roomZ = r.z;
+      if (r.moving) st.act = "stand";
     }
     if (st.stepT >= s.dur) {
       st.stepI++; st.stepT = 0;
@@ -483,23 +499,138 @@ export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, spee
     }
     return st;
   }
-  return { state: st, update, engage, disengage, goTo, clearGoal, isEngaged: () => st.mode === "engaged", release: () => leave() };
+  return { state: st, update, engage, disengage, goTo, clearGoal, isEngaged: () => st.mode === "engaged", release: () => leave(), room: room.state };
 }
 
 // ------------------------------------------------------------------------------------------------ the shopkeeper
+// phase 18: two short gestures join the chores: sliding a record into its sleeve, setting the needle down on the counter turntable. Each is
+// a few drawings in a row and always ends on the idle drawings (`READY`: talking can start from there at once); see createKeeperLife.
+export const KEEPER_GESTURES = {
+  sleeve: [{ pose: "sleeve0", dur: 1.0 }, { pose: "sleeve1", dur: 0.9 }, { pose: null, dur: 0.5 }],
+  needle: [{ pose: "needle0", dur: 1.1 }, { pose: "needle1", dur: 1.0 }, { pose: null, dur: 0.5 }]
+};
+const gestureLength = (g) => g.reduce((t, s) => t + s.dur, 0);
 const KEEPER_ACTS = [
-  { act: "sort", w: 2.6, a: 5, b: 10 },
-  { act: "wipe", w: 1.6, a: 4, b: 7 },
-  { act: "deck", w: 0.9, a: 2.4, b: 3.4 }
+  { act: "sort", w: 2.4, a: 5, b: 10 },
+  { act: "wipe", w: 1.4, a: 4, b: 7 },
+  { act: "deck", w: 0.8, a: 2.4, b: 3.4 },
+  { act: "sleeve", w: 1.5, gesture: true },
+  { act: "needle", w: 1.0, gesture: true }
 ];
+const actDur = (c, rng) => (c.gesture ? gestureLength(KEEPER_GESTURES[c.act]) : range(rng, c.a, c.b));
 /** The shopkeeper's next chore after `prev` (never twice the same; an idle spell, looking round the shop, between two chores). */
 export function keeperNext(prev, rng) {
   if (prev && prev !== "idle") return { act: "idle", dur: range(rng, 3, 7.5) };
   const choices = KEEPER_ACTS.filter((c) => c.act !== prev);
   let r = rng() * choices.reduce((s, c) => s + c.w, 0);
-  for (const c of choices) { r -= c.w; if (r <= 0) return { act: c.act, dur: range(rng, c.a, c.b) }; }
+  for (const c of choices) { r -= c.w; if (r <= 0) return { act: c.act, dur: actDur(c, rng) }; }
   const c = choices[choices.length - 1];
-  return { act: c.act, dur: range(rng, c.a, c.b) };
+  return { act: c.act, dur: actDur(c, rng) };
+}
+
+/**
+ * The shopkeeper's life behind the counter (phase 18): the chores and the short gestures in turn (keeperNext), interrupted at once by the
+ * visitor, and his reactions to the visitor's records.
+ * update(dt, busy) -> state { act, t, dur, pose, ready, look, nod }: `busy` (talking, greeting, serving, the visitor close by) stops
+ * whatever he was doing on the spot (interrupt) and holds him on the idle drawings; `pose` is a gesture's drawing (null: the act's own loop
+ * or the idle drawings), `ready` is true when the drawing shown is one talking can start from without a change of attitude.
+ * interrupt(): back to the idle drawings this very frame (the E key / a tap mid-gesture: no wait for the gesture to finish).
+ * react(kind, { inView, dist, reduced }): the visitor pulled a record out ("pull") or put it back ("back") within his view: he looks over
+ * (`look` > 0 while he does; on a pull from close enough, sometimes a small nod: `nod`), rate-limited (REACT): returns whether he reacts.
+ */
+export const REACT = {
+  far: 8.5,                 // m: further than that he does not notice
+  pull: { hold: [1.3, 1.9], gap: 12 },     // s: how long he looks; the least time since his last reaction
+  back: { hold: [0.7, 1.0], gap: 3 },
+  nodWithin: 6, nodChance: 0.5, nodAt: 0.45, nodLength: 0.5,
+  perWindow: 3, window: 60  // at most 3 reactions a minute
+};
+export function createKeeperLife({ rng, react = REACT } = {}) {
+  const s = { act: "idle", t: 0, dur: range(rng, 2, 5), pose: null, ready: true, look: 0, lookT: 0, nodAt: -1, nod: false, clock: 0, last: -Infinity, reacts: 0, interrupted: 0 };
+  const times = new Float64Array(react.perWindow).fill(-Infinity);   // the last reactions (ring): no allocation
+  let ring = 0;
+  function interrupt() {
+    if (s.act !== "idle" || s.pose) s.interrupted++;
+    // the act is over (resumed after a fresh idle spell): never back into the middle of a gesture
+    s.act = "idle"; s.t = 0; s.dur = range(rng, 2.5, 5); s.pose = null; s.ready = true;
+    return s;
+  }
+  function update(dt, busy = false) {
+    dt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
+    s.clock += dt;
+    if (s.look > 0) {
+      s.lookT += dt;
+      s.look = Math.max(0, s.look - dt);
+      s.nod = s.nodAt >= 0 && s.lookT >= s.nodAt && s.lookT < s.nodAt + react.nodLength;
+      if (s.look <= 0) { s.nod = false; s.nodAt = -1; }
+    }
+    if (busy) { if (s.act !== "idle" || s.pose) interrupt(); s.look = 0; s.nod = false; return s; }
+    if (s.look > 0) { s.ready = true; return s; }          // looking over at the visitor: the act waits (a gesture was dropped)
+    s.t += dt;
+    if (s.t >= s.dur) { const n = keeperNext(s.act, rng); s.act = n.act; s.dur = n.dur; s.t = 0; }
+    s.pose = null;
+    const g = KEEPER_GESTURES[s.act];
+    if (g) {
+      let t = s.t;
+      for (const step of g) { if (t < step.dur) { s.pose = step.pose; break; } t -= step.dur; }
+    }
+    s.ready = s.act === "idle" || (!!g && !s.pose);
+    return s;
+  }
+  function reactTo(kind, { inView = true, dist = 0, reduced = false } = {}) {
+    const r = react[kind];
+    if (!r || !inView || !(dist <= react.far)) return false;
+    if (s.clock - s.last < r.gap) return false;
+    if (s.clock - times[ring] < react.window) return false;             // the oldest of the last `perWindow` reactions is within the window
+    s.last = s.clock; times[ring] = s.clock; ring = (ring + 1) % times.length; s.reacts++;
+    if (s.act !== "idle" || s.pose) interrupt();                           // he drops the gesture to look over (it never resumes halfway)
+    s.look = range(rng, r.hold[0], r.hold[1]); s.lookT = 0; s.nod = false;
+    s.nodAt = kind === "pull" && !reduced && dist <= react.nodWithin && rng() < react.nodChance ? react.nodAt : -1;
+    return true;
+  }
+  return { state: s, update, interrupt, react: reactTo };
+}
+
+/**
+ * Making room (phase 18): a customer standing at a rack steps aside a little (`step` m, along the rack, away from the visitor) when the
+ * visitor walks right up to them (closer than `near` m for `delay` s), and back once the visitor has moved off (further than `far` m for
+ * `back` s); then not again for `cooldown` s. Never into furniture or another customer (`free(x, z)`), never under reduced motion (`calm`).
+ * update(dt, player, x, z, yaw, free, calm) -> state { x, z (the offset from the spot, eased), on, moving }; reset() when the spot changes.
+ */
+export const MAKE_ROOM = { near: 0.72, far: 1.25, step: 0.3, delay: 0.4, back: 1.4, cooldown: 9, speed: 0.5 };
+export function createMakeRoom(opts = MAKE_ROOM) {
+  const o = { ...MAKE_ROOM, ...opts };
+  const s = { x: 0, z: 0, tx: 0, tz: 0, on: false, t: 0, away: 0, cool: 0, moving: false, count: 0 };
+  function reset() { s.x = s.z = s.tx = s.tz = 0; s.on = false; s.t = s.away = 0; s.moving = false; }
+  function update(dt, player, x, z, yaw, free = null, calm = false) {
+    dt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
+    s.cool = Math.max(0, s.cool - dt);
+    const d = player ? Math.hypot(player.x - x - s.x, player.z - z - s.z) : Infinity;
+    if (calm) { if (s.on) { s.on = false; s.cool = o.cooldown; } s.tx = s.tz = 0; }
+    else if (!s.on) {
+      s.t = d < o.near && s.cool <= 0 ? s.t + dt : 0;
+      if (s.t > o.delay) {
+        s.t = 0;
+        const rx = Math.cos(yaw), rz = -Math.sin(yaw);               // along the rack (the customer's right)
+        const away = (x - player.x) * rx + (z - player.z) * rz;
+        const first = away >= 0 ? 1 : -1;
+        for (const side of [first, -first]) {
+          const tx = rx * o.step * side, tz = rz * o.step * side;
+          if ((!free || free(x + tx, z + tz)) && Math.hypot(player.x - x - tx, player.z - z - tz) > d) { s.on = true; s.tx = tx; s.tz = tz; s.count++; break; }
+        }
+        if (!s.on) s.cool = o.cooldown;                              // boxed in: stays put (a look up is all it does), tries later
+      }
+    } else {
+      s.away = d > o.far ? s.away + dt : 0;
+      if (s.away > o.back) { s.on = false; s.away = 0; s.tx = s.tz = 0; s.cool = o.cooldown; }
+    }
+    const ex = s.tx - s.x, ez = s.tz - s.z, e = Math.hypot(ex, ez);
+    const step = Math.min(e, o.speed * dt);
+    s.moving = e > 0.005;
+    if (e > 1e-6) { s.x += (ex / e) * step; s.z += (ez / e) * step; }
+    return s;
+  }
+  return { state: s, update, reset };
 }
 
 // ------------------------------------------------------------------------------------------------ small life details (phase 13)

@@ -236,6 +236,11 @@ They walk past in profile and turn through three-quarter drawings (front when co
   motion: no card breathing, no nodding or foot tapping to the music, no bounce (blinks and the drawn poses stay).
 - **Phase 17**: the walk-in's glance has its own three-quarter-front drawing with a whole-figure close-up (no upscaled sheet a metre
   away), and a customer walking past no longer steals the crosshair from the shopkeeper (see `docs/CHARACTERS.md`).
+- **Phase 18, a living shop**: the shopkeeper has two short drawn gestures between his chores (sliding a record into its sleeve, setting
+  the needle down), each ending on the idle drawings so talking starts at once; he looks over (sometimes with a small nod) when the
+  visitor pulls a record out within his view, briefly when it goes back; a regular steps aside a little for a visitor who comes right up
+  to it. The cards' outer edges (hair, hems) trail a little when a figure turns or walks, the face never bends. Under reduced motion only
+  the looks remain (no card turn, no nod, no step aside, no trailing). See `docs/CHARACTERS.md`.
 
 ## 7. Definition of done (visual)
 
@@ -654,3 +659,31 @@ is calm at rest and slightly livelier in motion; low has no filter (painted text
 3. **A breeze in the street** (`paper.js uWind`, the outside paper layer of `greenery.js`): gusts travel through the ivy, window boxes
    and trees (a slow wave across the street plus a slower swell), so the leaves move together in puffs rather than each on its own
    clock. Vertex-only, no extra draw. Off under reduced motion (the foliage then stands still, as the shafts' dust and the clouds do).
+
+## 18. Phase 18: summer-afternoon light and air (environment)
+
+> Status: implemented (December 2026). Same brief: inside a hand-painted animated film in 3D, a summer afternoon under cumulus. Style
+> only: nothing from any film or studio, no real brand, artist or cover. Judged from before / after shots of the same poses (home, the
+> OG view at 1200 x 630, a phone, the side wall, the shopfront at the intro, near the door).
+
+1. **Sunbeams through the shopfront** (`lighting.js`, medium / high; none on low): the beams were flat sheets fixed in space, which only
+   read as a veil when the camera looked along them and vanished otherwise. Each beam is now one ribbon around its own axis (from the
+   glass along the bake's sun), turned to face the camera, a flat-topped band with soft, defined edges (`textures.js shaftTexture`),
+   a few per opening with clear air between them, stopped by the side walls. They live in the air above the bins: they fade out below
+   ~1.7 m and within ~1.3 m of the eye, so the covers, the island's category labels (COMMUNICATION, DESIGN & DA, AUDIOVISUEL, DATA,
+   PROJETS & ÉVÉNEMENTS) and the posters keep their colour (the OG view is unchanged). The sun comes in low from behind the home view,
+   so there the beams are a warm lift at most; they read as warm diagonal bands on the side walls, near the storefront and from the
+   street through the glass. The dust motes now float inside the beams (more near the glass). Additive and soft: on a high-key
+   interior they only show against the wood, the shade and the ceiling, which is the intent (painted air, not fog). Reduced motion:
+   the beams' breathing and the dust stand still.
+2. **Cloud shadows** (`sky.js CLOUD_SHADOW`, medium / high; none on low or under reduced motion): soft patches about 8 m across drift
+   along the street at ~0.5 m/s over everything the bake says the sun reaches (the street, the pavement, the storefront and the
+   facade at the intro; the courtyard behind the back window). Very subtle: a shadow dims the sunlit surfaces by about a tenth and
+   leaves the sky's cool blue there, never plain grey; a surface projects its position along the sun onto the cloud layer, so a patch slides up a facade as it
+   crosses the pavement. In the exterior bake's shader (no extra draw, no new texture).
+3. **Warm bounce / cool shade: left as it was.** Two grade variants were shot against the current one (cooler shade and warmer lights;
+   warmer overall). The painted lightmap already carries the warm floor bounce and the violet shade, and neither variant read better
+   than the current grade, so nothing changed (no rebake either).
+4. **A draught at the door** (`paper.js uBreeze`, `greenery.js`): the open door lets the street's gusts in: the paper cards within
+   ~1.6 m of it catch them, and a small hanging plant now hangs just inside the door, above head height, swaying in puffs. Same atlas,
+   same draw call; still under reduced motion.

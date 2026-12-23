@@ -10,7 +10,7 @@ const loadCharacter = async (...args) => (await import("./character.js")).loadCh
 import { loadSheet, createCutout, setCutoutCamera, setCutoutTier, createContactShadow } from "./cutout.js";
 import {
   createRng, buildNavGraph, spotsFromColliders, createSpotBook, createShopper, keeperNext, insideBox, yawOf, turnToward,
-  createWalkIn, createMeeting, createNotice, createGroove, WALKIN, breathOf, glanceTurn
+  createWalkIn, createMeeting, createNotice, createGroove, WALKIN, breathOf, glanceTurn, createKeeperLife
 } from "./behavior-core.js";
 import { buildTalkLines, createTalkBook, createWalkInTalkBook, resolveLine, lineTimes, walkedAway, TALK } from "./talk-core.js";
 import { createBubble } from "./bubble.js";
@@ -89,7 +89,7 @@ async function loadCutout(id, ctx, opts = {}) {
   setCutoutTier(ctx.quality?.id);
   try {
     const sheet = await loadSheet(id, { low: ctx.quality?.id === "low" });
-    return createCutout(sheet, { tint: SHOP_TINT, warm: SHOP_WARM, ...opts });
+    return createCutout(sheet, { tint: SHOP_TINT, warm: SHOP_WARM, secondary: !ctx.reducedMotion, ...opts });
   } catch (error) {
     console.warn(`Drawn character "${id}" could not be loaded; trying the 3D one.`, error);
     return null;
@@ -174,7 +174,10 @@ function buildDrawnShopkeeper(ctx, cut) {
   ctx.scene.add(anchor);
   ctx.pickRoots.push(anchor);
   cut.play("idle", 1.4, { pingPong: true });
-  return { cutout: cut, root: anchor, greeting: 0, talking: 0, face: {}, camera: ctx.camera || null, reduced: !!ctx.reducedMotion };
+  listenForRecords();
+  const rig = { cutout: cut, root: anchor, greeting: 0, talking: 0, face: {}, camera: ctx.camera || null, reduced: !!ctx.reducedMotion };
+  anchor.userData.keeper = rig;     // debugging / tests/visual: his life (rig.life, behavior-core.js createKeeperLife)
+  return rig;
 }
 
 // The shopkeeper's body pose (bones only; the face is animated by Character.animateFace): counter pose, breathing, greeting wave (greeting
@@ -211,6 +214,8 @@ export function updateShopkeeper(rig, dt, elapsed, opts) {
 // The drawn shopkeeper's life behind the counter (phase 9c): between idle spells (looking round the shop: the idle drawings look at the
 // viewer) he sorts a stack of records, wipes a record, puts one on the turntable (behavior-core.js keeperNext: seeded, never twice the same
 // chore). He stops and looks up when the visitor comes near or zooms in on him (the chat), waves when greeted, talks when the AI answers.
+// Phase 18: short gestures between the chores (a record slid into its sleeve, the needle set down), dropped on the spot when he is talked
+// to; a look over (and now and then a nod) when the visitor pulls a record out within his view (behavior-core.js createKeeperLife).
 const KEEPER_ATTEND = { distance: 3.4, viewHeight: 3.2 };
 // Phase 12: the cast's small sounds when the visitor is near (a record flipped while digging or sorting, a sleeve pulled out), quiet,
 // panned by distance and side (footsteps.js spatial), throttled: one every `gap` seconds at most for the whole cast.
@@ -238,7 +243,21 @@ function placeSound(camera, camPos, x, z, name, { near = 1.5, far = 11, gain = 1
 }
 // What the shopkeeper and the customers share (phase 13): the music (the customers nod along), the walk-in waiting at the counter (the
 // shopkeeper serves it). Set by the updates (the shopkeeper's runs first, world.js), read by the other one.
-const SHOP_LIFE = { beat: 0, walkIn: null, keeper: null };
+const SHOP_LIFE = { beat: 0, walkIn: null, keeper: null, record: { kind: null, x: 0, z: 0 } };
+// Phase 18: the visitor's records (interaction.js sends the window event "sidea:record" { action: "pull" | "back", x, z } when a record
+// leaves its bin and when it is home again): the shopkeeper looks over. One listener for the page; the latest event waits for his update.
+let recordListening = false;
+function listenForRecords() {
+  if (recordListening || typeof globalThis.addEventListener !== "function") return;
+  recordListening = true;
+  globalThis.addEventListener("sidea:record", (e) => {
+    const d = e?.detail;
+    if (!d || (d.action !== "pull" && d.action !== "back") || !Number.isFinite(d.x) || !Number.isFinite(d.z)) return;
+    SHOP_LIFE.record.kind = d.action; SHOP_LIFE.record.x = d.x; SHOP_LIFE.record.z = d.z;
+  });
+}
+// what he notices: a bin within ~80 degrees of where he faces, and the visitor inside the shop
+const KEEPER_VIEW = Math.cos((80 * Math.PI) / 180);
 const SERVE = { look: 0.5, take: 2.1, bag: 4.3, bye: 1.3, turn: 3.0 };
 const SORT_LOOK = { every: 3.4, hold: 1.1 };
 function updateDrawnShopkeeper(rig, dt, elapsed, { greeting = false, talking = false, beat = 0, cameraPosition = null } = {}) {
@@ -247,67 +266,92 @@ function updateDrawnShopkeeper(rig, dt, elapsed, { greeting = false, talking = f
   SHOP_LIFE.beat = beat; SHOP_LIFE.keeper = rig;
   rig.greeting += ((greeting ? 1 : 0) - rig.greeting) * (1 - Math.exp(-8 * dt));
   rig.talking += ((talking ? 1 : 0) - rig.talking) * (1 - Math.exp(-8 * dt));
-  const life = rig.life || (rig.life = { act: "idle", t: 0, dur: 2 + Math.random() * 3, rng: createRng(5), attend: 0 });
+  // phase 18: the chores, the short gestures and the reactions (behavior-core.js createKeeperLife)
+  const life = rig.life || (rig.life = createKeeperLife({ rng: createRng(5) }));
+  rig.root.getWorldPosition(keeperTmp);
   // the visitor close by, or the camera zoomed on him (the chat framing)
   let attend = false;
   if (cameraPosition) {
-    rig.root.getWorldPosition(keeperTmp);
     const d = Math.hypot(cameraPosition.x - keeperTmp.x, cameraPosition.z - keeperTmp.z);
     const cam = rig.camera;
     const viewH = cam?.isPerspectiveCamera ? 2 * Math.hypot(d, cameraPosition.y - keeperTmp.y - 1.4) * Math.tan((cam.fov * Math.PI) / 360) : Infinity;
     attend = d < KEEPER_ATTEND.distance || viewH < KEEPER_ATTEND.viewHeight;
   }
   // a short delay before he goes back to his chores
-  life.attend = attend ? 1.5 : Math.max(0, life.attend - dt);
+  rig.attend = attend ? 1.5 : Math.max(0, (rig.attend || 0) - dt);
   // phase 13: a walk-in waits at the counter with a record: he turns to it, takes the record, slips it into a bag, rings it up, waves
   // goodbye (not while greeting or talking to the visitor: the walk-in waits, or gives up after a while)
   const wi = SHOP_LIFE.walkIn, ws = wi?.state;
-  const serving = !!ws && ws.wantsServe && ws.mode === "pay" && rig.greeting < 0.5 && rig.talking < 0.5 && c.has("serve0");
-  life.serveT = serving ? (life.serveT || 0) + dt : 0;
-  if (!serving) life.bagged = false;
-  if (!serving && life.sold) { life.bye = SERVE.bye; life.sold = false; }
-  life.bye = Math.max(0, (life.bye || 0) - dt);
-  // he turns a little towards whoever he serves (the card's facing; the drawing follows the camera's angle)
+  const serving = !!ws && ws.wantsServe && ws.mode === "pay" && rig.greeting < 0.5 && rig.talking < 0.5 && !greeting && !talking && c.has("serve0");
+  rig.serveT = serving ? (rig.serveT || 0) + dt : 0;
+  if (!serving) rig.bagged = false;
+  if (!serving && rig.sold) { rig.bye = SERVE.bye; rig.sold = false; }
+  rig.bye = Math.max(0, (rig.bye || 0) - dt);
+  // phase 18: greeted or talked to (E, a click, a tap), even mid-gesture: the gesture is dropped this very frame (the raw flags, not the
+  // eased ones) and the wave / talk drawings dissolve in over the drawing he was in (cutout.js poseFade), nothing to wait for
+  const greet = greeting || rig.greeting > 0.5, talk = !greet && (talking || rig.talking > 0.5);
+  const busy = greet || talk || serving || rig.bye > 0 || rig.attend > 0;
+  // the visitor's record (pulled out / put back) within his view: he looks over (rate-limited in createKeeperLife)
+  const rec = SHOP_LIFE.record;
+  if (rec.kind) {
+    const kind = rec.kind; rec.kind = null;
+    const visitorIn = !!cameraPosition && cameraPosition.x > ROOM.x0 && cameraPosition.x < ROOM.x1 && cameraPosition.z > ROOM.zBack && cameraPosition.z < ROOM.zFront;
+    const dx = rec.x - keeperTmp.x, dz = rec.z - keeperTmp.z, dist = Math.hypot(dx, dz);
+    const yaw = rig.baseYaw ?? c.root.rotation.y;
+    const inView = visitorIn && dist > 1e-3 && (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / dist > KEEPER_VIEW;
+    if (!busy) life.react(kind, { inView, dist, reduced: rig.reduced });
+  }
+  const st = life.update(dt, busy);
+  // he turns a little towards whoever he serves, or (phase 18, not under reduced motion) towards the visitor he looks over at
   const baseYaw = rig.baseYaw ?? (rig.baseYaw = c.root.rotation.y);
-  rig.root.getWorldPosition(keeperTmp);
-  const wantYaw = serving || life.bye > 0 ? Math.max(-1.0, Math.min(0.6, yawOf((ws?.x ?? keeperTmp.x) - keeperTmp.x, (ws?.z ?? keeperTmp.z + 1) - keeperTmp.z))) : baseYaw;
+  let wantYaw = baseYaw;
+  if (serving || rig.bye > 0) wantYaw = Math.max(-1.0, Math.min(0.6, yawOf((ws?.x ?? keeperTmp.x) - keeperTmp.x, (ws?.z ?? keeperTmp.z + 1) - keeperTmp.z)));
+  else if (st.look > 0 && !rig.reduced && cameraPosition) wantYaw = Math.max(-1.0, Math.min(0.6, baseYaw + glanceTurn(baseYaw, yawOf(cameraPosition.x - keeperTmp.x, cameraPosition.z - keeperTmp.z), 0.45)));
   c.root.rotation.y = turnToward(c.root.rotation.y, wantYaw, SERVE.turn * dt);
-  if (rig.greeting > 0.5) c.play("wave", 5.5);
-  else if (rig.talking > 0.5) c.play("talk", 1.6);
+  if (greet) c.play("wave", 5.5);
+  else if (talk) c.play("talk", 1.6);
   else if (serving) {
-    const t = life.serveT;
+    const t = rig.serveT;
     if (t < SERVE.look) c.play("idle", 1.3, { pingPong: true });
     else if (t < SERVE.take) { c.setPose("serve0"); wi.serve("take"); }
     else if (t < SERVE.bag) {
-      if (!life.bagged) { life.bagged = true; placeSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "sleeve-rustle", { gain: 0.8 }); }
+      if (!rig.bagged) { rig.bagged = true; placeSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "sleeve-rustle", { gain: 0.8 }); }
       c.setPose("serve1"); wi.serve("bag");
     } else {
-      if (!life.sold) { life.sold = true; placeSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "register", { gain: 0.75 }); }
+      if (!rig.sold) { rig.sold = true; placeSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "register", { gain: 0.75 }); }
       c.play("idle", 1.3, { pingPong: true }); wi.serve("done");
     }
-  } else if (life.bye > 0) c.play("wave", 5.5);
-  else if (life.attend > 0 || !c.has("sort0")) c.play("idle", 1.3, { pingPong: true });
-  else {
-    life.t += dt;
-    if (life.t >= life.dur) { const n = keeperNext(life.act, life.rng); life.act = n.act; life.dur = n.dur; life.t = 0; }
+  } else if (rig.bye > 0) c.play("wave", 5.5);
+  else if (rig.attend > 0 || !c.has("sort0")) c.play("idle", 1.3, { pingPong: true });
+  else if (st.look > 0) {
+    // looking over at the visitor (the idle drawings look at whoever sees them), a small nod now and then (none under reduced motion)
+    if (st.nod && c.has("nod")) c.setPose("nod"); else c.play("idle", 1.3, { pingPong: true });
+  } else if (st.act === "sort") {
     // sorting: between two sleeves he looks up at the shop for a moment (phase 10: his face stays readable)
-    if (life.act === "sort") {
-      // phase 12: now and then a record flipped in his stack
-      life.flip = (life.flip ?? 1.5) - dt;
-      if (life.flip <= 0) { life.flip = AMBIENT.digEvery[0] + Math.random() * (AMBIENT.digEvery[1] - AMBIENT.digEvery[0]); rig.root.getWorldPosition(keeperTmp); ambientSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "crate-flip", elapsed); }
-      if (c.has("sortup") && life.t % SORT_LOOK.every > SORT_LOOK.every - SORT_LOOK.hold) c.setPose("sortup");
-      else c.play("sort", 1.25 + 0.3 * Math.sin(elapsed * 0.7));
-    }
-    else if (life.act === "wipe") c.play("wipe", 2.6, { pingPong: true });
-    else if (life.act === "deck") {
-      // phase 13: changing the record on the deck: lifts it off, lowers the next one, the needle drops (heard when near)
-      const lower = life.t >= life.dur * 0.55;
-      if (lower && !life.dropped) { life.dropped = true; rig.root.getWorldPosition(keeperTmp); placeSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "needle-drop", { near: 1.2, far: 6.5, gain: 0.55 }); }
-      if (!lower) life.dropped = false;
-      c.setPose(lower ? "deck1" : "deck0");
-    }
-    else c.play("idle", 1.3, { pingPong: true });
+    // phase 12: now and then a record flipped in his stack
+    rig.flip = (rig.flip ?? 1.5) - dt;
+    if (rig.flip <= 0) { rig.flip = AMBIENT.digEvery[0] + Math.random() * (AMBIENT.digEvery[1] - AMBIENT.digEvery[0]); ambientSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "crate-flip", elapsed); }
+    if (c.has("sortup") && st.t % SORT_LOOK.every > SORT_LOOK.every - SORT_LOOK.hold) c.setPose("sortup");
+    else c.play("sort", 1.25 + 0.3 * Math.sin(elapsed * 0.7));
   }
+  else if (st.act === "wipe") c.play("wipe", 2.6, { pingPong: true });
+  else if (st.act === "deck") {
+    // phase 13: changing the record on the deck: lifts it off, lowers the next one, the needle drops (heard when near)
+    const lower = st.t >= st.dur * 0.55;
+    if (lower && !rig.dropped) { rig.dropped = true; placeSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "needle-drop", { near: 1.2, far: 6.5, gain: 0.55 }); }
+    if (!lower) rig.dropped = false;
+    c.setPose(lower ? "deck1" : "deck0");
+  }
+  else if (st.pose && c.has(st.pose)) {
+    // phase 18, a short gesture: its drawings in turn (the last step hands back to the idle drawings); its small sound when near
+    if (st.pose !== rig.gesturePose) {
+      if (st.pose === "needle1") placeSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "needle-drop", { near: 1.2, far: 6.5, gain: 0.5 });
+      else if (st.pose === "sleeve1") ambientSound(rig.camera, cameraPosition, keeperTmp.x, keeperTmp.z, "sleeve-rustle", elapsed);
+    }
+    c.setPose(st.pose);
+  }
+  else c.play("idle", 1.3, { pingPong: true });
+  rig.gesturePose = st.pose;
   c.setFace(driveFace(rig.face, dt, elapsed, rig.talking > 0.5));
   // a little bounce to the music (the card's own height) and, phase 16, a slow breath; neither under reduced motion
   const bounce = rig.reduced ? 0 : Math.max(0, Math.sin(elapsed * 4.2)) * 0.006 * beat;
@@ -434,7 +478,7 @@ function buildDrawnCustomers(ctx, ca, cb) {
     cut.root.position.set(anchor.x, 0, anchor.z);
     cut.root.rotation.y = key === "a" ? at.aYaw : at.bYaw;
     // `char.root` keeps the 3D contract (world.js: the walking visitor steps round them, the floor mirror leaves them out)
-    const entry = { key, char: { root: cut.root }, cutout: cut, kind, face: {}, shopper, pos, env: { player: null, others: [] }, cfg, act: null, actT: 0, proxy: null,
+    const entry = { key, char: { root: cut.root }, cutout: cut, kind, face: {}, shopper, pos, env: { player: null, others: [], calm: !!ctx.reducedMotion }, cfg, act: null, actT: 0, proxy: null,
       // phase 13: looking up at the visitor who comes close, nodding / tapping a foot to the music (seeded, each its own rhythm)
       notice: createNotice({ rng: createRng(cfg.seed + 101) }), groove: createGroove({ rng: createRng(cfg.seed + 202) }), baseScale: cfg.scale };
     cut.root.userData.life = entry;   // debugging / tests/visual: the customer's state machine

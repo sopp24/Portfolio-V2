@@ -125,7 +125,9 @@ async function loadWalker(id, { base = BASE, outline = true } = {}) {
 async function loadDrawnWalker(id, { low = null } = {}) {
   // the half-size drawings on the low tier (people.js hands the tier over: see cutout.js setCutoutTier)
   const sheet = await loadSheet(id, { low: low ?? await cutoutTierLow() });
-  const cut = createCutout(sheet, { name: "walker:" + id, pull: 0.05, sway: 0.0, curl: 0.04, tint: [1.0, 0.99, 0.96], warm: [0.06, 0.035, 0.0], defaultPose: "walk0" });
+  // (phase 18: the coat's edges trail a little as they walk by; not under reduced motion)
+  const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const cut = createCutout(sheet, { name: "walker:" + id, pull: 0.05, sway: 0.0, curl: 0.04, tint: [1.0, 0.99, 0.96], warm: [0.06, 0.035, 0.0], defaultPose: "walk0", secondary: !reduced });
   const root = new THREE.Group();
   root.name = "walker:" + id;
   root.add(cut.root);
