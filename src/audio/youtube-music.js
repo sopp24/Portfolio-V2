@@ -1,11 +1,19 @@
 // Shop music through the official YouTube IFrame Player API (privacy-enhanced host).
 // Nothing is downloaded or re-hosted. Nothing loads until `enable()` is called from a user gesture path.
+// Phase 19 (brief §12.1): every failure ends in a state the UI can explain (`status.reason`), never in an endless "loading": offline
+// (no request is made), the API script blocked or slow, the player not ready, embedding refused, the video gone, autoplay refused, a play
+// that never starts. The random start is attempted once per enable and verified (see src/audio/README.md for what a live stream allows).
 
 export const DEFAULT_VIDEO_ID = "mM1dIwGO00w"; // https://www.youtube.com/live/mM1dIwGO00w
 
 const API_URL = "https://www.youtube.com/iframe_api";
 const API_TIMEOUT_MS = 10000;
 const READY_TIMEOUT_MS = 15000;
+const PLAY_TIMEOUT_MS = 20000;   // a play that never turns into "playing" (a stalled stream) hands the button back to the visitor
+// A live stream's getDuration() is the time since the stream began (days for a 24/7 radio), far beyond the DVR window YouTube keeps (when
+// the stream has one at all): the random point is drawn in the last LIVE_WINDOW_S seconds only, at least LIVE_EDGE_S behind the live edge.
+const LIVE_WINDOW_S = 2 * 3600;
+const LIVE_EDGE_S = 90;
 const PLAYER_SIZE = 200; // YouTube policy: embedded players must be visible and at least 200×200.
 
 let apiPromise = null;
@@ -49,7 +57,9 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 export function createYouTubeMusic({ videoId = DEFAULT_VIDEO_ID } = {}) {
   const listeners = new Set();
   const timers = new Set();
-  let status = { state: "off", live: null, randomStart: null, title: null };
+  // state: off | loading | ready | playing | paused | error | blocked
+  // reason (why it is not playing): null | offline | network | timeout | video | embed | autoplay | stalled
+  let status = { state: "off", live: null, randomStart: null, title: null, reason: null };
   let enabled = false;
   let wantPlay = false;
   let ready = false;
@@ -60,7 +70,7 @@ export function createYouTubeMusic({ videoId = DEFAULT_VIDEO_ID } = {}) {
   let generation = 0;
   let volume = 0.55;
   let muted = false;
-  let randomDone = false;     // one random start per visit (this object's lifetime)
+  let randomDone = false;     // one random start per enable (a new visit, or the music turned back on)
   let buildPromise = Promise.resolve();
   let disposed = false;
 
@@ -69,7 +79,8 @@ export function createYouTubeMusic({ videoId = DEFAULT_VIDEO_ID } = {}) {
   }
   function setState(patch) {
     const next = { ...status, ...patch };
-    if (next.state === status.state && next.live === status.live && next.randomStart === status.randomStart && next.title === status.title) return;
+    if ("state" in patch) next.reason = patch.reason ?? null;   // a new state brings its own reason (or none)
+    if (next.state === status.state && next.live === status.live && next.randomStart === status.randomStart && next.title === status.title && next.reason === status.reason) return;
     status = next;
     emit();
   }
@@ -139,10 +150,18 @@ export function createYouTubeMusic({ videoId = DEFAULT_VIDEO_ID } = {}) {
       if (!(duration > 0) && tries < 8) { tries++; later(attempt, 500); return; }
       if (isLive) setState({ live: true });
       else if (duration > 0) setState({ live: false });
-      const span = duration - 60;
       if (!(duration > 0)) { setState({ randomStart: "unavailable" }); return; }
-      if (duration <= 120 || span <= 0) { setState({ randomStart: isLive ? "unavailable" : "not-applicable" }); return; }
-      const targetTime = rnd(0, span);
+      let targetTime;
+      if (isLive) {
+        // only a stream with a DVR window can go back in time; the point stays inside the window YouTube is likely to keep
+        const back = Math.min(duration - 30, LIVE_WINDOW_S);
+        if (back <= LIVE_EDGE_S + 30) { setState({ randomStart: "unavailable" }); return; }
+        targetTime = duration - rnd(LIVE_EDGE_S, back);
+      } else {
+        const span = duration - 60;
+        if (duration <= 120 || span <= 0) { setState({ randomStart: "not-applicable" }); return; }
+        targetTime = rnd(0, span);
+      }
       call(() => player.seekTo(targetTime, true));
       // Verify: never claim a random start that did not happen.
       later(() => {
@@ -150,6 +169,8 @@ export function createYouTubeMusic({ videoId = DEFAULT_VIDEO_ID } = {}) {
         const now = Number(call(() => player.getCurrentTime()));
         const ok = Number.isFinite(now) && Math.abs(now - targetTime) < 45;
         setState({ randomStart: ok ? "applied" : "unavailable" });
+        // a refused seek can leave the player waiting: ask it to carry on from wherever it is (the live edge)
+        if (!ok && wantPlay && status.state !== "playing") call(() => player.playVideo());
       }, 2500);
     };
     later(attempt, 700);
@@ -160,11 +181,13 @@ export function createYouTubeMusic({ videoId = DEFAULT_VIDEO_ID } = {}) {
     if (gen !== generation) return;
     const code = event && event.data;
     if (code === 1) {                // playing
+      clearPlayWatch();
       setState({ state: "playing" });
       updateMeta();
       maybeRandomStart(gen);
-    } else if (code === 2) {         // paused
-      setState({ state: "paused" });
+    } else if (code === 2) {         // paused (the player's own echo of our pause keeps the reason we gave: stalled, autoplay)
+      clearPlayWatch();
+      setState({ state: "paused", reason: status.state === "paused" ? status.reason : null });
     } else if (code === 3) {         // buffering
       if (status.state !== "playing") setState({ state: "loading" });
     } else if (code === 0) {         // ended
@@ -177,13 +200,35 @@ export function createYouTubeMusic({ videoId = DEFAULT_VIDEO_ID } = {}) {
     if (gen !== generation) return;
     const code = event && event.data;
     wantPlay = false;
-    setState({ state: code === 101 || code === 150 ? "blocked" : "error" });
+    clearPlayWatch();
+    // 101 / 150: the owner does not allow embedding; 2 / 5 / 100: bad id, HTML5 player error, video removed or private
+    if (code === 101 || code === 150) setState({ state: "blocked", reason: "embed" });
+    else setState({ state: "error", reason: "video" });
+  }
+
+  // a play request that never becomes "playing" (stream down, network stall): back to "paused" so the button works again
+  let playWatch = null;
+  function clearPlayWatch() { if (playWatch !== null) { clearTimeout(playWatch); timers.delete(playWatch); playWatch = null; } }
+  function watchPlay(gen) {
+    clearPlayWatch();
+    playWatch = later(() => {
+      playWatch = null;
+      if (gen !== generation || status.state === "playing" || !wantPlay) return;
+      wantPlay = false;
+      call(() => player && player.pauseVideo());
+      setState({ state: "paused", reason: "stalled" });
+    }, PLAY_TIMEOUT_MS);
   }
 
   async function build(gen) {
+    // offline: say so at once, without a request that can only fail (the visitor tries again from the radio)
+    if (typeof navigator !== "undefined" && navigator.onLine === false) { wantPlay = false; setState({ state: "error", reason: "offline" }); return; }
     setState({ state: "loading" });
     let YT;
-    try { YT = await loadApi(); } catch { if (gen === generation) setState({ state: "error" }); return; }
+    try { YT = await loadApi(); } catch (error) {
+      if (gen === generation) { wantPlay = false; setState({ state: "error", reason: error && error.message === "api-timeout" ? "timeout" : "network" }); }
+      return;
+    }
     if (gen !== generation || disposed) return;
     ensureWrapper();
     attachFloatingIfNeeded();
@@ -191,7 +236,7 @@ export function createYouTubeMusic({ videoId = DEFAULT_VIDEO_ID } = {}) {
       let settled = false;
       const settle = () => { if (!settled) { settled = true; clearTimeout(guard); resolve(); } };
       const guard = setTimeout(() => {
-        if (gen === generation && !ready) setState({ state: "error" });
+        if (gen === generation && !ready) { wantPlay = false; setState({ state: "error", reason: "timeout" }); }
         settle();
       }, READY_TIMEOUT_MS);
       const playerVars = { autoplay: 0, controls: 0, disablekb: 1, modestbranding: 1, rel: 0, playsinline: 1, iv_load_policy: 3, enablejsapi: 1 };
@@ -208,7 +253,7 @@ export function createYouTubeMusic({ videoId = DEFAULT_VIDEO_ID } = {}) {
               call(() => (muted ? player.mute() : player.unMute()));
               updateMeta();
               setState({ state: wantPlay ? "loading" : "ready" });
-              if (wantPlay) call(() => player.playVideo());
+              if (wantPlay) { call(() => player.playVideo()); watchPlay(gen); }
               settle();
             },
             onStateChange: (e) => onStateChange(gen, e),
@@ -216,12 +261,13 @@ export function createYouTubeMusic({ videoId = DEFAULT_VIDEO_ID } = {}) {
             onAutoplayBlocked: () => {
               if (gen !== generation) return;
               wantPlay = false;
-              setState({ state: "paused" });
+              clearPlayWatch();
+              setState({ state: "paused", reason: "autoplay" });
             }
           }
         });
       } catch {
-        if (gen === generation) setState({ state: "error" });
+        if (gen === generation) { wantPlay = false; setState({ state: "error", reason: "network" }); }
         settle();
       }
     });
@@ -249,6 +295,7 @@ export function createYouTubeMusic({ videoId = DEFAULT_VIDEO_ID } = {}) {
         return buildPromise;
       }
       enabled = true;
+      randomDone = false;   // a new random point each time the visitor turns the music on
       return start();
     },
     disable() {
@@ -258,7 +305,7 @@ export function createYouTubeMusic({ videoId = DEFAULT_VIDEO_ID } = {}) {
       enabled = false;
       wantPlay = false;
       if (floating && wrapper && wrapper.parentNode) { wrapper.parentNode.removeChild(wrapper); floating = false; }
-      setState({ state: "off", title: null });
+      setState({ state: "off", title: null, reason: null, randomStart: null });
     },
     play() {
       if (!enabled) return;
@@ -266,11 +313,14 @@ export function createYouTubeMusic({ videoId = DEFAULT_VIDEO_ID } = {}) {
       if (ready && player) {
         if (status.state === "ready" || status.state === "paused") setState({ state: "loading" });
         call(() => player.playVideo());
+        watchPlay(generation);
       }
     },
     pause() {
       wantPlay = false;
+      clearPlayWatch();
       if (ready && player) call(() => player.pauseVideo());
+      else if (status.state === "loading") setState({ state: "ready" });
     },
     toggle() { if (status.state === "playing") api.pause(); else api.play(); },
     setVolume(v) {
@@ -285,6 +335,7 @@ export function createYouTubeMusic({ videoId = DEFAULT_VIDEO_ID } = {}) {
     isMuted: () => muted,
     isPlaying: () => status.state === "playing",
     isEnabled: () => enabled,
+    getVideoId: () => videoId,
     getStatus,
     /** Put the visible player wrapper inside the UI's "radio" card. Call before enable() when possible:
      *  moving an iframe reloads it, so if a player already exists it is rebuilt (and resumed if it was playing). */

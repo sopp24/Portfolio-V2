@@ -85,6 +85,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .ico-play { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 4.5v15l12.5-7.5z' fill='black' stroke='black' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 .ico-pause { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Crect x='5.5' y='4.5' width='4.5' height='15' rx='1.4'/%3E%3Crect x='14' y='4.5' width='4.5' height='15' rx='1.4'/%3E%3C/svg%3E"); }
 .ico-volume { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9.5h3.5L12 5.5v13l-4.5-4H4z' fill='black'/%3E%3Cpath d='M15.5 9a4.5 4.5 0 0 1 0 6M18.3 6.3a8.4 8.4 0 0 1 0 11.4'/%3E%3C/svg%3E"); }
+.ico-power { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M12 3.5v8'/%3E%3Cpath d='M7.2 6.6a7.5 7.5 0 1 0 9.6 0'/%3E%3C/svg%3E"); }
 .ico-mute { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9.5h3.5L12 5.5v13l-4.5-4H4z' fill='black'/%3E%3Cpath d='M16 9.5l5 5M21 9.5l-5 5'/%3E%3C/svg%3E"); }
 .ico-note { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 17.5V5.5l11-2v12'/%3E%3Ccircle cx='6.5' cy='17.5' r='2.6' fill='black'/%3E%3Ccircle cx='17.5' cy='15.5' r='2.6' fill='black'/%3E%3C/svg%3E"); }
 .ico-plus { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.8' stroke-linecap='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E"); }
@@ -341,6 +342,14 @@ input[type="range"]:focus-visible::-moz-range-thumb { outline: 2px solid var(--i
 .menu-group h2::before { content: "0" counter(grp); display: inline-grid; place-items: center; min-width: 26px; height: 22px; padding: 0 .35rem; border-radius: 7px; background: var(--ink); color: var(--paper); font-size: .62rem; letter-spacing: .06em; }
 .menu-links { display: flex; flex-wrap: wrap; gap: .55rem; }
 .menu-group > .btn { margin-bottom: .35rem; }
+/* phase 19: the menu's music controls (the same as the radio card's) and the two "silence" actions */
+.menu-music { display: flex; align-items: center; gap: .45rem; padding: .15rem 0 .2rem; }
+.menu-music input { flex: 1; min-width: 0; }
+.menu-note { margin: .1rem 0 .35rem; font: 400 .7rem/1.4 var(--f-ui); color: var(--ink-mute); }
+.menu-note:empty { display: none; }
+.menu-sound-actions { display: flex; flex-wrap: wrap; gap: .45rem; padding: .35rem 0 .1rem; }
+.menu-sound-actions .btn { gap: .4rem; }
+.menu-sound-actions .btn[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
 
 /* ------------------------------------------------------------------ record dock */
 .record-dock { position: absolute; z-index: 11; left: 50%; bottom: calc(1.1rem + var(--safe-bottom)); transform: translateX(-50%); width: min(940px, calc(100vw - 1.6rem)); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .8rem 1.2rem; padding: 1.05rem 1.3rem; border-radius: 24px; border: var(--hair); background: var(--glass); backdrop-filter: blur(16px) saturate(1.35); -webkit-backdrop-filter: blur(16px) saturate(1.35); box-shadow: var(--shadow-card); animation: riseIn .5s var(--spring); }
@@ -421,6 +430,12 @@ input[type="range"]:focus-visible::-moz-range-thumb { outline: 2px solid var(--i
 .radio-controls { display: flex; align-items: center; gap: .45rem; }
 .radio-controls input { flex: 1; min-width: 0; }
 .radio-status, .radio-note { margin: 0; padding: 0 .3rem; font: 400 .68rem/1.4 var(--f-ui); color: var(--ink-mute); }
+/* phase 19: the music off button beside "hide"; what to do when the music cannot play (try again, or listen on YouTube itself) */
+.radio-head-actions { display: inline-flex; gap: .35rem; }
+.radio-card.is-failed .radio-status { color: var(--ink); }
+.radio-fallback { display: flex; flex-wrap: wrap; gap: .4rem; padding: 0 .3rem; }
+.radio-fallback[hidden], .radio-fallback [hidden] { display: none; }
+.radio-fallback .btn { gap: .35rem; }
 .radio-open { position: absolute; z-index: 9; left: calc(.9rem + var(--safe-left)); bottom: calc(3.9rem + var(--safe-bottom)); background: var(--glass-strong); }
 .radio-card.is-offscreen { left: -9999px; }
 

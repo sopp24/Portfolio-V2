@@ -136,6 +136,11 @@ export function createAssistant({ world, client, findEntity, onAction, sfx }) {
     isOpen = false; panel.hidden = true;
     if (abort) abort.abort();
     world.setShopkeeper({ talking: false });
+    // phase 19 (brief §4.7): in the fixed view (phones, and the desktop's "fixed view") the chat's close-up on his face used to stay until
+    // the visitor dragged the view, and he kept attending to it (no gestures). The view now glides back to the home framing (the same
+    // move as the recentre button); walking restores its own pose (walk.js). An action that frames something else (a recommended
+    // record) runs right after this and takes over.
+    if (world.getNavigation?.() !== "walk") world.recenter?.();
     // focus back where it came from; opened from the menu (now closed: its button cannot take the focus), to the menu button instead of
     // leaving it on the page body (phase 17 keyboard audit)
     const canFocus = (el) => !!el && el.isConnected && el !== document.body && !panel.contains(el) && !el.closest("[hidden]") && el.getClientRects().length > 0;

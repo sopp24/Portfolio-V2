@@ -203,7 +203,11 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
     const hFov = 2 * Math.atan(Math.tan(fovRad / 2) * Math.max(.3, camera.aspect));
     const yawTo = Math.atan2(-d.x, -d.z) + shift * hFov;     // turning the camera left moves the subject right on screen
     const pitchTo = Math.atan2(d.y, Math.hypot(d.x, d.z)) - lift * fovRad;
-    glide = { yaw: clamp(yawTo, -limits.yaw, limits.yaw), pitch: clamp(pitchTo, -limits.down, limits.up), fov, hold };
+    // phase 19 (brief §4.7): a framing's zoom is temporary: when its hold ends the view keeps the new direction but goes back to the
+    // visitor's own zoom from before the framing (chained framings keep the first one's), so the about wall or a recommended record does
+    // not leave a phone zoomed in after its dialog closes
+    const restoreFov = glide ? glide.restoreFov : targetFov;
+    glide = { yaw: clamp(yawTo, -limits.yaw, limits.yaw), pitch: clamp(pitchTo, -limits.down, limits.up), fov, hold, restoreFov };
     targetFov = fov;
   }
 
@@ -211,7 +215,7 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
     if (disposed) return;
     const d = Math.min(dt, .05);
     const sc = scaleFor();
-    if (Math.abs(sc - fovScale) > .001) { const r = sc / fovScale; targetFov *= r; if (glide) glide.fov *= r; camera.fov *= r; fovScale = sc; camera.updateProjectionMatrix(); }
+    if (Math.abs(sc - fovScale) > .001) { const r = sc / fovScale; targetFov *= r; if (glide) { glide.fov *= r; if (glide.restoreFov) glide.restoreFov *= r; } camera.fov *= r; fovScale = sc; camera.updateProjectionMatrix(); }
     if (keys.size) {
       const rate = 1.1 * d;
       if (keys.has("ArrowLeft")) targetYaw = clamp(targetYaw + rate, -limits.yaw, limits.yaw);
@@ -224,7 +228,7 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
       ty = glide.yaw; tp = glide.pitch; targetFov = glide.fov;
       if (Math.abs(yaw - ty) < .01 && Math.abs(pitch - tp) < .01) {
         glide.hold -= d;
-        if (glide.hold <= 0) { targetYaw = ty; targetPitch = tp; glide = null; }
+        if (glide.hold <= 0) { targetYaw = ty; targetPitch = tp; if (glide.restoreFov) targetFov = glide.restoreFov; glide = null; }
       }
     }
     if (gyro.enabled) { ty = clamp(ty + gyro.yaw, -limits.yaw, limits.yaw); tp = clamp(tp + gyro.pitch, -limits.down, limits.up); }
