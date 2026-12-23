@@ -1,4 +1,4 @@
-// Greenery and small life as painted paper cutouts (phase 9b, ART_DIRECTION.md section 11): potted and hanging plants in the shop; ivy,
+// Greenery and small life as painted paper cutouts (ART_DIRECTION.md section 11): potted and hanging plants in the shop; ivy,
 // window boxes, flower clumps, a bench, painted street trees, a bird or two and butterflies outside. Flat cards placed in 3D (paper.js),
 // painted in scripts/blender/decor_sprites.py (assets/sprites/decor/). Two layers, inside and outside (the outside one joins the street
 // meshes that are skipped when the storefront is out of view); two draw calls each (cards + their shadows).
@@ -12,8 +12,7 @@ const Y = (deg) => deg * Math.PI / 180;
 const SHADE_IN = [.86, .87, .97];       // inside the shop, away from the sun patches
 const SUNLIT_IN = [1.02, .97, .88];     // by the storefront, in the afternoon sun
 const SUN_OUT = [1.08, 1.02, .9];       // the storefront and the pavement in full sun
-const SHADE_OUT = [.84, .86, .98];      // under the awnings, the far pavement
-const GLOW_OUT = [.94, 1.0, .97];       // phase 14: the greenery across the street, backlit (a luminous painted shade)
+const GLOW_OUT = [.94, 1.0, .97];       // the greenery across the street, backlit (a luminous painted shade)
 
 // Footprints of the paper plants standing on the shop floor (x0, z0, x1, z1 metres): world.js adds them to the baked shop's colliders at
 // load (the walk controls and the walking customers keep out of them). Keep in step with the floor cards of insideCards().
@@ -28,7 +27,7 @@ function insideCards() {
   const zf = ROOM.zFront;
   return [
     // hanging plants in the shop windows, in the gaps between the window neons (lighting.js: LP x -2.8, 33 1/3 x -1.0, OPEN x 2.55) and
-    // short enough to clear their tops (phase 10: they hung in front of the signs; the lounge corner's one, in front of the about board and
+    // short enough to clear their tops (longer, they hung in front of the signs; the lounge corner's one, in front of the about board and
     // the back wall's posters from most of the shop, is gone: the lounge keeps its potted plant)
     { frame: "hanging", position: [-1.87, 3.08, zf - .45], height: .82, mode: "turn", sway: .03, shadow: "none", tint: SUNLIT_IN, flip: true },
     { frame: "hanging", position: [-3.32, 3.08, zf - .42], height: .78, mode: "turn", sway: .03, shadow: "none", tint: SUNLIT_IN },
@@ -45,19 +44,19 @@ function insideCards() {
     { frame: "leafy", position: [3.5, 2.12, -2.6], height: .52, yaw: Y(-90), mode: "turn", turn: .6, sway: .015, shadow: "drop", shadowOffset: [.04, -.03, -.06], tint: SHADE_IN },
     { frame: "snake", position: [2.05, 2.2, -5.3], height: .55, yaw: 0, mode: "turn", turn: .6, sway: .01, shadow: "drop", shadowOffset: [.05, -.03, -.08], tint: SHADE_IN },
     { frame: "succulent", position: [1.48, 1.02, -3.42], height: .2, yaw: Y(10), mode: "turn", turn: .6, sway: 0, shadow: "ground", tint: SHADE_IN },
-    // phase 11: the potted plants of the baked shop are painted too (they were procedural 3D pots and leaf quads; world.js keeps those as
+    // the potted plants of the baked shop are painted too (they were procedural 3D pots and leaf quads; world.js keeps those as
     // the fallback if this atlas fails): the lounge corner and the back wall, the door corner by the floor lamp, beside the counter
     { frame: "leafy", position: [-3.38, 0, -5.12], height: 1.0, yaw: Y(35), mode: "turn", turn: .55, sway: .02, shadow: "ground", tint: SHADE_IN },
     { frame: "snake", position: [-1.2, 0, -5.2], height: .95, yaw: 0, mode: "turn", turn: .55, sway: .015, shadow: "ground", tint: SHADE_IN, flip: true },
     { frame: "leafy", position: [-3.3, 0, 4.4], height: 1.0, yaw: Y(90), mode: "turn", turn: .55, sway: .02, shadow: "ground", tint: SUNLIT_IN, flip: true },
     { frame: "leafy", position: [ROOM.x0 + .25, 1.57, -4.85], height: .34, yaw: Y(90), mode: "turn", turn: .6, sway: .012, shadow: "drop", shadowOffset: [.04, -.03, -.05], tint: SHADE_IN },
     { frame: "snake", position: [3.45, 0, -4.7], height: 1.2, yaw: Y(-60), mode: "turn", turn: .55, sway: .015, shadow: "ground", tint: SHADE_IN },
-    // phase 11: the shop's painted clutter (life, not props: nothing here is interactive): cuttings rooting in a jar on the counter,
+    // the shop's painted clutter (life, not props: nothing here is interactive): cuttings rooting in a jar on the counter,
     // storage boxes and a rolled poster on the staff-picks unit (nothing new on the floor: the aisles stay walkable), hand-written notes taped to the CD shelf's end
     { frame: "cuttings", position: [1.76, 1.02, -3.5], height: .26, yaw: Y(-8), mode: "turn", turn: .6, sway: .004, shadow: "ground", shadowSize: [.16, .07], tint: SHADE_IN },
     { frame: "boxes", position: [3.22, 2.2, -5.27], height: .62, yaw: 0, mode: "turn", turn: .5, sway: 0, shadow: "drop", shadowOffset: [.05, -.03, -.06], tint: SHADE_IN },
     { frame: "notes", position: [3.52, 1.32, -2.135], height: .26, yaw: 0, sway: 0, shadowOffset: [.02, -.02, -.008], tint: SHADE_IN },
-    // phase 14 (lived in): cushions on the lounge sofa, a plant hanging over the counter, the delivery boxes waiting by the back wall
+    // Lived in: cushions on the lounge sofa, a plant hanging over the counter, the delivery boxes waiting by the back wall
     { frame: "cushion", position: [-2.98, .43, -5.1], height: .34, yaw: Y(8), mode: "turn", turn: .6, sway: 0, shadow: "drop", shadowOffset: [.04, -.03, -.05], tint: SHADE_IN },
     { frame: "cushion", position: [-1.64, .43, -5.12], height: .3, yaw: Y(-10), mode: "turn", turn: .6, sway: 0, shadow: "drop", shadowOffset: [.04, -.03, -.05], tint: SHADE_IN, flip: true },
     { frame: "hanging", position: [3.3, 3.08, -3.75], height: .7, mode: "turn", sway: .025, shadow: "none", tint: SHADE_IN },
@@ -88,7 +87,7 @@ function outsideCards() {
     { frame: "daisies", position: [3.72, 0, zo + .3], height: .42, yaw: 0, mode: "turn", sway: .04, speed: 1.4, shadow: "ground", tint: SUN_OUT },
     // the bench and flowers under the plane tree, near the kerb
     { frame: "bench", position: [-3.75, 0, kerb - .7], height: .78, yaw: 0, mode: "turn", turn: .7, sway: 0, shadow: "ground", shadowSize: [1.35, .45], tint: SUN_OUT },
-    // phase 11: the two planters either side of the door (painted; were 3D zinc pots)
+    // the two planters either side of the door (painted; were 3D zinc pots)
     { frame: "leafy", position: [-.28, 0, zo + .44], height: 1.05, yaw: 0, mode: "turn", turn: .6, sway: .02, shadow: "ground", tint: SUN_OUT },
     { frame: "leafy", position: [1.72, 0, zo + .44], height: 1.05, yaw: 0, mode: "turn", turn: .6, sway: .02, shadow: "ground", tint: SUN_OUT, flip: true },
     { frame: "cushion", position: [-3.48, .4, kerb - .66], height: .14, yaw: 0, mode: "turn", turn: .7, sway: 0, shadow: "none", tint: SUN_OUT },
@@ -108,7 +107,7 @@ function outsideCards() {
     { frame: "tree", position: [-11.5, 0, kerb + 11.3], height: 7.0, mode: "billboard", sway: .01, speed: .4, shadow: "ground", shadowSize: [3.8, 1.6], tint: GLOW_OUT },
     { frame: "tree", position: [-1.8, 0, kerb + 11.4], height: 6.6, mode: "billboard", sway: .01, speed: .42, shadow: "ground", shadowSize: [3.6, 1.6], tint: GLOW_OUT, flip: true },
     { frame: "tree", position: [7.4, 0, kerb + 11.2], height: 6.9, mode: "billboard", sway: .01, speed: .44, shadow: "ground", shadowSize: [3.7, 1.6], tint: GLOW_OUT },
-    // phase 14 (a lush painted summer street, seen through the door and the windows): more trees across the street, between and behind
+    // A lush painted summer street, seen through the door and the windows: more trees across the street, between and behind
     // the first ones, and shrubs, hydrangeas and flower clumps along the far shopfronts (backlit by the low sun: a luminous shade, not grey)
     { frame: "tree", position: [2.9, 0, kerb + 11.9], height: 7.4, mode: "billboard", sway: .01, speed: .41, shadow: "ground", shadowSize: [3.7, 1.6], tint: GLOW_OUT, flip: true },
     { frame: "tree", position: [-6.6, 0, kerb + 12.1], height: 7.8, mode: "billboard", sway: .01, speed: .43, shadow: "ground", shadowSize: [3.8, 1.6], tint: GLOW_OUT },
@@ -132,7 +131,7 @@ function outsideCards() {
 export async function buildGreenery({ quality, exterior = true }) {
   const atlas = await loadPaperAtlas(BASE, { low: quality.id === "low", anisotropy: Math.min(4, quality.anisotropy || 1) });
   const inside = createPaperCards(atlas, insideCards(), { name: "greenery-inside" });
-  const outside = exterior ? createPaperCards(atlas, outsideCards(), { name: "greenery-outside", wind: 1 }) : null;   // (wind: phase 16, the street's breeze)
+  const outside = exterior ? createPaperCards(atlas, outsideCards(), { name: "greenery-outside", wind: 1 }) : null;   // (wind: the street's breeze)
   return {
     inside, outside,
     update(t) { inside.update(t); outside?.update(t); },

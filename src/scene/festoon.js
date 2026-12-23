@@ -1,4 +1,4 @@
-// Phase 14 (a lived-in, hand-painted shop): festoon string lights swagged along two of the ceiling's cross beams, warm glass bulbs on a
+// A lived-in, hand-painted shop: festoon string lights swagged along two of the ceiling's cross beams, warm glass bulbs on a
 // dark flex. Built once, three draw calls in all: the bulbs (one instanced sphere), their soft halos (one point cloud: a painted glow that
 // also reads on the low tier, which has no bloom) and the flex (one line strip per run, merged). lighting.js drives their brightness with the
 // shop lights (setLevel): dim glass in daylight with the lights off, warm points of light once they are on. Nothing moves: no per-frame cost.

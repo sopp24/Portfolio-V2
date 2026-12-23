@@ -211,7 +211,7 @@ section("(e) Payload sizes");
     console.log(`${dir.padEnd(8)} ${String(files.length).padStart(3)} files  ${fmt(total)}`);
     if (dir === "vendor" || dir === "assets") rows.sort((a, b) => b[1] - a[1]).slice(0, 4).forEach(([f, s]) => console.log(`           ${f}  ${fmt(s)}`));
     if (dir === "assets") {
-      // phase 9b: the cast is drawn (assets/sprites/characters); the rigged 3D characters (assets/characters) are only fetched with
+      // the cast is drawn (assets/sprites/characters); the rigged 3D characters (assets/characters) are only fetched with
       // ?chars=3d (or when the drawings fail to load): judge the default payload without them
       const sum = (list) => list.reduce((n, [, size]) => n + size, 0);
       const chars3d = sum(rows.filter(([f]) => f.startsWith("assets/characters/")));
@@ -221,7 +221,7 @@ section("(e) Payload sizes");
       const hi = chars3d + spritesLow;   // not part of the medium tier's payload
       // the baked shop (assets/shop) is the environment: medium/high fetch the GLB, the 2K lightmap and the 1K textures; low fetches the
       // GLB, the 1K lightmap and the 512 px textures. Budget (docs/PERFORMANCE.md): about 8 MB for everything the medium tier loads.
-      // (phase 16: textures in WebP; the GLB is loaded gzipped where the browser can inflate it, so shop.glb itself, the fallback, is not
+      // (textures in WebP; the GLB is loaded gzipped where the browser can inflate it, so shop.glb itself, the fallback, is not
       // counted when shop.glb.gz exists; the interior placeholder sheet is part of every tier's load)
       const hasGz = rows.some(([f]) => f === "assets/shop/shop.glb.gz");
       const shop = rows.filter(([f]) => f.startsWith("assets/shop/") && !(hasGz && f === "assets/shop/shop.glb"));

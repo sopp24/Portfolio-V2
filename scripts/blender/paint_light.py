@@ -1,4 +1,4 @@
-"""Painted light (phase 11: "pure painted background, light 3D", docs/ART_DIRECTION.md section 12).
+"""Painted light ("pure painted background, light 3D", docs/ART_DIRECTION.md section 12).
 
 The baked lightmaps hold physically based irradiance: correct, but it reads as a CG render (smooth falloffs, noise, hard shadow-map
 edges, every texel its own value). A background painter simplifies the light into a few tonal masses with soft, slightly irregular
@@ -10,7 +10,7 @@ the result is seamless across UV islands (every pattern is computed in world spa
 Pure numpy (no bpy, no scipy). Used by build_shop.py (`--stage paint` repaints the cached bake in ~1 min; the full build calls it after
 the export). Inputs: the denoised irradiance (HxWx3, linear, rows top-down = glTF v) and the exported raw GLB (positions, normals, UV0,
 lightmap UVs). Output: texels in the runtime's lightmap encoding (irradiance / scale) AFTER the painter's ramp: the runtime then only
-multiplies (shop.js: `manifest.lightmap.painted`), the cel ramp of phase 9 is folded in here.
+multiplies (shop.js: `manifest.lightmap.painted`), the cel ramp is folded in here.
 """
 import json
 import math
@@ -243,12 +243,12 @@ def _smooth(e0, e1, x):
 
 
 # =================================================================================================== the painter
-# The painter's ramp (was shop.js PAINT_LIGHT_GLSL, phase 9): values relative to a fully lit texel, three soft bands (shadow / half /
+# The painter's ramp (was shop.js PAINT_LIGHT_GLSL): values relative to a fully lit texel, three soft bands (shadow / half /
 # lit) keeping part of their own gradient, each with its tint; the deepest shade gets a cool lift (no dead blacks).
-# Phase 12 (a hand-painted film background): designed colour instead of grey. The light is a clear warm cream / ochre, the shade a deep
+# A hand-painted film background: designed colour instead of grey. The light is a clear warm cream / ochre, the shade a deep
 # teal blue-green (the bake's violet sky fill, kept in part, turns it violet in the deepest corners), the band edges a little crisper.
 RAMPS = {
-    # phase 14 (a hand-painted summer film): shade painted teal / blue-violet, half tones a neutral cream, the light a cream-gold instead
+    # A hand-painted summer film: shade painted teal / blue-violet, half tones a neutral cream, the light a cream-gold instead
     # of orange (the phase-12 ramp, warm=(1.24, 1.04, .68), gave the whole room an orange cast)
     "interior": dict(cool=(.7, .86, 1.24), half=(1.03, 1.0, .92), warm=(1.13, 1.05, .84), lift=.05, bands=.86, t=(.07, .16),
                      v=(.13, .26, .7), soft=.022),
@@ -335,7 +335,7 @@ def paint_light(E, tri, tid, bary, *, kind="interior", room=None, seed=0, log=pr
                     g[...] = acc / 7
         glow = (lit / np.maximum(allv, 1e-3)).ravel()[flat]
         glow = np.clip(glow * 2.2, 0, .35) * (1 - .6 * kl)
-        out = out + glow[:, None] * np.array([1.0, .88, .68], np.float32) * .6          # phase 14: a cream bounce, not an orange one
+        out = out + glow[:, None] * np.array([1.0, .88, .68], np.float32) * .6          # a cream bounce, not an orange one
         # ---- 6. atmosphere: a warm haze of light near the storefront, the far corners and the room's edges darker and cooler
         front = np.exp(-np.maximum(zf - pz, 0) / 1.6)
         out = out + (front * .05)[:, None] * np.array([1.0, .93, .8], np.float32)
@@ -345,7 +345,7 @@ def paint_light(E, tri, tid, bary, *, kind="interior", room=None, seed=0, log=pr
         back = _smooth(zf - 2, zb, pz)                                          # 0 at the front .. 1 at the back wall
         ceil_ = _smooth(hgt - 1.2, hgt, py)
         shade = 1 - .24 * corner - .2 * back * (1 - kl) - .22 * ceil_
-        # phase 14: the deep corners painted warm-dark (a red-brown umber, like a painter's ambient occlusion), the back and the ceiling cooler
+        # the deep corners painted warm-dark (a red-brown umber, like a painter's ambient occlusion), the back and the ceiling cooler
         out = out * shade[:, None] * (1 + (.3 * corner)[:, None] * np.array([.05, -.05, -.1], np.float32)
                                       + (np.maximum(.12 * back + .15 * ceil_, 0))[:, None] * np.array([-.02, -.04, .08], np.float32))
         # ---- 7. painted wear: plaster in soft mottled washes, a grimy warm band where the walls meet the floor, scuffed floor edges
@@ -359,7 +359,7 @@ def paint_light(E, tri, tid, bary, *, kind="interior", room=None, seed=0, log=pr
         floor = matname == "floor"
         dist_wall = np.minimum(np.minimum(px - x0, x1 - px), pz - zb)
         dirt = (1 - _smooth(.05, .5, dist_wall)) * floor * (.6 + .4 * fbm3(pos, .25, seed + 13))
-        # phase 13: the floor's worn path, where the visitors walk (door -> in front of the island -> along its right -> the counter):
+        # the floor's worn path, where the visitors walk (door -> in front of the island -> along its right -> the counter):
         # polished lighter and a little greyer, with more scuffs along it
         path_pts = np.array([[.7, zf - .2], [.7, 1.5], [1.9, .9], [1.9, -2.3], [room.get("counter", {}).get("x", 2.5) - .2, -2.9],
                              [-.9, 1.5], [-2.2, .6]], np.float32)
@@ -375,7 +375,7 @@ def paint_light(E, tri, tid, bary, *, kind="interior", room=None, seed=0, log=pr
         scuff = np.clip((dabs2(px / .09, pz / .03, seed + 14) - .3) * 5, 0, 1) * floor * .7 * (1 + 1.6 * worn)
         out = out * (1 - .14 * dirt - .08 * scuff)[:, None]
         lum_o = out.mean(1, keepdims=True)
-        out = (out + (lum_o - out) * (.3 * worn)[:, None]) * (1 + .15 * worn)[:, None]       # phase 14: the path a notch clearer
+        out = (out + (lum_o - out) * (.3 * worn)[:, None]) * (1 + .15 * worn)[:, None]       # the path a notch clearer
         # the counter: its top worn lighter where hands rest and cards slide (the front half, the middle), grime at its back and its ends;
         # its front panel rubbed paler at knee height
         C = room.get("counter")

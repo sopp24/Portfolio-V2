@@ -29,14 +29,14 @@ if (!packOnly) {
   run(py, [path.join(here, "build_shop.py"), "--", ...extra]);
 }
 // meshopt compression + quantised positions/normals; float UVs (the lightmap and the atlas-coded cover UVs need them), names and extras kept.
-// Phase 16: positions on 16 bits (-vp 16). gltfpack quantises them on one grid over the whole scene (the street makes it ~70 m wide):
+// positions on 16 bits (-vp 16). gltfpack quantises them on one grid over the whole scene (the street makes it ~70 m wide):
 // 14 bits gave a ~4 mm step, and the 2 mm gaps between a poster and its paper backing (or a flyer and the wall) fell on the same step
 // or not depending on the scene's bounds: the phase-16 wobble moved them and the paper covered the posters. 16 bits: ~1 mm, +29 KB gzipped.
 run(process.execPath, [path.join(root, "node_modules", "gltfpack", "cli.js"), "-i", path.join(here, ".cache", "shop-raw.glb"), "-o", path.join(root, "assets", "shop", "shop.glb"),
   "-cc", "-kn", "-km", "-ke", "-kv", "-vtf", "-vp", "16"]);
 gzipGlb();
 
-// Phase 16: the GLB is also shipped gzipped (meshopt's -cc output is made to be compressed again: 454 -> 220 KB). GitHub Pages does not
+// the GLB is also shipped gzipped (meshopt's -cc output is made to be compressed again: 454 -> 220 KB). GitHub Pages does not
 // compress model/gltf-binary, so the browser inflates it itself (shop.js: DecompressionStream; browsers without it load shop.glb).
 function gzipGlb() {
   const dir = path.join(root, "assets", "shop");

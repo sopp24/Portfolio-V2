@@ -1,4 +1,4 @@
-// Auto-upgrade (phase 13): the tier detection is cautious (Apple M-series base chips, Intel Iris, ... start on medium), and the 60 fps
+// Auto-upgrade: the tier detection is cautious (Apple M-series base chips, Intel Iris, ... start on medium), and the 60 fps
 // governor (governor.js) only ever steps DOWN. A capable "integrated" GPU therefore stays on medium even with plenty of headroom (measured
 // on an Apple M4 at 1920x992: 75 fps average, 1 % low 70 fps, 14 ms worst frame, at the display's 75 Hz). This module decides, from the
 // frame times alone, when to TRY the high tier and whether to KEEP it. Pure logic (no three.js, no DOM): world.js feeds it and applies the

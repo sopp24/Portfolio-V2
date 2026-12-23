@@ -18,8 +18,8 @@ import * as THREE from "three";
 // figures sit in the painted decor like drawn animation characters, not stickers), a cooler shadow tone, a warm rim on the lit edge
 export const INK = [0.29, 0.18, 0.14];         // sRGB 0..1, the warm brown line
 export const PAPER = [0.52, 0.38, 0.31];       // the hairline border: a lighter brown that melts into the line
-export const PAPER_EDGE = [0.42, 0.29, 0.23];  // its outer edge
-export const WARM_RIM = [1.0, 0.87, 0.68];     // the warm light caught on the lit edge (sRGB)
+const PAPER_EDGE = [0.42, 0.29, 0.23];  // its outer edge
+const WARM_RIM = [1.0, 0.87, 0.68];     // the warm light caught on the lit edge (sRGB)
 
 // ------------------------------------------------------------------------------------------------ small helpers
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -834,7 +834,7 @@ function edt1(f, n, d, v, z) {
   k = 0;
   for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; d[q] = (q - v[k]) * (q - v[k]) + f[v[k]]; }
 }
-export function distanceField(mask, w, h) {
+function distanceField(mask, w, h) {
   const INF = 1e20, g = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) g[i] = mask[i] ? 0 : INF;
   const n = Math.max(w, h), f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);

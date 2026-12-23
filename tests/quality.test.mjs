@@ -22,11 +22,10 @@ test("GPU classes: average laptops start on medium, software rendering on low", 
   for (const [name, expected] of cases) assert.equal(gpuClass(name), expected, name);
 });
 
-test("medium (the laptop tier) carries no full-screen extras: no AO, no reflection, no SMAA, no sharpen, half-resolution bloom", () => {
+test("medium (the laptop tier) carries no full-screen extras: no AO, no reflection, no sharpen, half-resolution bloom", () => {
   const m = TIERS.medium;
   assert.equal(m.ao, false);
   assert.equal(m.reflections, false);
-  assert.equal(m.smaa, false);
   assert.equal(m.fxaa, true);
   assert.equal(m.sharpen, 0);
   assert.equal(m.msaa, 0);

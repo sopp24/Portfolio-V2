@@ -80,6 +80,9 @@ const FLOW = [
   { id: "sheet-3d-fr", what: "record in hand + liner sheet (FR)", run: async (page) => {
     await page.click("#assistant-close");
     await page.waitForSelector("#assistant", { state: "hidden" });
+    // phase 17: opened from the menu (closed since), the chat hands the focus to the menu button, not to the page body
+    const back = await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
+    if (back !== "menu-button") throw new Error(`closing the chat left the focus on ${back} (expected the menu button)`);
     await page.evaluate(() => window.__store.world.presentProject("rapmap"));
     await page.waitForSelector("#record-dock:not([hidden]) #dock-details", { timeout: 30000 });
     await page.click("#dock-details");

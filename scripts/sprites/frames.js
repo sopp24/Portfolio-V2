@@ -69,7 +69,6 @@ function setArm(b, side, up, fore, hand = [0, 0, 0]) {
   b[`foreArm.${side}`].rotation.set(...fore);
   b[`hand.${side}`].rotation.set(...hand);
 }
-const mirrorZ = (v) => [v[0], -v[1], -v[2]];
 // a relaxed stance: weight on one leg (w = +-1), arms loose
 function stance(b, w = 1, breath = 0) {
   b.hips.rotation.set(0, 0.03 * w, 0.025 * w);
@@ -266,6 +265,9 @@ function walkInSheet({ ppm = 150, colours }) {
       { pose: { name: "read", kind: "read" }, views: V, face: { lids: 0.45, smile: 0.1 } },
       { pose: { name: "give", kind: "give" }, views: V, variants: BLINK, face: { smile: 0.5 } },
       { pose: { name: "nod", kind: "nod" }, views: V, face: { lids: 0.4 } },
+      // phase 17: looking over at the visitor who comes close while it browses (people.js: the card turns part of the way, so only the
+      // three-quarter front is drawn), with a whole-figure close-up like its talking drawing (it is seen from a metre or so)
+      { pose: { name: "glance", kind: "glance" }, views: [45], variants: BLINK, face: { smile: 0.25 }, hi: [45] },
       // phase 15: talkable (a few words to the visitor): one front drawing with the mouth shapes, a hand at the pocket
       { pose: { name: "talk0", kind: "talk", g: 0, loop: "talk" }, views: [0], variants: TALK_VARIANTS, face: { smile: 0.5, brow: 0.2 }, hi: [0] }
     ],

@@ -5,7 +5,7 @@
 //   "walk"  (desktop walking: keys, mouse, E), "fixed" (desktop fixed view: mouse, click), "touch" (fixed view on a touch screen: drag, tap).
 // There is nothing to walk in the fixed views, so they skip "move".
 export const HINT_STEPS = ["move", "look", "crate", "talk"];
-export const HINT_MODES = ["walk", "fixed", "touch"];
+const HINT_MODES = ["walk", "fixed", "touch"];
 export const HINT_STORE_KEY = "hints";
 
 export function stepsFor(mode) { return mode === "walk" ? HINT_STEPS.slice() : HINT_STEPS.filter((s) => s !== "move"); }

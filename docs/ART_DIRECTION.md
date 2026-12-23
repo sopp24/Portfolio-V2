@@ -234,6 +234,8 @@ They walk past in profile and turn through three-quarter drawings (front when co
 - **The cast breathes**: a slow rise of the card (~0.35 %, ~4 s, each its own phase) while standing, on top of the drawn breathing poses;
   the walk-in now looks over at a visitor who comes close while it browses (a part turn of the card, never over its back). Under reduced
   motion: no card breathing, no nodding or foot tapping to the music, no bounce (blinks and the drawn poses stay).
+- **Phase 17**: the walk-in's glance has its own three-quarter-front drawing with a whole-figure close-up (no upscaled sheet a metre
+  away), and a customer walking past no longer steals the crosshair from the shopkeeper (see `docs/CHARACTERS.md`).
 
 ## 7. Definition of done (visual)
 
@@ -442,7 +444,7 @@ What makes it, from the most to the least important:
    hidden from the first frame (no flash of 3D leaves before the cutouts arrive) and only comes back if the atlas fails.
 5. **Painted sky**. Medium / high (phase 10): drawn by a shader on the dome (`src/scene/sky.js`), the same recipe as the bake's
    `paint.painted_sky` (sun azimuth from the bake manifest) but resolution-independent, so it stays crisp when the visitor looks up from
-   the street, with a very slow drift of the clouds (none with reduced motion). Low: the baked panorama (`tex/sky.jpg`, 2048 x 1024). A
+   the street, with a very slow drift of the clouds (none with reduced motion). Low: the baked panorama (`tex/sky.webp`, 2048 x 1024). A
    clear summer blue (deep at the zenith, paler
    lower), only a narrow warm cream band at the horizon toward the sun, a soft glow, thin strata, big cumulus built from billows (a height
    field of spheres sprouting smaller billows: "cauliflower" tops, flat bases), cel-shaded white: cream-white lit tops, pale grey half

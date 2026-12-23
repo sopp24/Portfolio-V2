@@ -99,7 +99,7 @@ export function createFloorReflection({ renderer, scene, camera, material, hide 
   material.customProgramCacheKey = () => "floorReflection" + prevKey;
   material.needsUpdate = true;
 
-  const mirrorPos = new THREE.Vector3(), camPos = new THREE.Vector3(), view = new THREE.Vector3(), lookAt = new THREE.Vector3(), tgt = new THREE.Vector3();
+  const camPos = new THREE.Vector3(), view = new THREE.Vector3(), lookAt = new THREE.Vector3(), tgt = new THREE.Vector3();
   const rotation = new THREE.Matrix4();
   const normal = new THREE.Vector3(0, 1, 0);
   const origin = new THREE.Vector3(0, 0, 0);

@@ -68,7 +68,7 @@ def smooth(e0, e1, x):
 
 
 # =================================================================================================== 1. textures
-# Phase 14 ("a real hand-painted film, in 3D"): the palette pass. After painting, each albedo is pulled toward a summer-film palette:
+# "a real hand-painted film, in 3D": the palette pass. After painting, each albedo is pulled toward a summer-film palette:
 # (hue shift in degrees, saturation x, value x, warm/cool drift). The phase-13 wood read saturated orange (hue 24, saturation .85) and
 # muddy under the warm light; painted backgrounds use warm ochre timber, cream plaster, natural greens, small red / teal accents. The
 # drift paints broad warmer / cooler patches inside a surface (a gouache wash is never one flat colour).
@@ -139,7 +139,7 @@ def _streaks(h, w, seed, along=96, across=2):
 
 
 def painted_boards(srgb, *, boards=8, seed=0, gap=4.0, dark=.5, joints=.6, streak=.1, checks=0):
-    """Phase 13: boards drawn over a painted wood texture (sRGB, grain along x, tiles in both directions). Gaps between boards are hand-
+    """Boards drawn over a painted wood texture (sRGB, grain along x, tiles in both directions). Gaps between boards are hand-
     drawn darker lines of varying width and pressure (with a lighter lip on one side, the painted bevel), each board gets its own tone and
     hue, some boards an end joint; long brush streaks run along the grain; `checks` thin dry cracks for the heavy timber."""
     a = np.clip(srgb.astype(np.float32), 0, 1).copy()
@@ -192,7 +192,7 @@ def _sm(e0, e1, x):
     return t * t * (3 - 2 * t)
 
 
-# Phase 16: the shipped textures are WebP (every target browser decodes it, like the lightmaps; ~35 % smaller than the JPEGs at the same
+# the shipped textures are WebP (every target browser decodes it, like the lightmaps; ~35 % smaller than the JPEGs at the same
 # fidelity). WEBP_Q: per file, the lowest WebP quality whose PSNR against the painted array matched the former JPEG's, floored at 80 (below
 # it WebP smooths the brushwork) and capped at 90. Files not listed: former JPEG quality + 4, in 80..90.
 TEX_EXT = "webp"
@@ -212,7 +212,7 @@ def low_list():
     return sorted(f[:-len(suffix)] for f in os.listdir(TEX) if f.endswith(suffix))
 
 
-# Phase 16: the interior's textures are not on the street view's critical path: the first frame uses 128 px placeholders packed in one
+# the interior's textures are not on the street view's critical path: the first frame uses 128 px placeholders packed in one
 # sheet (tex/interior-ph.webp, one request), the full maps are loaded right after and swapped in (src/scene/shop.js). PLACEHOLDERS holds
 # the 128 px versions made by save(); write_placeholders() packs them (8 per row) and placeholder_manifest() describes the sheet.
 INTERIOR_TEXTURES = ("plaster", "floor", "ceiling", "wood", "wood-dark", "leather", "rug", "cardboard", "pegboard", "spines", "stack", "street")
@@ -241,19 +241,19 @@ def placeholder_manifest():
 
 
 def make_textures():
-    """Compose the shipped textures (assets/shop/tex/). Albedo maps are sRGB WebP (phase 16; JPEG before), normal maps OpenGL convention."""
+    """Compose the shipped textures (assets/shop/tex/). Albedo maps are sRGB WebP, normal maps OpenGL convention."""
     os.makedirs(TEX, exist_ok=True)
     rng = np.random.default_rng(7)
     sizes = {}
 
     def save(name, a, q=84, low=True, post=None):
-        # (phase 16: written as WebP, `q` is the former JPEG quality; WEBP_Q holds the WebP quality matched per file, see below)
-        a = PAINT.apply(name, a)          # phase 8: every albedo is painted (paint.py), normal maps keep only their broad relief
-        a = BRUSH.apply(name, a)          # phase 15: then repainted stroke by stroke (brush.py)
+        # (written as WebP, `q` is the former JPEG quality; WEBP_Q holds the WebP quality matched per file, see below)
+        a = PAINT.apply(name, a)          # every albedo is painted (paint.py), normal maps keep only their broad relief
+        a = BRUSH.apply(name, a)          # then repainted stroke by stroke (brush.py)
         if post is not None:
-            a = post(a)                   # phase 13: drawn over the painting (plank gaps, brush streaks: they must stay crisp)
-        a = palette(name, a)              # phase 14: the summer-film palette (see PALETTE)
-        if name in BRUSH.SAVE_SIZE and max(a.shape[:2]) > BRUSH.SAVE_SIZE[name]:     # phase 15: broad strokes keep at a lower resolution
+            a = post(a)                   # drawn over the painting (plank gaps, brush streaks: they must stay crisp)
+        a = palette(name, a)              # the summer-film palette (see PALETTE)
+        if name in BRUSH.SAVE_SIZE and max(a.shape[:2]) > BRUSH.SAVE_SIZE[name]:     # broad strokes keep at a lower resolution
             k = BRUSH.SAVE_SIZE[name] / max(a.shape[:2])
             a = S.resize(a, int(round(a.shape[1] * k)), int(round(a.shape[0] * k)))
         if os.environ.get("TEX_DUMP"):     # (the final arrays, for format / quality comparisons)
@@ -261,15 +261,15 @@ def make_textures():
         sizes[name] = S.save_image(a, os.path.join(TEX, name + "." + TEX_EXT), webp_q(name, q))
         if name in INTERIOR_TEXTURES:
             PLACEHOLDERS[name] = S.resize(a, PH_SIZE, PH_SIZE)
-        if low and max(a.shape[:2]) > 512:   # the low tier loads the 512 px versions (wide ones too: phase 14)
-            # (phase 15: a lower JPEG quality for the low tier: its phones have no painting filter, the brush strokes carry the look)
+        if low and max(a.shape[:2]) > 512:   # the low tier loads the 512 px versions (wide ones too)
+            # (a lower JPEG quality for the low tier: its phones have no painting filter, the brush strokes carry the look)
             sizes[name + "-512"] = S.save_image(S.resize(a, 512, int(512 * a.shape[0] / a.shape[1])), os.path.join(TEX, name + "-512." + TEX_EXT), webp_q(name + "-512", q - 10))
 
     # ---- walls: warm grey-beige plaster with a large-scale patina
     d = S.load_image(ph("plastered_wall", "Diffuse"))
     lum = S.luminance(S.srgb_to_linear(d)); lum /= lum.mean()
     patina = S.fbm(1024, 3, 11, 4)
-    base = S.srgb_to_linear(np.array([0.8, 0.7, 0.54]))           # phase 12: a warm ochre-cream plaster (a painted background's wall, not grey)
+    base = S.srgb_to_linear(np.array([0.8, 0.7, 0.54]))           # a warm ochre-cream plaster (a painted background's wall, not grey)
     lin = base[None, None, :] * (lum ** 0.85)[..., None] * (0.78 + 0.42 * patina)[..., None]
     save("plaster", S.linear_to_srgb(lin))
     n = S.load_image(ph("plastered_wall", "nor_gl"))
@@ -279,7 +279,7 @@ def make_textures():
     N, T = 1024, 512
     yy, xx = np.mgrid[0:N, 0:N].astype(np.float32)
     u = (xx % T) / T - .5; v = (yy % T) / T - .5
-    aa = 3.5 / T                                                   # phase 11: a soft, painted edge (was 1.5 px)
+    aa = 3.5 / T                                                   # a soft, painted edge (was 1.5 px)
     d0 = np.sqrt(u * u + v * v)
     dc = np.sqrt((np.abs(u) - .5) ** 2 + (np.abs(v) - .5) ** 2)
 
@@ -295,7 +295,7 @@ def make_textures():
     cement = S.load_image(ph("plastered_wall_04", "Diffuse"))
     cl = S.luminance(S.srgb_to_linear(cement)); cl = (cl - cl.mean()) / (cl.std() + 1e-6)
     wear = S.fbm(N, 6, 23, 4)
-    # phase 11 (painted background): the motif no longer dominates the room: a dusty rose-brown ink close in value to the warm cement,
+    # Painted background: the motif no longer dominates the room: a dusty rose-brown ink close in value to the warm cement,
     # worn through where feet pass, each tile a slightly different hand-mixed tone, less photographic grain
     c_base = S.srgb_to_linear(np.array([0.74, 0.68, 0.58]))
     c_ink = S.srgb_to_linear(np.array([0.57, 0.46, 0.41]))
@@ -310,7 +310,7 @@ def make_textures():
     col = col * (1 - grout[..., None]) + c_grout[None, None] * grout[..., None]
     save("floor", S.linear_to_srgb(col), 86)
     r = S.load_image(ph("smooth_concrete_floor", "Rough"))[..., 0]
-    rr = .48 + .24 * (r - r.min()) / (np.ptp(r) + 1e-6)          # phase 11: a matt painted floor (only a faint sheen)
+    rr = .48 + .24 * (r - r.min()) / (np.ptp(r) + 1e-6)          # a matt painted floor (only a faint sheen)
     rr = rr * (1 - grout) + .85 * grout
     save("floor-r", np.repeat(S.resize(rr[..., None], 512)[..., :1], 3, 2), 88, low=False)
     hgt = -grout * 1.0
@@ -321,28 +321,28 @@ def make_textures():
     # ---- ceiling: 0.6 m mineral-fibre tiles in a white T-bar grid (one tile per repeat)
     st = S.load_image(ph("white_stucco", "Diffuse"))
     sl = S.luminance(S.srgb_to_linear(st)); sl /= sl.mean()
-    tile = S.srgb_to_linear(np.array([0.88, 0.82, 0.7]))[None, None] * (0.93 + 0.07 * sl)[..., None]      # phase 12: warm cream
+    tile = S.srgb_to_linear(np.array([0.88, 0.82, 0.7]))[None, None] * (0.93 + 0.07 * sl)[..., None]      # warm cream
     M = 1024
     yy, xx = np.mgrid[0:M, 0:M].astype(np.float32)
     e = np.minimum(np.minimum(xx, M - 1 - xx), np.minimum(yy, M - 1 - yy))
     bar = smooth(19, 17, e)
     gap = smooth(23, 21, e) - bar
     col = tile * (1 - bar[..., None]) + S.srgb_to_linear(np.array([0.9, 0.86, 0.78]))[None, None] * bar[..., None]
-    col *= (1 - .1 * gap)[..., None]                               # phase 11: a softer grid (painted, not a crisp T-bar)
+    col *= (1 - .1 * gap)[..., None]                               # a softer grid (painted, not a crisp T-bar)
     save("ceiling", S.resize(S.linear_to_srgb(col), 512), 78, low=False)
 
     # ---- woods: worn stained wood (crates, stands, counter), dark-stained timber (beams, trims)
-    # phase 13: the wood is drawn as a background painter does it: boards with darker painted gaps between them (a lighter lip on one
+    # the wood is drawn as a background painter does it: boards with darker painted gaps between them (a lighter lip on one
     # side), each board its own tone, an end joint here and there, and long brush streaks along the grain (drawn over the painted texture,
     # see painted_boards). 1 m per repeat: 8 boards of ~12.5 cm (crates, counter, shelves), 4 wide planks for the dark timber.
     w = S.load_image(ph("wood_table_worn", "Diffuse"))
-    wl = S.srgb_to_linear(w) * np.array([1.2, 1.0, .82]) * 1.2      # phase 8: warm honey (painted palette)
-    save("wood", S.linear_to_srgb(wl), post=lambda a: painted_boards(a, boards=8, seed=31, gap=14, dark=.62, joints=.7, streak=.16))   # phase 14: wider, darker gaps (they read at mid distance)
+    wl = S.srgb_to_linear(w) * np.array([1.2, 1.0, .82]) * 1.2      # warm honey (painted palette)
+    save("wood", S.linear_to_srgb(wl), post=lambda a: painted_boards(a, boards=8, seed=31, gap=14, dark=.62, joints=.7, streak=.16))   # wider, darker gaps (they read at mid distance)
     save("wood-n", S.resize(S.load_image(ph("wood_table_worn", "nor_gl")), 512), 90, low=False)
     wd = S.srgb_to_linear(S.load_image(ph("wood_table_001", "Diffuse")))
-    wd = np.ascontiguousarray(np.rot90(wd))                      # phase 13: its grain along u, like the boards it covers (was across them)
+    wd = np.ascontiguousarray(np.rot90(wd))                      # its grain along u, like the boards it covers (was across them)
     g = S.luminance(wd)[..., None]
-    wd = (wd * .8 + g * .2) * np.array([1.2, .84, .58])          # phase 8: milk-chocolate timber, not near-black
+    wd = (wd * .8 + g * .2) * np.array([1.2, .84, .58])          # milk-chocolate timber, not near-black
     save("wood-dark", S.linear_to_srgb(wd), post=lambda a: painted_boards(a, boards=4, seed=32, gap=8, dark=.62, joints=.35, streak=.16, checks=14))
 
     # ---- leather sofa
@@ -434,7 +434,7 @@ def make_textures():
     # view through the back window (exterior.py)
     EXT.make_textures(save, ph)
     sizes["interior-ph"] = write_placeholders()
-    # (phase 16: the JPEGs of earlier bakes are replaced by the WebP files; the display sky is written by the full build only)
+    # (the JPEGs of earlier bakes are replaced by the WebP files; the display sky is written by the full build only)
     for f in os.listdir(TEX):
         if f.endswith(".jpg") and not (f == "sky.jpg" and not os.path.exists(os.path.join(TEX, "sky." + TEX_EXT))):
             os.remove(os.path.join(TEX, f))
@@ -467,21 +467,21 @@ MATERIALS = {
     "decor":      {"atlas": "decor", "roughness": .55, "color": [1, 1, 1]},
     "poster":     {"atlas": "poster", "roughness": .7, "color": [1, 1, 1]},
     # unlit / emissive (no lightmap)
-    "tube":       {"emissive": [1.0, .93, .82], "intensity": 2.3},      # phase 11: a warm painted glow, not a hard white CG strip
+    "tube":       {"emissive": [1.0, .93, .82], "intensity": 2.3},      # a warm painted glow, not a hard white CG strip
     "lens":       {"emissive": [1.0, .82, .6], "intensity": 3.0},
     "street":     {"emissiveMap": "street", "intensity": 1.35},
     "neon_coral": {"emissive": [1.0, .36, .29], "intensity": 3.2, "neon": True},
     "neon_cyan":  {"emissive": [.1, .84, .91], "intensity": 3.4, "neon": True},
     # outside (exterior.py): lightmapped by the exterior atlas; the facades across the street are pre-shaded and unlit (they cast no shadow)
     **EXT.MATERIALS,
-    "x_facades":  {"emissiveMap": "x-facades", "emissive": [.92, .93, 1.0], "intensity": 1.16, "fog": True},   # phase 9: backlit by the low sun (cool; phase 14: lighter, a luminous summer shade)
+    "x_facades":  {"emissiveMap": "x-facades", "emissive": [.92, .93, 1.0], "intensity": 1.16, "fog": True},   # backlit by the low sun (cool; lighter, a luminous summer shade)
 }
 LIT = [k for k, v in MATERIALS.items() if "emissive" not in v and "emissiveMap" not in v]
 # the day: the runtime sun of lighting.js (DAY_SUN.direction, the direction the light travels), the sun of the bake
 SUN_DIR = np.array(L.get("SUN_DIR", [.50, -.46, -.73]), dtype=np.float64)
 SUN_DIR /= np.linalg.norm(SUN_DIR)
 SUN_ENERGY = 28.0                   # W/m2: a low sun gives little to the floor (sin 16 deg), so it is strong: its patches are several times the spots
-SUN_COLOR = (1.0, .7, .42)          # linear: warm summer late-afternoon gold (~#ffdbad; phase 9b: less orange than #ffb46a)
+SUN_COLOR = (1.0, .7, .42)          # linear: warm summer late-afternoon gold (~#ffdbad; less orange than #ffb46a)
 SKY_TINT = (.62, .66, 1.0)          # the sky's light inside the shop: violet-blue shade (~#6c6fa8 against the warm sun)
 
 
@@ -499,7 +499,7 @@ def make_materials():
     # covers and posters bake with a mid, slightly warm albedo (their art is painted at runtime: artwork.js)
     for name, c in (("decor", (.42, .34, .3)), ("poster", (.55, .48, .42))):
         S.principled(name, color=c, rough=.6)
-    S.principled("tube", emission=(1.0, .93, .82), emission_strength=2.2)      # phase 9: the tubes are a soft fill, the sun leads
+    S.principled("tube", emission=(1.0, .93, .82), emission_strength=2.2)      # the tubes are a soft fill, the sun leads
     S.principled("lens", emission=(1.0, .82, .6), emission_strength=30)
     S.principled("street", emission=(1, 1, 1), emission_strength=2.6, albedo=tex("street"))
     S.principled("neon_coral", emission=(1.0, .3, .22), emission_strength=40)
@@ -522,7 +522,7 @@ def build_scene():
     X = S.Builder()          # outside: lightmapped by the exterior atlas
     XF = S.Builder()         # the facades across the street (unlit)
     rng = np.random.default_rng(31)
-    # phase 12 (docs/ART_DIRECTION.md section 13): soft hand-made forms. The joinery, crates, shelves, counter, frames and the storefront
+    # Docs/ART_DIRECTION.md section 13: soft hand-made forms. The joinery, crates, shelves, counter, frames and the storefront
     # get rounded edges (bevels of ~0.5-1.5 cm, smooth normals across them: they catch the painted light), and the crates and storage
     # boxes a tiny hand-built irregularity (own seeded stream: the cover sequence of `rng` is unchanged)
     B.bevel_mats = {"wood", "wood_dark", "plastic_beige"}
@@ -886,7 +886,7 @@ def build_scene():
     collider("counter", cxm - cw_ / 2 - .05, zb, x1, czm + cd_ / 2 + .05)
     P.box("proxy", (.34, 1.05, .3), (cxm - cw_ / 2 - .4, .58, czm - .35))                 # the hi-fi tower (procedural)
 
-    # ------------------------------------------------------------------------- phase 9b: leaf casters for the paper-cutout greenery
+    # ------------------------------------------------------------------------- leaf casters for the paper-cutout greenery
     # (src/scene/greenery.js: the flower boxes on the storefront sills and the hanging plants inside; same positions). The cutouts are
     # runtime cards; these bake-only leaves put their shadows in the lightmap, so the low sun's window patches come out dappled.
     rngl = np.random.default_rng(91)
@@ -899,8 +899,7 @@ def build_scene():
                   rot=(rngl.random() * 3.1, rngl.random() * 3.1, rngl.random() * 3.1))
     for (lbx, lbw) in ((-2.62, 1.3), (-1.18, 1.3), (2.58, 1.3)):        # flower boxes on the sills: foliage and flowers .85 .. 1.25 m
         leaves(lbx, 1.02, zo_ + .16, lbw, .36, .14, 70)
-    # hanging plants (phase 10: moved into the gaps between the window neons, shorter; the current lightmaps were baked with the phase-9
-    # places, -2.75 / -1.05 / 2.6: the dapples deep in the shop do not tell, the next bake follows these)
+    # hanging plants (in the gaps between the window neons, short)
     for (hx_, hz_, hh_) in ((-1.87, L["ROOM"]["zFront"] - .45, .82), (-3.32, L["ROOM"]["zFront"] - .42, .78), (3.2, L["ROOM"]["zFront"] - .42, .8)):
         leaves(hx_, 3.08 - hh_ * .5, hz_, .45, hh_ * .7, .16, 36)
 
@@ -988,7 +987,7 @@ def build_scene():
                 xw = (x0 + .015) if s < 0 else (x1 - .015)
                 for (sw_, sh_, dz, dy) in ((w + .02 + 2 * fw, fw, 0, (h + .02) / 2 + fw / 2), (w + .02 + 2 * fw, fw, 0, -(h + .02) / 2 - fw / 2), (fw, h + .02, -(w + .02) / 2 - fw / 2, 0), (fw, h + .02, (w + .02) / 2 + fw / 2, 0)):
                     B.box(framed, (.03, sh_, sw_), (xw, y + dy, along + dz))
-    # phase 8 (renders 25-35, shop photos 29/31/34/36): the walls are covered. Hand-taped flyers and gig posters, slightly askew, fill the
+    # Renders 25-35, shop photos 29/31/34/36: the walls are covered. Hand-taped flyers and gig posters, slightly askew, fill the
     # gaps between the frames: a collage round the target neon, a row under the LP ledges (behind the records), the wall beside the
     # counter, the piers of the storefront. Same original poster atlas (artwork.js), smaller and rotated a few degrees.
     def flyer(wall, along, y, scale, cell, rot=0.0, d=.003):
@@ -1056,7 +1055,7 @@ def build_scene():
     # ------------------------------------------------------------------------- outside: storefront, facade, pavement, street (exterior.py)
     EXT.build(X, XF, L, anchors)
 
-    # ------------------------------------------------------------------------- phase 16: hand-drawn wobble on long straight edges
+    # ------------------------------------------------------------------------- hand-drawn wobble on long straight edges
     # (beams, trims, crates, shelves, counter, the storefront's frames and cornice, the facades across the street; not the walls, floor
     # and ceiling: their cells meet in T-junctions that a wobble would open). Drawn, not broken: a few millimetres inside, ~2 cm far away.
     # Inside, only up and down (horizontal members bend; no face moves toward the camera through the category labels, cards and covers
@@ -1104,9 +1103,9 @@ def build_scene():
     # ------------------------------------------------------------------------- lights (bake): spots, world daylight
     for i, (pos, dirv, sp) in enumerate(spot_lights):
         ld = bpy.data.lights.new(f"spot{i}", "SPOT")
-        ld.energy = 55                        # phase 9: the golden sun dominates; the track spots are a warm, dimmer accent
+        ld.energy = 55                        # the golden sun dominates; the track spots are a warm, dimmer accent
         ld.color = (1.0, .74, .5)
-        ld.spot_size = math.radians(50)        # phase 8: wider, softer pools and soft shadow edges (painted light)
+        ld.spot_size = math.radians(50)        # wider, softer pools and soft shadow edges (painted light)
         ld.spot_blend = .78
         ld.shadow_soft_size = .09
         ob = bpy.data.objects.new(f"spot{i}", ld)
@@ -1114,7 +1113,7 @@ def build_scene():
         ob.rotation_mode = "QUATERNION"
         ob.rotation_quaternion = Vector(S.to_blender(dirv).tolist()).to_track_quat("-Z", "Y")
         cols["BAKEONLY"].objects.link(ob)
-    # the sun (phase 9, golden late afternoon): low (~21 deg), golden (#ffb46a-ish) and strong, it comes in through the storefront and
+    # the sun (golden late afternoon): low (~21 deg), golden (#ffb46a-ish) and strong, it comes in through the storefront and
     # lays long window-and-mullion patches across the floor and the crates; it lights the inside and the outside (no light linking).
     # The sky world is tinted violet-blue (exterior.sky_world), so whatever the sun misses sits in cool shade.
     ld = bpy.data.lights.new("sun", "SUN")
@@ -1273,7 +1272,7 @@ def _denoised(tag):
 
 
 def paint_lights(scale=None, scale_x=None):
-    """Phase 11 (docs/ART_DIRECTION.md section 12): the painted light. Repaints the cached denoised bakes (interior + exterior atlases) with
+    """The painted light (docs/ART_DIRECTION.md section 12). Repaints the cached denoised bakes (interior + exterior atlases) with
     paint_light.py, using the exported raw GLB for the geometry, writes the shipped lightmaps and records their headroom in shop.json
     (`lightmap.painted`, `lightmapExt.painted`); the runtime then skips its cel ramp. `--stage paint` runs only this (~1.5 min)."""
     t0 = time.time()
@@ -1397,7 +1396,7 @@ def main():
         tex_sizes = make_textures()
         log(f"textures: {len(tex_sizes)} files, {sum(tex_sizes.values()) / 1024:.0f} KB, {time.time() - t0:.0f}s")
         if args.stage == "textures":
-            # phase 14: keep the shipped manifest in step (the material table and the low tier's texture list) without a re-bake
+            # keep the shipped manifest in step (the material table and the low tier's texture list) without a re-bake
             path = os.path.join(OUT, "shop.json")
             if os.path.exists(path):
                 man = json.load(open(path))
@@ -1425,7 +1424,7 @@ def main():
                                       export_materials="EXPORT", export_image_format="NONE", export_extras=True, export_yup=True, export_apply=True,
                                       export_lights=False, export_cameras=False, use_selection=False, use_active_scene=True, export_animations=False)
         return
-    # phase 9: the low golden sun skims over the street, so the facades across it (unlit, pre-shaded) leave the bake altogether: with
+    # the low golden sun skims over the street, so the facades across it (unlit, pre-shaded) leave the bake altogether: with
     # visible_shadow off they still shaded the storefront in Cycles. They are shown again for the export.
     far = list(bpy.data.collections["FAR"].objects)
     for o in far:
@@ -1457,7 +1456,7 @@ def main():
     log(f"denoise: {time.time() - t0:.0f}s")
     np.save(os.path.join(CACHE, "lightmap-denoised.npy"), den.astype(np.float16))
     np.save(os.path.join(CACHE, "lightmap-ext-denoised.npy"), denx.astype(np.float16))
-    # the scales of the encoding (the shipped atlases are written by paint_lights after the export: phase 11)
+    # the scales of the encoding (the shipped atlases are written by paint_lights after the export)
     _, scale = encode_lightmap(den, lm[..., 3])
     _, scale_x = encode_lightmap(denx, lmx[..., 3])
     volume = VOL.encode(vinfo, VOL.to_grid(vinfo, vraw), scale, os.path.join(OUT, "light-volume.webp"))

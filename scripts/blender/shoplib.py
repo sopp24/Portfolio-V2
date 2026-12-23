@@ -48,7 +48,7 @@ class Part:
         self.faces = []        # list of tuples of vertex indices
         self.uvs = []          # list of lists of (u, v), one per face corner
         self.lm = []           # lightmap texel-density factor per face
-        self.normals = []      # per face: None (flat) or one normal per corner (phase 12: rounded bevels, smooth across the bevel)
+        self.normals = []      # per face: None (flat) or one normal per corner (rounded bevels, smooth across the bevel)
         self.density = 1.0     # extra density factor for the faces added next (Builder.density: far / hidden surfaces get fewer texels)
         self.xform = None      # (R, pivot, offset): a small hand-built irregularity applied to the faces added next (Builder.xform)
 
@@ -160,7 +160,7 @@ class Builder:
         self.parts = {}          # material -> Part
         self.groups = {}         # material -> lightmap density group name (ceiling, hidden, ...)
         self.density = 1.0       # lightmap texel-density factor applied to every face added while it is set
-        self.bevel_mats = set()  # phase 12: materials whose boxes and prisms get rounded edges (hand-made, soft forms)
+        self.bevel_mats = set()  # materials whose boxes and prisms get rounded edges (hand-made, soft forms)
         self.bevel = None        # None: by material; False: off; a float: that radius for everything added while it is set
         self.xform = None        # (R, pivot, offset) applied to everything added while it is set (see jitter())
         self.max_radius = .015
@@ -611,7 +611,7 @@ def scale_uv_islands(obj, uv_name, face_factor):
                     kb = {l.vert.index: key(l) for l in lb}
                     if ka == kb:
                         parent[find(fa.index)] = find(fb.index)
-    # phase 12: a bevelled primitive unwraps as islands that mix its faces and their bevel strips; the island takes the factor of its
+    # a bevelled primitive unwraps as islands that mix its faces and their bevel strips; the island takes the factor of its
     # largest face (the strips follow the face they round)
     groups = {}
     for f in bm.faces:
@@ -636,7 +636,7 @@ def scale_uv_islands(obj, uv_name, face_factor):
 
 def hand_wobble(part, amp=.004, wavelength=1.1, max_edge=.3, seed=0, floor_y=0.0, vertical=.5, pins=(), pin_tol=.015, axes=(1, 1, 1),
                 calm=(), calm_near=.1, calm_far=.25):
-    """Phase 16: a hand-drawn wobble on long straight edges. Edges longer than `max_edge` get extra vertices (shared edges stay welded:
+    """A hand-drawn wobble on long straight edges. Edges longer than `max_edge` get extra vertices (shared edges stay welded:
     the new points are shared too), then every vertex moves by one smooth 3D field of `amp` metres (a few sines of `wavelength` and
     longer, a fixed seed): the same field everywhere, so parts that touch keep touching and coincident corners stay together. Vertical
     motion is `vertical` x the horizontal one and fades out at the floor (no furniture lifts off it). Colliders and anchors are not

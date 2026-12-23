@@ -144,9 +144,6 @@ export const BACK_UNIT = { x0: COUNTER.x - COUNTER.width / 2 - .05, x1: ROOM.x1 
 export const LOUNGE = { sofa: { x: -2.3, z: -5.0, width: 1.8, depth: .86 }, rug: { x: -2.2, z: -4.25, width: 2.3, depth: 1.6 } };
 export const TARGET_NEON = { x: -1.95, y: 2.55, radius: .3 };
 
-// Legacy name: the central fixture used to be a two-tier "gondola". Kept for callers that only need the island's front centre.
-export const GONDOLA = { cx: ISLAND.cx, frontZ: ISLAND.head[0].frontZ, rearZ: ISLAND.head[1].frontZ };
-
 // Footprints (x0,z0,x1,z1) used for the baked floor ambient-occlusion
 const wallX = (side) => (side < 0 ? [ROOM.x0, ROOM.x0 + WALL_UNIT.depth] : [ROOM.x1 - WALL_UNIT.depth, ROOM.x1]);
 // (also the walking fallback when the baked shop's colliders are not loaded: see world.getColliders())

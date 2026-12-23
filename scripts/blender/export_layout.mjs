@@ -50,7 +50,7 @@ const data = {
   BACK_WINDOW: L.BACK_WINDOW, NEON_SIGN: L.NEON_SIGN, CEILING: L.CEILING, TRACKS: L.TRACKS,
   COUNTER: L.COUNTER, SHOPKEEPER_POS: L.SHOPKEEPER_POS, UNIT_TOP: L.UNIT_TOP, BACK_UNIT: L.BACK_UNIT,
   LOUNGE: L.LOUNGE, TARGET_NEON: L.TARGET_NEON,
-  SUN_DIR: [.288, -.276, -.917],     // = lighting.js DAY_SUN.direction (the runtime sun): phase 9, a low golden-hour sun (~16 deg) through the storefront
+  SUN_DIR: [.288, -.276, -.917],     // = lighting.js DAY_SUN.direction (the runtime sun): a low golden-hour sun (~16 deg) through the storefront
   SLEEVE: { size: .314 },
   ATLAS: { decorCells: 16, posterCells: 12, posterAspect: 720 / 512 },
   anchors

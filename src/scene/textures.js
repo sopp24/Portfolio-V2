@@ -86,48 +86,6 @@ export function plasterSet(size, { seed = 11, name = "plaster", roughness = .9, 
 }
 
 // ---------------------------------------------------------------------------------------------
-// FLOOR — crisp graphic checker (8 x 8 tiles per texture), ink / cream with sparse palette accent tiles,
-// sealed finish: uniform gloss, hairline bevels, no dirt
-// ---------------------------------------------------------------------------------------------
-export function checkerFloorSet(size, { seed = 21, a = "#1d2350", b = "#f3e8d0", tiles = 8, accents = [], name = "floor" } = {}) {
-  const rand = rng(seed);
-  const colorA = rgb(a), colorB = rgb(b);
-  const accent = accents.map(rgb);
-  const mottle = fbmField(size, { octaves: 2, period: 4, seed: seed + 1 });
-  const tile = size / tiles;
-  // accent tiles sit on the cream squares only, never adjacent, in a loose diagonal rhythm
-  const accentAt = new Map();
-  if (accent.length) {
-    const slots = [[1, 2], [5, 1], [3, 6], [7, 4]].filter(([x, y]) => (x + y) % 2 === 1);
-    slots.forEach(([x, y], n) => accentAt.set(y * tiles + x, accent[n % accent.length]));
-  }
-  const data = new Uint8ClampedArray(size * size * 4);
-  const height = new Float32Array(size * size);
-  const rough = new Float32Array(size * size);
-  for (let y = 0; y < size; y++) {
-    const ty = Math.floor(y / tile);
-    for (let x = 0; x < size; x++) {
-      const tx = Math.floor(x / tile);
-      const i = y * size + x;
-      const dark = (tx + ty) % 2 === 0;
-      const base = accentAt.get(ty * tiles + tx) || (dark ? colorA : colorB);
-      const tone = 1 + (mottle[i] - .5) * .05;
-      const edge = Math.min((x % tile), (y % tile), tile - (x % tile), tile - (y % tile));
-      const bevel = edge < 1.2 ? .62 : edge < 2.2 ? .88 : 1;
-      data[i * 4] = base[0] * tone * bevel; data[i * 4 + 1] = base[1] * tone * bevel; data[i * 4 + 2] = base[2] * tone * bevel; data[i * 4 + 3] = 255;
-      height[i] = .5 - (edge < 1.6 ? .45 : 0);
-      rough[i] = .24 + (mottle[i] - .5) * .06 + (dark ? .03 : 0) + (edge < 1.6 ? .25 : 0);
-    }
-  }
-  void rand;
-  const canvas = canvasFromImageData(data, size);
-  const map = textureFrom(canvas, { srgb: true });
-  const normalMap = textureFrom(canvasFromImageData(normalFromHeight(height, size, 1.2), size), { srgb: false });
-  const roughnessMap = textureFrom(grayCanvas(rough, size), { srgb: false });
-  return { map, normalMap, roughnessMap };
-}
-
-// ---------------------------------------------------------------------------------------------
 // FLOOR (owner's plans, photo 23) — light grey patterned cement tiles: a pale field, a blue-grey motif (quarter discs at the corners that
 // join into rings across four tiles, a four-point star in the middle), crisp grout, a whisper of mottling. Day tone: kept light so the
 // shop stays bright, the pattern reads at shop distance without turning busy. `tiles` tiles per texture side.
@@ -224,41 +182,6 @@ export function rackSteelTexture(w = 256, h = 64) {
   for (let i = 0; i < 4; i++) slot(i * w / 4 + w / 16);
   g.fillStyle = "rgba(255,255,255,.18)"; g.fillRect(0, 2, w, 2);
   return textureFrom(c, { srgb: true, repeat: true, anisotropy: 4 });
-}
-
-// ---------------------------------------------------------------------------------------------
-// ACOUSTIC CEILING TILE — clean white mineral board, 2 x 2 tiles, fine perforation, no stains
-// ---------------------------------------------------------------------------------------------
-export function ceilingTileSet(size, { seed = 31, name = "ceiling" } = {}) {
-  const rand = rng(seed);
-  const base = fbmField(size, { octaves: 2, period: 6, seed });
-  const data = new Uint8ClampedArray(size * size * 4);
-  const height = new Float32Array(size * size);
-  const rough = new Float32Array(size * size);
-  const half = size / 2;
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const i = y * size + x;
-    const e = Math.min(x % half, y % half, half - (x % half), half - (y % half));
-    const gap = e < 2.2 ? 1 : 0;
-    const v = 246 + (base[i] - .5) * 8 - gap * 70;
-    data[i * 4] = v; data[i * 4 + 1] = v - 1; data[i * 4 + 2] = v - 3; data[i * 4 + 3] = 255;
-    height[i] = .6 + (base[i] - .5) * .2 - gap * .6;
-    rough[i] = .92;
-  }
-  const canvas = canvasFromImageData(data, size);
-  const ctx = canvas.getContext("2d");
-  const pits = Math.floor(size * size / 260);
-  for (let n = 0; n < pits; n++) {
-    const x = rand() * size, y = rand() * size;
-    const e = Math.min(x % half, y % half, half - (x % half), half - (y % half));
-    if (e < 6) continue;
-    ctx.fillStyle = `rgba(110,118,150,${rand.range(.08, .2)})`;
-    ctx.fillRect(x, y, rand.range(1, 2.4), rand.range(.8, 1.4));
-  }
-  const map = textureFrom(canvas, { srgb: true });
-  const normalMap = textureFrom(canvasFromImageData(normalFromHeight(height, size, 2), size), { srgb: false });
-  const roughnessMap = textureFrom(grayCanvas(rough, size), { srgb: false });
-  return { map, normalMap, roughnessMap };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -385,31 +308,6 @@ export function shaftTexture(width = 128, height = 512, seed = 5) {
   }
   ctx.putImageData(image, 0, 0);
   void rand;
-  return textureFrom(canvas, { srgb: true, repeat: false });
-}
-
-// Soft rectangular contact-shadow / ambient-occlusion decal (alpha only).
-export function softRectTexture(size = 128, inset = .18, blur = .16) {
-  const canvas = createCanvas(size);
-  const ctx = canvas.getContext("2d");
-  ctx.clearRect(0, 0, size, size);
-  ctx.fillStyle = "#000";
-  ctx.shadowColor = "#000";
-  ctx.shadowBlur = size * blur;
-  const pad = size * inset;
-  // Draw far off-canvas and offset the shadow back in: works without ctx.filter (Safari).
-  ctx.shadowOffsetX = size * 3;
-  ctx.fillRect(pad - size * 3, pad, size - pad * 2, size - pad * 2);
-  return textureFrom(canvas, { srgb: false, repeat: false, mipmaps: false });
-}
-
-export function verticalGradientTexture(stops, height = 256) {
-  const canvas = createCanvas(4, height);
-  const ctx = canvas.getContext("2d");
-  const g = ctx.createLinearGradient(0, 0, 0, height);
-  for (const [at, color] of stops) g.addColorStop(at, color);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 4, height);
   return textureFrom(canvas, { srgb: true, repeat: false });
 }
 

@@ -305,7 +305,7 @@ const DEFS = {
   }
 };
 
-export const SFX_NAMES = Object.keys(DEFS);
+const SFX_NAMES = Object.keys(DEFS);
 
 const MIN_GAP = { hover: 0.07, "chat-message": 0.03, "step-tile": 0.12, "step-rug": 0.12, "step-mat": 0.12, "shop-bell": 1.5, "crate-flip": 0.4, "sleeve-rustle": 0.6 };
 // phase 12: opts.pan (-1..1) routes a sound through one of a few shared stereo panners (quantised: no node per sound)

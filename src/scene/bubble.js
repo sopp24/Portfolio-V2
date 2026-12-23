@@ -65,7 +65,7 @@ const wob = (i, seed) => { const h = Math.sin(i * 12.9898 + seed * 78.233) * 437
  * tail on the left (side "right": the card opens to the right of the tip) or on the right. Returns { w, h, tipX, tipY } in CSS pixels
  * (tip: the tail's point, from the top-left corner).
  */
-export function drawBubble(canvas, lines, { side = "right", more = false, font = FONT.ui, seed = 1 } = {}) {
+function drawBubble(canvas, lines, { side = "right", more = false, font = FONT.ui, seed = 1 } = {}) {
   const g0 = canvas.getContext("2d");
   g0.font = `600 ${L.font}px ${font}`;
   const textW = Math.max(L.minText, ...lines.map((l) => g0.measureText(l).width));

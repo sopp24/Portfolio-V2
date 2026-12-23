@@ -47,7 +47,7 @@ function part(geometry, material, parent, { position, rotation, scale, cast = tr
 }
 
 // options: { skin, top, topInner, bottom, shoes, hair, hat, glasses, beard, height, build, legs }
-export function buildHuman(ctx, o) {
+function buildHuman(ctx, o) {
   const m = ctx.materials;
   const root = new THREE.Group();
   const scale = o.height || 1;

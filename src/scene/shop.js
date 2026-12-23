@@ -4,8 +4,8 @@
 //              (where the dynamic, procedural objects go) and "collider:<name>" (2D walking boxes), with their values in glTF extras
 //   shop.json  material table, lightmap files + scale, the same anchors / colliders
 //   lightmap-2k.webp / lightmap-1k.webp   srgb(irradiance / scale)
-//   tex/*.webp tiling CC0 textures (assets/shop/CREDITS.md), *-512 variants for the low tier (JPEG before phase 16); interior-ph.webp:
-//              the interior maps' 128 px placeholders (phase 16, see placeholderTextures)
+//   tex/*.webp tiling CC0 textures (assets/shop/CREDITS.md), *-512 variants for the low tier; interior-ph.webp:
+//              the interior maps' 128 px placeholders (see placeholderTextures)
 //   lightmap-ext.webp (-512)              the exterior atlas: the storefront, the building's facade, the pavement and the street, baked
 //              with daylight (sun + physical sky); materials with `lightmap: "ext"` (not dimmed with the shop lights)
 //   light-volume.webp                     the light of the crates on a 3D grid (scripts/blender/volume.py): the filler sleeves and the
@@ -26,7 +26,7 @@ import { shopFiles, shopManifest, takeEarly, glbUrl } from "./prefetch.js";
 
 const BASE = new URL("../../assets/shop/", import.meta.url);
 
-// Painted light (phase 8), cel light (phase 9, "playable animated film", ART_DIRECTION.md section 11): the baked irradiance goes through
+// Painted light, cel light ("playable animated film", ART_DIRECTION.md section 11): the baked irradiance goes through
 // a painter's ramp before it lights the albedo. Its value (relative to a fully lit texel, `ref` = the lightmap intensity, so the ramp
 // follows the shop-lights dimmer) is compressed (uPaintGamma) and pulled toward three soft bands, like cel animation over a painted
 // background: SHADOW (cool violet-blue), HALF (the track spots' and the bounce's light, neutral-warm) and LIT (the golden sun patches,
@@ -41,7 +41,7 @@ const paintSet = ({ cool, half, warm, lift, bands, gamma, t, v, soft }) => ({
 export const PAINT_LIGHT = {
   interior: paintSet({ cool: [.82, .86, 1.22], half: [1.03, 1.0, .96], warm: [1.14, 1.0, .8], lift: .03, bands: .78, gamma: 1, t: [.07, .16], v: [.13, .25, .68], soft: .025 }),
   exterior: paintSet({ cool: [.84, .88, 1.2], half: [1.03, 1.0, .96], warm: [1.08, 1.0, .88], lift: .02, bands: .55, gamma: 1, t: [.09, .3], v: [.1, .2, .6], soft: .03 }),
-  // phase 12: the light volume (records and sleeves in the crates, which move with the hand): no cel bands, the same warm light / cool
+  // the light volume (records and sleeves in the crates, which move with the hand): no cel bands, the same warm light / cool
   // (teal-violet) shade tint over the continuous light, with wide transitions, so a moving sleeve never steps from band to band
   volume: paintSet({ cool: [.84, .93, 1.12], half: [1.04, 1.0, .93], warm: [1.12, 1.0, .82], lift: .03, bands: .12, gamma: 1, t: [.07, .2], v: [.13, .25, .68], soft: .09 })
 };
@@ -72,13 +72,13 @@ vec3 paintLight( vec3 irr, float ref ) {
 const MAPS_NO_IBL_DIFFUSE = THREE.ShaderChunk.lights_fragment_maps
   .replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "")
   .replace("irradiance += lightMapIrradiance;", "irradiance += paintLight( lightMapIrradiance, lightMapIntensity );");
-// Phase 11: the shipped lightmaps are PAINTED offline (scripts/blender/paint_light.py: tonal masses, the ramp above with hand-drawn band
+// the shipped lightmaps are PAINTED offline (scripts/blender/paint_light.py: tonal masses, the ramp above with hand-drawn band
 // edges, cool shade / warm light, painted bounce, corners, edge highlights, brush dabs). Their texels already hold the painted light
 // (stored / headroom, `manifest.lightmap.painted`), so the shader only multiplies: no ramp math per pixel.
 const MAPS_PAINTED = THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "");
 // Exterior surfaces (sunLit): the real-time sun casts no shadow in the baked shop, so its glint is kept only where the bake says the sun
 // reaches (the daylight atlas is several times brighter in the sun than in the shade).
-// Phase 12: a painted glint on window glass (a soft diagonal streak and a thin one, in world space, so it holds still on the pane while
+// a painted glint on window glass (a soft diagonal streak and a thin one, in world space, so it holds still on the pane while
 // the camera moves): a background painter's highlight instead of a mirror reflection.
 const GLASS_GLINT = /* glsl */`
   {
@@ -93,7 +93,7 @@ export function patchBakedMaterial(material, { sunLit = false, painted = 0, glin
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\n" + (painted ? "" : PAINT_LIGHT_GLSL))
       .replace("#include <lights_fragment_maps>", painted ? MAPS_PAINTED : MAPS_NO_IBL_DIFFUSE)
-      // phase 9 (cel look): no specular glints from the real-time lights on painted surfaces (only a faint sun sheen outside, where the
+      // Cel look: no specular glints from the real-time lights on painted surfaces (only a faint sun sheen outside, where the
       // bake says the sun reaches)
       .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n\treflectedLight.directDiffuse *= 0.0;" +
         (sunLit ? `\n\treflectedLight.directSpecular *= 0.3 * smoothstep( ${painted ? "0.5, 0.95" : "0.32, 0.75"}, ${lum} );` : "\n\treflectedLight.directSpecular *= 0.0;"));
@@ -111,7 +111,7 @@ export function patchBakedMaterial(material, { sunLit = false, painted = 0, glin
   return material;
 }
 
-// Phase 16: the shop's images are decoded off the main thread (createImageBitmap on the fetched bytes: prefetch.js requested most of them
+// the shop's images are decoded off the main thread (createImageBitmap on the fetched bytes: prefetch.js requested most of them
 // already) instead of by an <img> on the main thread at its first upload, inside the first frame. The bitmap keeps the file's orientation
 // (glTF's, as `flipY = false` did) and its colour values (no conversion for data maps, as three does for NoColorSpace textures); the shop's
 // images are opaque. An <img> stands in where createImageBitmap is missing or refuses (it decodes the same cached bytes).
@@ -305,19 +305,19 @@ const EXT_INSIDE = 1.0;   // how much brighter the street reads from inside the 
 const MAPS_VOLUME = THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "iblIrradiance += getIBLIrradiance( geometryNormal ) * ( 1.0 - volK );");
 
 /**
- * Phase 14: every file of the baked shop, requested at once (the manifest first, then the GLB, the lightmaps, the light volume, the sky
+ * every file of the baked shop, requested at once (the manifest first, then the GLB, the lightmaps, the light volume, the sky
  * and the material textures together: they used to wait for the GLB). world.js calls it before its CPU-bound setup (materials, sleeve
  * artwork), so the downloads overlap that work. onProgress(f): f = 0..1, the GLB by bytes (most of the payload, 55 %), then every other
  * file as it completes (45 %). Real progress only: 1 means every file has arrived.
  */
 // textures of meshes hidden from the start, fetched only if they are ever shown (the plane tree's 3D leaf masses: world.js shows them, and
 // loads their texture with loadShopTexture, only when the painted decor atlas fails)
-// (DEFERRED_TEXTURES and the file list live in prefetch.js since phase 15: main.js requests the same images at once)
+// (DEFERRED_TEXTURES and the file list live in prefetch.js since main.js requests the same images at once)
 export function loadShopTexture(name) {
   return loadTexture(new URL(`tex/${name}.${texExt}`, BASE).href, { srgb: true, anisotropy: 1 });
 }
 
-// Phase 16: the GLB as shipped gzipped (manifest.glbGzip, scripts/blender/bake.mjs: 454 -> 220 KB on the critical path; GitHub Pages
+// the GLB as shipped gzipped (manifest.glbGzip, scripts/blender/bake.mjs: 454 -> 220 KB on the critical path; GitHub Pages
 // does not compress .glb), inflated here with DecompressionStream; browsers without it (Safari < 16.4), or a failed request, load the
 // plain GLB. A server that already sent it with Content-Encoding: gzip hands over the inflated bytes: checked by the magic number.
 async function fetchGlbBuffer(manifest, onBytes) {
@@ -347,7 +347,7 @@ async function fetchGlbBuffer(manifest, onBytes) {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 }
 
-// Phase 16: the interior's maps start as 128 px placeholders cut from one sheet (prefetch.js shopFiles: `deferred`, `placeholder`);
+// the interior's maps start as 128 px placeholders cut from one sheet (prefetch.js shopFiles: `deferred`, `placeholder`);
 // normal and roughness maps start flat (a 1 px canvas: a canvas, not a DataTexture, so the full image can replace it). Same settings as
 // loadTexture, so the swap changes nothing but the detail.
 function placeholderTexture(image, { srgb, anisotropy }) {
@@ -425,7 +425,7 @@ export function fetchBakedShop(quality, { onProgress = () => {} } = {}) {
       }),
       f.placeholder ? placeholderTextures(f, quality, textures).then(done) : null
     ]);
-    // phase 16: the interior's full maps, requested once the critical files are in, swapped into the same texture objects as they arrive
+    // the interior's full maps, requested once the critical files are in, swapped into the same texture objects as they arrive
     const deferredSwaps = loadDeferredTextures(f, textures, quality);
     return { manifest, gltf, lightMap, extLightMap, volImage, skyMap, textures, deferredSwaps };
   })();
@@ -442,7 +442,7 @@ export async function loadBakedShop(ctx, { files = null, onProgress = () => {} }
 
   const LM_BASE = Math.PI * manifest.lightmap.scale;      // three.js: indirect diffuse = lightMap * intensity * albedo / PI
   const EXT_BASE = Math.PI * (extDef?.scale ?? 1) * (extDef?.gain ?? 1);
-  // phase 11: painted atlases store painted light / headroom (the warm lights may exceed the bake's reference)
+  // painted atlases store painted light / headroom (the warm lights may exceed the bake's reference)
   const LM_PAINTED = manifest.lightmap.painted?.headroom || 0, EXT_PAINTED = extLightMap && extDef?.painted?.headroom || 0;
   const state = { level: 1, gain: manifest.lightmap.gain ?? 1, inside: 0 };
   const lit = [], emissive = [], neon = [];
@@ -475,18 +475,18 @@ export async function loadBakedShop(ctx, { files = null, onProgress = () => {} }
       const atlas = def.atlas === "decor" ? assets.decor : def.atlas === "poster" ? assets.poster : null;
       const ext = def.lightmap === "ext" && extLightMap;
       mat = new THREE.MeshStandardMaterial({
-        // phase 11: painted metal reads as a dark or pale paint, not a CG reflector (glass keeps its own values)
+        // painted metal reads as a dark or pale paint, not a CG reflector (glass keeps its own values)
         name, color: new THREE.Color(...(def.color || [1, 1, 1])), roughness: def.roughness ?? .8, metalness: (def.metalness ?? 0) * (name.includes("glass") ? 1 : .4),
         map: atlas ? atlas.texture : def.atlas === "sign" ? fasciaTexture() : textures.get(def.map) || null,
         normalMap: textures.get(def.normalMap) || null, roughnessMap: textures.get(def.roughnessMap) || null,
         lightMap: ext ? extLightMap : lightMap, lightMapIntensity: ext ? EXT_BASE : LM_BASE,
-        // phase 9: painted surfaces barely reflect (a hint of sheen on the sealed floor and the glass only)
+        // painted surfaces barely reflect (a hint of sheen on the sealed floor and the glass only)
         envMapIntensity: (def.envMapIntensity ?? (def.reflective ? .9 : .55)) * (def.reflective ? .35 : .22)
       });
       if (mat.normalMap) mat.normalScale.setScalar(def.normalScale ?? .6);
       mat.userData.lightMapGain = def.lightMapGain ?? 1;      // per-material trim of the bake (manifest)
       mat.userData.exterior = !!ext;                          // the daylight atlas: never dimmed with the shop lights
-      // glass: its CG reflection turned down, a painted glint instead (phase 12)
+      // glass: its CG reflection turned down, a painted glint instead
       if (name.includes("glass")) mat.envMapIntensity *= .4;
       patchBakedMaterial(mat, { sunLit: !!ext, painted: ext ? EXT_PAINTED : LM_PAINTED, glint: name.includes("glass") });
       lit.push(mat);
@@ -518,7 +518,7 @@ export async function loadBakedShop(ctx, { files = null, onProgress = () => {} }
   });
   root.updateMatrixWorld(true);
   root.traverse((o) => { o.matrixAutoUpdate = false; });
-  // phase 7: the view through the back window is a parallax-correct courtyard (courtyard.js: one shader on the backdrop quad, the shop's
+  // the view through the back window is a parallax-correct courtyard (courtyard.js: one shader on the backdrop quad, the shop's
   // own textures) instead of the flat painted facade
   const backdrop = meshes.find((o) => o.userData.bakedMaterial === "street");
   if (backdrop) {
@@ -562,7 +562,7 @@ export async function loadBakedShop(ctx, { files = null, onProgress = () => {} }
   apply();
   return {
     root, meshes, anchors, colliders, manifest, materials, lightMap,
-    deferredSwaps,   // phase 16: resolves to the swaps that put the interior's full maps in place of their placeholders (world.js)
+    deferredSwaps,   // resolves to the swaps that put the interior's full maps in place of their placeholders (world.js)
     floor: meshes.find((o) => o.userData.bakedMaterial === "floor") || null,
     anchor: (name) => anchors.get(name)?.position.clone() || null,
     setLevel(k) { state.level = k; apply(); },
@@ -617,9 +617,11 @@ export async function loadBakedShop(ctx, { files = null, onProgress = () => {} }
   };
 }
 
-// Phase 15: the same capture spread over several tasks (one cube face per step(), then the prefilter), so it can run while the intro is
-// on screen instead of in the load (it cost ~6 s of a slow phone's CPU there). before() / after() wrap every render (the lights on for
-// it, then back). step() returns the texture once done (null before); finish() runs what is left at once.
+// One cube capture of the lit shop, prefiltered for image-based lighting: the ambient and reflections of every dynamic object (records,
+// apps, props, characters) and the specular of the baked surfaces. Spread over several tasks (one cube face per step(), then the
+// prefilter), so it runs while the intro is on screen instead of in the load (it cost ~6 s of a slow phone's CPU there). before() /
+// after() wrap every render (the lights on for it, then back). step() returns the texture once done (null before); finish() runs what
+// is left at once.
 export function createShopProbeCapture(renderer, scene, position, { size = 128, hide = [], before = () => {}, after = () => {} } = {}) {
   const cube = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
   const cubeCamera = new THREE.CubeCamera(.05, 40, cube);
@@ -663,24 +665,4 @@ export function createShopProbeCapture(renderer, scene, position, { size = 128, 
     get done() { return !!texture || failed; },
     dispose() { cube.dispose(); texture?.dispose(); }
   };
-}
-
-// One cube capture of the lit shop, prefiltered for image-based lighting: the ambient and reflections of every dynamic object (records,
-// apps, props, characters) and the specular of the baked surfaces. About seven renders, once at load (no per-frame cost).
-export function captureShopProbe(renderer, scene, position, { size = 128, hide = [] } = {}) {
-  const cube = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
-  const cubeCamera = new THREE.CubeCamera(.05, 40, cube);
-  cubeCamera.position.copy(position);
-  const was = hide.map((o) => o.visible);
-  hide.forEach((o) => { o.visible = false; });
-  const prevEnv = scene.environment;
-  let texture = null;
-  try {
-    cubeCamera.update(renderer, scene);
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    texture = pmrem.fromCubemap(cube.texture).texture;
-    pmrem.dispose();
-  } catch (error) { console.warn("Shop probe unavailable.", error); }
-  finally { hide.forEach((o, i) => { o.visible = was[i]; }); cube.dispose(); scene.environment = prevEnv; }
-  return texture;
 }

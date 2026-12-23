@@ -16,7 +16,7 @@ import { buildShopFit } from "./shopfit.js";
 import {
   buildTurntable, buildCounterClutter, buildSpeakers, buildLuckyCat, buildDocuments, buildAppsRack, buildAboutCorner, buildListeningCorner, buildClutter, buildPlant
 } from "./props.js";
-// (people.js, the cast, is imported when the cast is built: phase 16, it and its behaviour / talk / bubble modules left the first load)
+// (people.js, the cast, is imported when the cast is built: it and its behaviour / talk / bubble modules are not part of the first load)
 let peopleModule = null;
 const importPeople = () => import("./people.js").then((m) => (peopleModule = m));
 import { loadSheet } from "./cutout.js";
@@ -114,20 +114,20 @@ export async function createWorld({ canvas, projects, categories, applications, 
   const reducedMotion = prefersReducedMotion();
   let quality = tier || detectTier();
   let manualQuality = !!tier || !!manualTier();      // a hand-picked tier: the auto-upgrade (upgrade.js) never overrides it
-  const steps = { done: 0, total: 27, net: 0, label: "" };
-  // phase 14: the loading screen's value = the downloads (the baked shop's files, 45 %) + the build steps (55 %), both real and monotonic
+  const steps = { done: 0, total: 22, net: 0, label: "" };   // (total: the progress() calls below, on every path)
+  // the loading screen's value = the downloads (the baked shop's files, 45 %) + the build steps (55 %), both real and monotonic
   // (the downloads now start first and overlap the CPU-bound setup, so a step-only bar would sit still while the files arrive)
   const useBaked = !new URLSearchParams(location.search).has("procedural");
   const report = () => onProgress(useBaked ? .45 * steps.net + .55 * steps.done / steps.total : steps.done / steps.total, steps.label);
   // (a performance mark per step: "world:<step>", for load profiling, docs/PERFORMANCE.md)
   const progress = (label) => { steps.done = Math.min(steps.total, steps.done + 1); steps.label = label; report(); performance.mark?.(`world:${label}`); };
-  // Phase 14: everything the first frame needs is requested at once, before the CPU-bound setup below: the baked shop's files (all of them
+  // everything the first frame needs is requested at once, before the CPU-bound setup below: the baked shop's files (all of them
   // together, shop.js fetchBakedShop), the cast's drawing sheets (cutout.js caches them: people.js picks the same promises up) and the
   // paper decor's atlas (greenery.js: the ivy, window boxes and street trees of the intro shot).
   const shopFiles = useBaked ? fetchBakedShop(quality, { onProgress: (f) => { steps.net = Math.max(steps.net, f); report(); } }) : null;
   shopFiles?.catch(() => {});
   const captureShots = !!new URLSearchParams(location.search).get("capture");
-  // phase 15: the cast's sheets are fetched after the intro is up (loadPeople), not with the shop's files (they shared the slow link with them)
+  // the cast's sheets are fetched after the intro is up (loadPeople), not with the shop's files (they shared the slow link with them)
   const chars3d = new URLSearchParams(location.search).get("chars") === "3d";   // (people.js CHARS_3D)
   if (!chars3d && captureShots) for (const id of ["shopkeeper", "visitor-a", "visitor-b"]) loadSheet(id, { low: quality.id === "low" }).catch(() => {});
   const greeneryReady = buildGreenery({ quality, exterior: useBaked });
@@ -182,7 +182,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // The baked shop (assets/shop, built and light-baked in Blender: scripts/blender/README.md). It replaces the procedural room, shop fit and
   // furniture (the builders below skip what it provides when ctx.baked is set); `?procedural=1` or a failed load keeps the procedural shop.
   let baked = null;
-  // Phase 16: while the shop's files are still on their way (a slow link), the textures that already exist (the procedural materials, the
+  // while the shop's files are still on their way (a slow link), the textures that already exist (the procedural materials, the
   // artwork atlases) go to the GPU, one per task: a canvas is painted at its first upload, and these uploads were ~2 s of the first frame
   // on a slow phone. It stops as soon as the files are in (on a fast link it does nothing: they are).
   if (shopFiles) await preuploadWhile(renderer, shopFiles, [materials, assets]);
@@ -262,7 +262,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   if (baked) {
     // plants of the lounge and the back wall (procedural leaves, placed at the baked anchors), soft contact shadows under the cast
     // (no shadow maps in the baked shop: the room's shadows are in the lightmap)
-    // (phase 11: the potted plants are painted paper cutouts now: greenery.js; the 3D ones come back only if the atlas fails, below)
+    // (the potted plants are painted paper cutouts now: greenery.js; the 3D ones come back only if the atlas fails, below)
     for (const name of ["customer-a", "customer-b", "shopkeeper"]) {
       const p = baked.anchor(name);
       if (p) addContactShadow(ctx, { x: p.x, z: p.z, width: .8, depth: .7, opacity: .42 });
@@ -277,12 +277,12 @@ export async function createWorld({ canvas, projects, categories, applications, 
     for (const [x, seed] of [[-.28, 3], [1.72, 7]]) buildPlant(ctx, x, 0, ROOM.zFront + .74, 1.7, seed, { pot: 0x5f6462 });
     buildPlant(ctx, ROOM.x0 + .25, 1.57, -4.85, .55, 1);                  // the about corner's shelf
   };
-  // phase 9b: greenery and small life as painted paper cutouts (greenery.js, paper.js) arrive after the first frame (loadGreenery below)
+  // greenery and small life as painted paper cutouts (greenery.js, paper.js) arrive after the first frame (loadGreenery below)
   let greenery = null;
   progress("props");
   await nextFrame();
 
-  // phase 15: the shopkeeper and the customers join after the intro is up (loadPeople, below): behind the closed shopfront they are not
+  // the shopkeeper and the customers join after the intro is up (loadPeople, below): behind the closed shopfront they are not
   // needed for the first view, and their drawings were ~330 KB of the slow link before it. ?capture=1 keeps them in the load.
   let shopkeeper = null, customers = null;
   if (captureShots) { const P = await importPeople(); shopkeeper = await P.buildShopkeeper(ctx); customers = await P.buildCustomers(ctx); }
@@ -298,7 +298,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   progress("lighting");
   // Baked shop: the image-based light of everything dynamic is the lit shop itself (one cube capture, lights and neon on), not the daylight
   // stand-in; the street outside keeps the daylight one.
-  // phase 15: captured while the intro is on screen (one cube face per idle task, startShopProbe below), not in the load: the closed
+  // captured while the intro is on screen (one cube face per idle task, startShopProbe below), not in the load: the closed
   // shop seen from the street does not need it, and it was ~6 s of a slow phone's CPU before the intro. Entering finishes it at once.
   let shopProbe = null, shopProbeJob = null;
   const PROBE_AT = baked?.anchor("probe") || new THREE.Vector3(ISLAND.cx, 1.3, .2);
@@ -383,14 +383,14 @@ export async function createWorld({ canvas, projects, categories, applications, 
   });
   progress("controls");
 
-  // --------------------------------------------------------------------------------- crisp mask (phase 8 painted look)
+  // --------------------------------------------------------------------------------- crisp mask (painted look)
   // the paint stage of postfx.js smooths the image into paint patches, except where text and artwork must stay sharp: project sleeves,
   // every localized canvas (signs, cards, tabs, apps, plaque, CV, contact cards, the poster atlas), the neon boards and the fascia
-  // Phase 9: meshes flagged `userData.noInk` (the characters: they draw their own outline) are left out of the ink lines and the
+  // meshes flagged `userData.noInk` (the characters: they draw their own outline) are left out of the ink lines and the
   // smoothing (markNoInk). Characters that load later (the street walkers) are picked up by a slow re-scan during the first minute.
   const crispMaps = new Set(ctx.localized.map((l) => l.texture));
-  const CRISP_NAMES = new Set(["sleeveFace", "sleeveBack", "sleeveInner", "poster", "x_sign", "signUnlit", "neon"]);   // phase 11: + neon lettering (no hand wobble)
-  // phase 9, cel look: the dynamic props lose most of their PBR realism (clearcoat glints, strong environment reflections); vinyl, glass
+  const CRISP_NAMES = new Set(["sleeveFace", "sleeveBack", "sleeveInner", "poster", "x_sign", "signUnlit", "neon"]);   // (+ the neon lettering: no hand wobble)
+  // cel look: the dynamic props lose most of their PBR realism (clearcoat glints, strong environment reflections); vinyl, glass
   // and lenses keep a hint of it. Character materials (noInk) belong to the characters pipeline and are left alone.
   const KEEP_GLOSS = /vinyl|glass|lens|disc|neon/i;
   const celMaterial = (m) => {
@@ -430,7 +430,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   scene.traverse((o) => { if (o.isMesh && o.material && !o.userData.pick) o.frustumCulled = o.frustumCulled; });
   // (without KHR_parallel_shader_compile, compileAsync is the same blocking compile plus a console warning: compile() directly)
   const parallelCompile = !!renderer.getContext().getExtension("KHR_parallel_shader_compile");
-  // phase 15: without parallel compilation, the up-front compile of EVERY program blocked the load for seconds on a slow device (most of
+  // without parallel compilation, the up-front compile of EVERY program blocked the load for seconds on a slow device (most of
   // them for the inside of the shop): the first frame compiles what the street view shows, the rest is compiled in pieces while the intro
   // is on screen (introJobs: compileRest) and is ready before the doors open. ?capture=1 keeps the full compile.
   if (parallelCompile) { try { await renderer.compileAsync(scene, camera); } catch { renderer.compile(scene, camera); } }
@@ -447,7 +447,6 @@ export async function createWorld({ canvas, projects, categories, applications, 
     ? { position: new THREE.Vector3(1.0, 1.58, 11.2), target: new THREE.Vector3(.6, 1.95, 5.2), fov: 46 }
     : { position: new THREE.Vector3(.55, 1.62, 9.4), target: new THREE.Vector3(.35, 1.42, 4.9), fov: 44 };
   const tmpLook = new THREE.Matrix4();
-  const tmpQuat = new THREE.Quaternion();
   const homeQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(look.getHome().pitch, 0, 0, "YXZ"));
   const exteriorQuat = new THREE.Quaternion();
   tmpLook.lookAt(exteriorPose.position, exteriorPose.target, new THREE.Vector3(0, 1, 0));
@@ -487,7 +486,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   const outsideObjects = baked ? [...baked.exteriorMeshes.filter((o) => !treeLeaves.includes(o)), room.exterior, room.sky].filter(Boolean) : [];
   let outsideShown = true;
 
-  // Paper-cutout greenery (phase 9b): its atlas is requested after the cast (greeneryReady above) and the cards join the scene once the shop
+  // Paper-cutout greenery: its atlas is requested after the cast (greeneryReady above) and the cards join the scene once the shop
   // has drawn its first frame, so it never delays first paint. The street layer joins the meshes skipped when the storefront is out of
   // view; the street's only with the baked exterior.
   let greeneryRequested = false;
@@ -503,7 +502,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
         outsideObjects.push(g.outside.group);
       }
       // the cutouts inside follow the shop lights like the lightmap (shop.js: .26 + .74 x level); the street ones keep the daylight
-      // (phase 16: still under reduced motion: no sway, no breeze, no wing beats)
+      // (still under reduced motion: no sway, no breeze, no wing beats)
       ctx.updaters.push((dt, t) => { g.update(reducedMotion ? 0 : t); g.inside.setLevel(.3 + .7 * (lighting.getLevel?.() ?? 1)); });
     }).catch((error) => {
       // no cutouts: the plane tree gets its 3D crown back
@@ -534,13 +533,6 @@ export async function createWorld({ canvas, projects, categories, applications, 
     if (name === "lights-off") { lighting.setShopLights(false); lighting.setNeon(false); }
     if (name === "greet") state.greeting = true;
     if (name === "greet-end") state.greeting = false;
-  }
-
-  function startTransition(kind, { instant = false } = {}) {
-    const from = camera.position.clone();
-    const fromQuat = camera.quaternion.clone();
-    const fromFov = camera.fov;
-    state.transition = { kind, t: 0, duration: instant || reducedMotion ? .6 : 3.6, from, fromQuat, fromFov };
   }
 
   function openStore({ instant = false } = {}) {
@@ -690,7 +682,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
       } catch (error) { console.warn("Room probe unavailable.", error); }
       finally { veils.forEach((o, i) => { o.visible = was[i]; }); cube.dispose(); }
     }
-    if (probeTexture) reflection.setProbe(probeTexture, { min: new THREE.Vector3(ROOM.x0, 0, ROOM.zBack), max: new THREE.Vector3(ROOM.x1, ROOM.height, ROOM.zFront), position: PROBE_POS, strength: baked ? .2 : 2.2 });   // (the baked floor already carries its light: phase 9, only a hint of sheen on the painted tiles)
+    if (probeTexture) reflection.setProbe(probeTexture, { min: new THREE.Vector3(ROOM.x0, 0, ROOM.zBack), max: new THREE.Vector3(ROOM.x1, ROOM.height, ROOM.zFront), position: PROBE_POS, strength: baked ? .2 : 2.2 });   // (the baked floor already carries its light: only a hint of sheen on the painted tiles)
   }
   let raf = 0;
   let paused = false;
@@ -738,7 +730,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   }
 
   let profiling = false, cpuMs = null;   // the stats overlay (?stats=1, src/ui/stats.js) turns the CPU timing of the frame on
-  // phase 14 (phones, battery and heat): on the low tier, a view at rest (the camera still for 1.5 s, or the closed shop's slow drift) is
+  // Phones, battery and heat: on the low tier, a view at rest (the camera still for 1.5 s, or the closed shop's slow drift) is
   // drawn on every other display frame (30 fps on a 60 Hz screen); any movement, a transition or a tier change restores the full rate on
   // the next frame. The governor ignores the capped frames (adapt). A hidden tab draws nothing at all (as before).
   const capPose = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
@@ -796,7 +788,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     reflection.update();
     renderer.shadowMap.needsUpdate = (shadowFrame++ % (quality.shadowEvery || 1)) === 0;
     renderer.info.reset();
-    // phase 14: the governor and the auto-upgrade decide BEFORE the frame is drawn: a new resolution or tier resizes (clears) the canvas,
+    // the governor and the auto-upgrade decide BEFORE the frame is drawn: a new resolution or tier resizes (clears) the canvas,
     // and drawing right after it in the same task means the cleared buffer is never presented (it used to show for a frame, and for the
     // whole shader compile of a tier step: a blank cream screen on a slow device)
     adapt(dt);
@@ -819,7 +811,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
       setQuality(stepDown(quality), true);
     },
     onFloor: ({ ratio: r, frameMs }) => emit("perf-floor", { tier: quality.id, ratio: r, frameMs }),
-    // phase 12: the painting filter (postfx.js createPaintPass) is the governor's FIRST lever: off before the resolution or the tier
+    // the painting filter (postfx.js createPaintPass) is the governor's FIRST lever: off before the resolution or the tier
     // drops, back (as a probe) only once the resolution is at its cap again
     effectOn: () => !!postfx.state.paintPass?.enabled,
     canDisableEffect: () => !!postfx.state.paintPass?.enabled,
@@ -837,7 +829,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     lastDecision = governor.sample(dt);
   }
 
-  // ---- auto-upgrade (phase 13, upgrade.js): a medium device with headroom tries high, keeps it if it holds, else goes back for good
+  // ---- auto-upgrade (upgrade.js): a medium device with headroom tries high, keeps it if it holds, else goes back for good
   let autoHigh = quality.id === "high" && !manualQuality && readRecord()?.tier === "high";   // started on high thanks to an earlier verdict
   let switching = false, stillFor = 0;
   const lastCam = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
@@ -882,7 +874,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // (up to 30 s), then the new tier's chain is built and its first frame rendered in the same task, so the canvas never shows a cleared
   // buffer and the one longer frame (the new passes' shaders compile) is a still image. A medium <-> high switch keeps the scene's lights
   // (lighting.setQuality never adds lights back), so the scene's own shaders are already compiled.
-  // phase 14: the next tier's chain, built and its programs compiled in the background while the current one keeps rendering (needs
+  // the next tier's chain, built and its programs compiled in the background while the current one keeps rendering (needs
   // KHR_parallel_shader_compile: without it the compile would block the main thread anyway, so the switch frame keeps it, as before)
   let prebuilt = null;
   async function prebuildChain(next) {
@@ -950,7 +942,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   const onVisibility = () => { if (!document.hidden) clock.getDelta(); };
   document.addEventListener("visibilitychange", onVisibility);
 
-  // phase 14: the paper decor is part of the intro shot (ivy, window boxes, flower clumps, the street trees): its atlas was requested first
+  // the paper decor is part of the intro shot (ivy, window boxes, flower clumps, the street trees): its atlas was requested first
   // thing, so it is normally here by now; wait for it a little (6 s at most) and add it before the first frame, its shaders compiled with
   // the rest, instead of letting it pop in over the closed shopfront. Later than that, it joins when it arrives.
   performance.mark?.("world:built");
@@ -958,14 +950,14 @@ export async function createWorld({ canvas, projects, categories, applications, 
   if (greeneryOnTime) {
     loadGreenery();
     await greeneryReady.catch(() => null);
-    if (greenery) { try { if (parallelCompile) await renderer.compileAsync(scene, camera); else if (captureMode) renderer.compile(scene, camera); } catch { /* compiled on first use (phase 15: the first frame, without parallel compilation) */ } }
+    if (greenery) { try { if (parallelCompile) await renderer.compileAsync(scene, camera); else if (captureMode) renderer.compile(scene, camera); } catch { /* compiled on first use (the first frame, without parallel compilation) */ } }
   }
   progress("ready");
   onProgress(1, "ready");
   clock.start();
   frame();
   performance.mark?.("world:first-frame");
-  // phase 15: what the closed shopfront does not need runs while the intro is on screen, one piece per idle task: the full-size procedural
+  // what the closed shopfront does not need runs while the intro is on screen, one piece per idle task: the full-size procedural
   // textures (createMaterials quick), then the shop probe (one cube face per task). The governor skips the frames right after each piece
   // (a long task is not a slow device). Entering finishes the probe at once (openStore); the textures go on in the background.
   const introJobs = [...materials.upgradeTextures()];
@@ -990,7 +982,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     idle(runIntroJobs);
   };
   if (captureMode) while (introJobs.length) introJobs.shift()();   // (?capture=1: screenshots are taken from a finished shop)
-  // phase 16: the interior's full maps replace their placeholders as they come in, one per idle task with its upload (shop.js deferredSwaps)
+  // the interior's full maps replace their placeholders as they come in, one per idle task with its upload (shop.js deferredSwaps)
   if (baked) {
     if (captureMode) for (const swap of await baked.deferredSwaps) swap();
     else baked.deferredSwaps.then((swaps) => {
@@ -1054,7 +1046,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     isGyroEnabled: () => look.isGyroEnabled(),
     flipRecord: () => interaction.flip(),
     toggleSleeve: () => interaction.toggleOpen(),
-    nextRecordStep: () => interaction.next(),        // phase 14 (interaction.js): Enter / Space walks through the record in hand
+    nextRecordStep: () => interaction.next(),        // Interaction.js: Enter / Space walks through the record in hand
     releaseHeld: () => interaction.release(),
     getHeld: () => interaction.getHeld(),
     presentProject: (id) => interaction.present(id),

@@ -1,7 +1,7 @@
-// Phase 15: the baked shop's files requested by main.js, not once world.js asks for them. This module is tiny on purpose (it imports
+// The baked shop's files, requested by main.js rather than once world.js asks for them. This module is tiny on purpose (it imports
 // quality.js only): it picks the tier, reads the manifest (preloaded by index.html) and starts the requests shop.js and greenery.js would
 // make, which then take them over (takeEarly) or find them in the page's memory cache (the decor atlas, an <img> in three's CORS mode).
-// Phase 16: started once three.js has arrived, with fetch() (see prefetchShop; docs/PERFORMANCE.md "Loading, phase 16").
+// Started once three.js has arrived, with fetch() (see prefetchShop; docs/PERFORMANCE.md "Loading, phase 16").
 import { detectTier } from "./quality.js";
 
 const SHOP = new URL("../../assets/shop/", import.meta.url);
@@ -13,9 +13,9 @@ export const DEFERRED_TEXTURES = new Set(["x-leaves"]);
 /**
  * The baked shop's files for a tier, as shop.js loads them: { lightmap, extLightmap, volume, sky, textures, deferred, placeholder, texUrl }.
  * textures: Map(name -> { url, srgb }) of the first frame's critical path (the street, the storefront, the facades, the sky).
- * Phase 16: the interior's maps (materials without the exterior lightmap whose albedo is in the placeholder sheet) are `deferred`:
+ * the interior's maps (materials without the exterior lightmap whose albedo is in the placeholder sheet) are `deferred`:
  * Map(name -> { url, srgb, kind: "color" | "normal" | "roughness" }), drawn first from the 128 px `placeholder` sheet
- * ({ url, size, cols, names }) and swapped for the full maps once they arrive (shop.js). Textures are WebP since phase 16 (manifest
+ * ({ url, size, cols, names }) and swapped for the full maps once they arrive (shop.js). Textures are WebP (manifest
  * textures.ext; JPEG before).
  */
 export function shopFiles(manifest, low) {
@@ -48,7 +48,7 @@ export function shopFiles(manifest, low) {
   };
 }
 
-// The manifest, fetched once (index.html preloads it): shop.js takes the same promise (phase 15 read it twice; the second read, after the
+// The manifest, fetched once (index.html preloads it): shop.js takes the same promise (when it was read twice, the second read, after the
 // scripts, came back late on a slow link and held the GLB's parse up).
 let manifestPromise = null;
 export function shopManifest() {
@@ -63,8 +63,8 @@ export function glbUrl(manifest) {
   return new URL(manifest.glbGzip && typeof DecompressionStream === "function" ? manifest.glbGzip : manifest.glb || "shop.glb", SHOP).href;
 }
 
-// Phase 16: the shop's files are requested with fetch() and handed over as responses (takeEarly(url), once): shop.js decodes the images
-// off the main thread (createImageBitmap) where phase 15's <img> elements were decoded inside the first frame's uploads.
+// the shop's files are requested with fetch() and handed over as responses (takeEarly(url), once): shop.js decodes the images
+// off the main thread (createImageBitmap), not inside the first frame's uploads as <img> elements were.
 // Whoever asks first makes the request: a loader that gets here before the prefetch (no early response yet) marks the file as taken.
 const early = new Map(), taken = new Set();
 export function takeEarly(url) {
@@ -101,8 +101,8 @@ function engineArrived() {
   });
 }
 
-// Phase 16: the shop's files are requested once the 3D engine's script is in (three.js, the largest module), not alongside it. A slow
-// link is shared between the requests in flight: started with the scripts (phase 15), the shop's ~800 KB held the scripts up until all of
+// the shop's files are requested once the 3D engine's script is in (three.js, the largest module), not alongside it. A slow
+// link is shared between the requests in flight: started with the scripts, the shop's ~800 KB held the scripts up until all of
 // it had arrived (~11 s on Fast 3G) and nothing could be built before. Now the scripts come first, the engine evaluates and builds the
 // procedural parts (materials, artwork, environment: ~2-3 s on a slow phone) while the shop's files arrive; the link stays busy all along.
 export function prefetchShop(search = location.search) {

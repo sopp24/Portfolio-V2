@@ -147,7 +147,7 @@ export function wrapText(ctx, text, maxWidth) {
   return lines;
 }
 
-// Film-like paper grain over an existing canvas (cheap, deterministic). Phase 15: no pixel readback any more (getImageData on the GPU
+// Film-like paper grain over an existing canvas (cheap, deterministic). No pixel readback any more (getImageData on the GPU
 // canvas plus a loop per pixel was ~1.6-2.5 s of a slow phone's load): a shared 256 px grey-noise tile is composited in "overlay" mode,
 // offset by the seed. Overlay adds about +-amount / 2 at mid-tones, less in the darks and lights (a print's grain, not a sensor's).
 let grainPattern = null;

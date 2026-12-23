@@ -1,4 +1,4 @@
-// Paper cutouts in 3D (phase 9b, ART_DIRECTION.md section 11): flat painted cards with a cream paper edge (the edge is painted in the
+// Paper cutouts in 3D (ART_DIRECTION.md section 11): flat painted cards with a cream paper edge (the edge is painted in the
 // atlas: scripts/blender/decor_sprites.py), standing, hanging or billboarding in the world, swaying gently, each with a faint cast shadow
 // (a darker, blurred copy of its silhouette just behind it, or a soft ellipse on the ground). One atlas, one InstancedMesh for every card
 // and one for every shadow: two draw calls per layer, whatever the number of cards.
@@ -15,7 +15,7 @@
 //           height: 1.2,                metres (width follows the frame's aspect; `width` overrides)
 //           yaw: 0,                     card facing (radians about +y; 0 = faces +z)
 //           mode: "fixed" | "billboard" | "flutter" | "turn"   billboard: turns about y to face the camera; flutter: billboard + wing beat
-//                                      + drift; turn (phase 10): keeps its yaw until the camera is more than `turn` off its axis, then turns
+//                                      + drift; turn: keeps its yaw until the camera is more than `turn` off its axis, then turns
 //                                      just enough to stay within it (never seen edge-on: floor plants, flower clumps, the bench)
 //           turn: .6,                   turn mode: the largest view angle off the card's axis (radians, default ~34 deg)
 //           cross: false,               a second card at 90 deg through the same point (bushy plants seen from every side; instanced too)
@@ -36,7 +36,7 @@ attribute vec4 aFrame;    // u0, v0, du, dv (du < 0: mirrored)
 attribute vec4 aSway;     // amplitude, phase, speed, mode (0 fixed, 1 billboard, 2 flutter, 3 turn + the largest view angle / 10)
 attribute vec4 aTint;     // rgb tint, pivot (0 bottom, 1 top, .5 centre)
 uniform float uTime;
-uniform float uWind;      // phase 16: the street's breeze (0 indoors): gusts travelling down the street, coming and going
+uniform float uWind;      // the street's breeze (0 indoors): gusts travelling down the street, coming and going
 varying vec2 vUv;
 varying vec3 vTint;
 varying float vMove;

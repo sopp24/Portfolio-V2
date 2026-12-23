@@ -1,8 +1,7 @@
 // Entry bundled by scripts/vendor.mjs into vendor/three-addons.min.js.
-// Only the add-ons the store actually uses are exported, keeping the payload small. Phase 10: the high tier's passes (GTAO, depth of
-// field, SMAA) moved to scripts/addons-extra-entry.js (loaded on demand), and the unused OutputPass and RectAreaLightUniformsLib (its
+// Only the add-ons the store actually uses are exported, keeping the payload small. The high tier's passes (GTAO, depth of
+// field) moved to scripts/addons-extra-entry.js (loaded on demand), and the unused OutputPass and RectAreaLightUniformsLib (its
 // lookup tables alone were 240 KB) are gone: 436 KB -> ~95 KB.
-const J = "../node_modules/three/examples/jsm/";
 export { EffectComposer } from "../node_modules/three/examples/jsm/postprocessing/EffectComposer.js";
 export { RenderPass } from "../node_modules/three/examples/jsm/postprocessing/RenderPass.js";
 export { ShaderPass } from "../node_modules/three/examples/jsm/postprocessing/ShaderPass.js";

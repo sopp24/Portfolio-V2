@@ -107,3 +107,23 @@ export function poseFade(t, duration = 0.14) {
   if (!(duration > 0) || !(t < duration)) return 0;
   return 1 - smooth01(Math.max(0, t) / duration);
 }
+
+// ------------------------------------------------------------------------------------------------ aiming past a passer-by (phase 17)
+// (here, not in behavior-core.js, so that interaction.js, loaded with the shop, does not pull the lazily loaded behaviour logic in early)
+/**
+ * Which of the things the visitor's aim crosses (nearest first) it lands on. The nearest wins, with one exception: a customer who is only
+ * walking past (in transit, not stopped at a rack or talking) does not hide the shopkeeper behind them. The regulars' and the walk-in's
+ * way to the counter runs up the aisles, straight along the line from the visitor to the counter, so without this the crosshair (and E)
+ * went to whoever happened to walk up to the counter instead of the shopkeeper the visitor was looking at. Anything else still stops at
+ * the passer-by (they can be talked to: they stop). `kinds[i]` is a pick kind; `transit(i)` says whether hit i is a passer-by.
+ * Returns the index chosen, or -1 for none. Pure.
+ */
+export function pickThrough(kinds, transit) {
+  if (!kinds || !kinds.length) return -1;
+  if (kinds[0] !== "customer" || !transit(0)) return 0;
+  for (let i = 1; i < kinds.length; i++) {
+    if (kinds[i] === "shopkeeper") return i;
+    if (kinds[i] !== "customer" || !transit(i)) break;     // something solid behind the passer-by: the passer-by is what the aim meets
+  }
+  return 0;
+}

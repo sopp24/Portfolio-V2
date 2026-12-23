@@ -1,9 +1,9 @@
-"""SIDE A RECORDS, phase 9b: the paper-cutout decor atlas (ART_DIRECTION.md section 11).
+"""SIDE A RECORDS, the paper-cutout decor atlas (ART_DIRECTION.md section 11).
 
 Greenery and small life drawn as flat painted cards (2D gouache cutouts placed in 3D, src/scene/paper.js + greenery.js): potted and
 hanging plants for the shop, ivy, window boxes and flower clumps (daisies, lavender, hydrangeas, geraniums) for the storefront, a bench,
 painted tree canopies, a sparrow-like bird and butterflies. Everything is original and drawn here in code (PIL shapes at 2x, then a gouache
-pass in numpy and a warm brown hairline: phase 14, it was a cream paper edge); no image is copied from anywhere.
+pass in numpy and a warm brown hairline); no image is copied from anywhere.
 
 Output: assets/sprites/decor/decor.webp (2048 wide), decor-1k.webp (half size, low tier) and decor.json (frame rects in pixels, pivots).
 Run: `npm run sprites:decor` (system python3 with numpy + Pillow; no Blender needed). Deterministic (fixed seeds).
@@ -18,9 +18,9 @@ from PIL import Image, ImageDraw
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "assets", "sprites", "decor")
 SS = 3                     # supersampling of the PIL drawing
-EDGE = 2                   # the outline, px (final resolution); phase 14: a hairline (it was a 5 px cream paper edge: a sticker)
+EDGE = 2                   # the outline, px (final resolution); a hairline (it was a 5 px cream paper edge: a sticker)
 PAD = 4 + EDGE             # inner margin of every frame: room for the edge
-# phase 14 (a painted film, the cast's treatment: scripts/sprites/illustrate.js): a warm brown hand-drawn hairline instead of the cream
+# A painted film, the cast's treatment: scripts/sprites/illustrate.js: a warm brown hand-drawn hairline instead of the cream
 # paper border, the shade pulled toward the shop's blue-violet, the lights a touch warmer
 INK = np.array([.29, .18, .14])
 INK_LIGHT = np.array([.42, .29, .23])
@@ -499,7 +499,7 @@ def f_succulent(rng):
     return c
 
 
-# ---- phase 11: painted clutter (life of the shop): boxes, notes, cuttings, a cushion. Writing is suggested by squiggles, never letters.
+# ---- painted clutter (life of the shop): boxes, notes, cuttings, a cushion. Writing is suggested by squiggles, never letters.
 def scribble(c, x, y, w, rng, col="#3b3550", width=2.0):
     """A line of 'handwriting': a wavy stroke with small loops, no letters."""
     pts, t = [], 0.0
@@ -652,7 +652,7 @@ def finish(card, rng):
     streak = (streak + np.roll(streak, (sy, sx), (0, 1)) + np.roll(streak, (-sy, -sx), (0, 1))) / 3 - .5
     tooth = rng.random((h, w)).astype(np.float32) - .5
     rgb = rgb * (1 + .09 * wash[..., None] + .07 * streak[..., None] + .025 * tooth[..., None])
-    # the painted light (phase 14): shade toward the shop's blue-violet, lights a touch warmer (cream-gold), as the decor's painted ramp
+    # the painted light : shade toward the shop's blue-violet, lights a touch warmer (cream-gold), as the decor's painted ramp
     lum = rgb.mean(-1, keepdims=True)
     k_sh = np.clip((.5 - lum) / .35, 0, 1) ** 1.2 * .55
     k_li = np.clip((lum - .62) / .3, 0, 1) * .5
@@ -719,8 +719,8 @@ def build():
             atlas[y:y + h, x:x + w] = img
         meta["frames"][name] = {"rect": [x, y, w, h], "pivot": pivot}
     rgba = (np.clip(atlas, 0, 1) * 255 + .5).astype(np.uint8)
-    # quality 80 / 76: the gouache flats compress well; the pair stays under ~400 KB (phase 14: decor.webp ~250 KB, decor-1k.webp ~150 KB)
-    # phase 14: the hairline lets the leaves' own gaps show (the old 5 px paper edge filled them): a richer alpha, compressed lossy (70)
+    # quality 80 / 76: the gouache flats compress well; the pair stays under ~400 KB (decor.webp ~250 KB, decor-1k.webp ~150 KB)
+    # the hairline lets the leaves' own gaps show (the old 5 px paper edge filled them): a richer alpha, compressed lossy (70)
     Image.fromarray(rgba, "RGBA").save(os.path.join(OUT, "decor.webp"), quality=80, method=6, alpha_quality=70)
     Image.fromarray(rgba, "RGBA").resize((W // 2, H // 2), Image.LANCZOS).save(os.path.join(OUT, "decor-1k.webp"), quality=76, method=6, alpha_quality=70)
     with open(os.path.join(OUT, "decor.json"), "w") as f:

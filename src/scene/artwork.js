@@ -769,33 +769,6 @@ const LABELS = {
 };
 const BODY = "#1D2140";
 
-// section label: coloured square bullet + tracked mono caps
-function sectionLabel(ctx, text, x, y, S, color) {
-  fillRR(ctx, x, y - 13 * S, 14 * S, 14 * S, 3 * S, color, INK, 2 * S);
-  put(ctx, text, x + 26 * S, y, { family: "mono", weight: 700, px: 15 * S, color: INK, track: .16 });
-}
-
-function skillChips(ctx, skills, left, width, S, { bg = INK, fg = PAPER, px = 17, rowH = 38, gap = 10, dry = false } = {}) {
-  ctx.font = fontStr("ui", 600, px * S);
-  const rows = [[]];
-  let x = 0;
-  for (const skill of skills) {
-    const w = ctx.measureText(skill).width + px * 1.5 * S;
-    if (x + w > width && rows[rows.length - 1].length) { rows.push([]); x = 0; }
-    rows[rows.length - 1].push({ skill, w, x });
-    x += w + gap * S;
-  }
-  if (dry) return rows.length * rowH * S;
-  return (top) => {
-    rows.forEach((row, r) => row.forEach(({ skill, w, x: dx }, i) => {
-      const y = top + r * rowH * S;
-      fillRR(ctx, left + dx, y, w, (rowH - 8) * S, (rowH - 8) * S / 2, i % 2 ? bg : bg);
-      put(ctx, skill, left + dx + w / 2, y + (rowH - 8) * S / 2 + px * S * .02, { family: "ui", weight: 600, px: px * S, color: fg, align: "center", base: "middle" });
-    }));
-    return rows.length * rowH * S;
-  };
-}
-
 function backdrop(ctx, size, S, main, dark, accent) {
   ctx.fillStyle = main; ctx.fillRect(0, 0, size, size);
   diagStripes(ctx, 0, 0, size, size, 64 * S, 24 * S, shadeHex(main, -.09), -.62);
@@ -918,86 +891,6 @@ export function drawProjectBack(project, lang = "fr", index = 0, size = 1024, { 
   ctx.restore();
   addGrain(canvas, .012, index + 31);
   return applyWear(canvas, index * 7 + 2, .45);
-}
-
-// 2048 x 1024 spread: left half = inside of the front cover, right half = inside of the back.
-export function drawProjectInner(project, lang = "fr", index = 0, size = 1024) {
-  const L = LABELS[lang] || LABELS.fr;
-  const canvas = createCanvas(size * 2, size);
-  const ctx = canvas.getContext("2d");
-  const [c0, c1, c2] = projectTheme(project);
-  const S = size / 1024;
-
-  // LEFT: tracklist on the colour field
-  ctx.fillStyle = c2; ctx.fillRect(0, 0, size, size);
-  dotGrid(ctx, 0, 0, size, size, 34 * S, 2.2 * S, PAPER, .08);
-  ctx.fillStyle = c0; ctx.fillRect(0, 0, size, 14 * S);
-  ctx.fillStyle = c1; ctx.fillRect(0, 14 * S, size * .24, 6 * S);
-  const [main, sub] = splitTitle(pick(project.title, lang));
-  const tfit = wrapFit(ctx, main.toUpperCase(), { maxW: size - 112 * S, maxPx: 54 * S, minPx: 24 * S, maxLines: 2, track: -.01 });
-  tfit.lines.forEach((l, i) => put(ctx, l, 56 * S, 96 * S + i * tfit.px * 1.08, { family: "display", weight: 900, px: tfit.px, color: PAPER, track: -.01 }));
-  let ty = 96 * S + (tfit.lines.length - 1) * tfit.px * 1.08;
-  if (sub) { ty += 34 * S; put(ctx, sub, 56 * S, ty, { family: "ui", weight: 600, px: 22 * S, color: mixHex(c1, "#ffffff", .3), max: size - 112 * S }); }
-  ty += 52 * S;
-  chip(ctx, 56 * S, ty - 18 * S, L.tracklist, { bg: c1, fg: c2, px: 15 * S, track: .16 });
-  const work = (project.work && (project.work[lang] || project.work.fr)) || [];
-  // oversized ghost number + halftone orb fill the lower part of the panel
-  put(ctx, String(index + 1).padStart(2, "0"), size - 20 * S, size - 10 * S, { family: "display", weight: 900, px: 380 * S, color: rgba(c0, .12), align: "right", track: -.04 });
-  halftone(ctx, 0, size * .62, size * .5, size * .38, (u, v) => Math.max(0, 1 - Math.hypot(u - .1, v - .95) * 1.6), { spacing: 16 * S, color: rgba(c1, .35), angle: .5 });
-  let body = 34 * S;
-  const textX = 150 * S, textW = size - 206 * S, y0 = ty + 48 * S;
-  const need = (px) => { ctx.font = fontStr("ui", 500, px); return work.reduce((s, t) => s + paragraphHeight(ctx, t, textW, px * 1.36) + 34 * S, 0); };
-  while (body > 16 * S && need(body) > size - y0 - 70 * S) body -= .5 * S;
-  let y = y0;
-  work.forEach((item, i) => {
-    fillRR(ctx, 56 * S, y - 4 * S, 74 * S, 40 * S, 12 * S, c0, null);
-    put(ctx, `A${i + 1}`, 56 * S + 37 * S, y + 16 * S, { family: "mono", weight: 700, px: 21 * S, color: onColor(c0, PAPER, c2), align: "center", base: "middle", track: .04 });
-    ctx.fillStyle = PAPER; ctx.font = fontStr("ui", 500, body); ctx.textBaseline = "alphabetic";
-    y = paragraph(ctx, item, textX, y + body * .8, textW, body * 1.36) + 34 * S;
-  });
-
-  // RIGHT: credits, collaborators, skills, outcome (panel starts at x = size)
-  ctx.fillStyle = "#FFFBF0"; ctx.fillRect(size, 0, size, size);
-  ctx.fillStyle = c0; ctx.fillRect(size, 0, size, 14 * S);
-  diagStripes(ctx, size, size - 90 * S, size, 90 * S, 40 * S, 14 * S, rgba(c0, .22), -.62);
-  const rx = size + 56 * S, rw = size - 112 * S;
-  sectionLabel(ctx, L.credits, rx, 70 * S, S, c0);
-  ctx.fillStyle = INK; ctx.font = fontStr("ui", 700, 36 * S);
-  let ry = paragraph(ctx, pick(project.role, lang), rx, 132 * S, rw, 50 * S, 5) + 30 * S;
-  const collaborators = project.collaborators || [];
-  if (collaborators.length) {
-    sectionLabel(ctx, L.team, rx, ry + 8 * S, S, c1);
-    ctx.fillStyle = BODY; ctx.font = fontStr("ui", 500, 30 * S);
-    ry = paragraph(ctx, collaborators.join("  ·  "), rx, ry + 56 * S, rw, 40 * S) + 28 * S;
-  }
-  const skills = (lang === "en" ? project.skillsEn : project.skills) || project.skills || [];
-  if (skills.length) {
-    sectionLabel(ctx, L.skills, rx, ry + 8 * S, S, c0);
-    ry += 30 * S + skillChips(ctx, skills, rx, rw, S, { px: 20, rowH: 46, gap: 12 })(ry + 30 * S) + 20 * S;
-  }
-  const outcome = pick(project.outcome, lang);
-  if (outcome) {
-    ctx.font = fontStr("ui", 600, 31 * S);
-    const room = size - 110 * S - ry, lh = 44 * S;
-    const textH = paragraphHeight(ctx, outcome, rw - 64 * S, lh);
-    const oh = Math.min(room, 112 * S + textH);
-    if (oh > 150 * S) {
-      ry = Math.max(ry, size - 118 * S - oh); // anchor the result card to the foot of the page
-      fillRR(ctx, rx + 10 * S, ry + 10 * S, rw, oh, 22 * S, rgba(INK, .85));
-      fillRR(ctx, rx, ry, rw, oh, 22 * S, c2, INK, 3 * S);
-      put(ctx, L.outcome, rx + 32 * S, ry + 48 * S, { family: "mono", weight: 700, px: 16 * S, color: c1, track: .16 });
-      put(ctx, "“", rx + rw - 28 * S, ry + 104 * S, { family: "display", weight: 900, px: 120 * S, color: rgba(c0, .85), align: "right" });
-      ctx.fillStyle = PAPER; ctx.font = fontStr("ui", 600, 31 * S); ctx.textBaseline = "alphabetic";
-      paragraph(ctx, outcome, rx + 32 * S, ry + 100 * S, rw - 64 * S, lh, Math.max(2, Math.floor((oh - 110 * S) / lh)));
-    }
-  }
-  put(ctx, "SIDE A RECORDS · ADAM SOPPELSA — PROJECTS STORE", rx, size - 26 * S, { family: "mono", weight: 700, px: 13 * S, color: rgba(INK, .55), track: .1 });
-  // fold shading across the spine
-  const g = ctx.createLinearGradient(0, 0, size * 2, 0);
-  g.addColorStop(0, "rgba(0,0,0,.08)"); g.addColorStop(.46, "rgba(0,0,0,0)"); g.addColorStop(.5, "rgba(0,0,0,.26)"); g.addColorStop(.54, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.08)");
-  ctx.fillStyle = g; ctx.fillRect(0, 0, size * 2, size);
-  addGrain(canvas, .014, index + 71);
-  return canvas;
 }
 
 // ---------------------------------------------------------------------------------------------

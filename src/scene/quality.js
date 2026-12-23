@@ -3,9 +3,7 @@
 //
 // Art direction v2 ("Midnight Video, but by day") adds the look knobs below. Every new effect is gated here so the
 // low tier stays cheap:
-//   grade       - strength of the display grade extras (split tone, vibrance, vignette tint, grain)
 //   sharpen     - unsharp amount applied inside the grade pass (4 extra taps)  [0 = off]
-//   smaa        - SMAA edge anti-aliasing after the grade (3 extra full-screen passes: no tier uses it any more, high has 4x MSAA)
 //   fxaa        - edge-adaptive FXAA-lite inside the grade pass (medium and low: 0 extra passes, 4 taps on flat areas)
 //   bloomStrength / bloomRadius / bloomThreshold - HDR bloom (neon + windows + sun glints)
 //   probe       - box-projected reflections of the lit shop on the floor (one cube capture after arrival; tiers without the planar mirror)
@@ -24,58 +22,58 @@
 //                 move, slowly): 2 on high and medium, 3 on low (the high tier's shadow passes re-draw the hi-LOD characters, ~2 M triangles each)
 //   casterMin   - sun shadow pass diet: meshes whose bounding sphere is smaller than this (metres) stop casting (0 = everything casts)
 //   lowDetail   - hide objects flagged `userData.lowHide` (decoration other files can mark: wires, far micro props)
-// Phase 8, the painted look ("soft painted, like hand-painted anime film backgrounds", ART_DIRECTION.md section 10):
+// the painted look ("soft painted, like hand-painted anime film backgrounds", ART_DIRECTION.md section 10):
 //   paint       - the paint stage folded into the grade pass (postfx.js): { paint: Kuwahara smoothing 0..1 (16 taps), radius: tap spacing,
 //                 edge: depth ink-line strength (5 depth taps + a depth texture on the scene target), edgeWidth, edgeFar } | null (low)
 //   paper       - static paper / canvas tooth (every tier: a few ALU ops)
 //   look        - the painted grade dials (grade uniforms of postfx.js), shared by every tier
-// Phase 9, "playable animated film" (golden late afternoon, ART_DIRECTION.md section 11):
+// "Playable animated film" (golden late afternoon, ART_DIRECTION.md section 11):
 //   paint.edge / edgeWidth / edgeThick - the hand-drawn ink (postfx.js): coloured plum-brown lines, thick on silhouettes (edgeThick x the
-//                 crease width), thin on creases, wobbling with the world position; the smoothing (paint.paint) is lighter than phase 8
-//   paint.edgeCrease / edgeSoft - (phase 9b, "more painted-anime, paper cutouts") the decor has NO drawn lines: creases off, and the
+//                 crease width), thin on creases, wobbling with the world position; the smoothing (paint.paint) is light
+//   paint.edgeCrease / edgeSoft - ("more painted-anime, paper cutouts") the decor has NO drawn lines: creases off, and the
 //                 silhouette ink becomes a faint, soft darker painted edge (edgeSoft 1 = the local colour darker and cooler, 0 = plum line);
 //                 the lines belong to the characters (their own outline, `userData.noInk`) and to the paper cutouts' cream edge (paper.js)
-//   proceduralSky - (phase 10) the baked shop's sky dome is drawn per pixel (sky.js: crisp at any resolution); phase 11: low too (only the
+//   proceduralSky - the baked shop's sky dome is drawn per pixel (sky.js: crisp at any resolution); low too (only the
 //                 visible sky pixels pay, after the opaque scene; +2-10 % of a street frame under SwiftShader)
-//   paint.haze / paint.wobble - (phase 11, "pure painted background") painted aerial perspective (a warm light haze with depth) and a hand
+//   paint.haze / paint.wobble - ("pure painted background") painted aerial perspective (a warm light haze with depth) and a hand
 //                 wobble of the decor's edges (px, anchored in the world); both need the depth texture (medium / high)
 //   bakedShafts - additive sunbeams from the storefront in the baked shop (one draw); dust motes ride in them (`dust`, medium / high)
 
 import { readRecord, startTier } from "./upgrade.js";
 
-// (phase 9: punchier and warmer for the golden afternoon: more contrast and colour, warm lights, violet shade)
-// phase 11: painted aerial perspective (postfx.js uHaze): amount at infinity, start and falloff distances (m), the haze colour (linear)
-const HAZE = { amount: .3, near: 2.6, far: 13, color: [.8, .78, .72] };   // phase 14: a soft cream-grey air (it was ochre: part of the orange cast)
-// phase 12: the painting filter (postfx.js createPaintPass): amount over the decor, kernel radius and tap bound (half-resolution px),
+// (punchier and warmer for the golden afternoon: more contrast and colour, warm lights, violet shade)
+// painted aerial perspective (postfx.js uHaze): amount at infinity, start and falloff distances (m), the haze colour (linear)
+const HAZE = { amount: .3, near: 2.6, far: 13, color: [.8, .78, .72] };   // a soft cream-grey air (it was ochre: part of the orange cast)
+// the painting filter (postfx.js createPaintPass): amount over the decor, kernel radius and tap bound (half-resolution px),
 // sector hardness / sharpness, and the edge-aware upsampling's likeness weight
 const AKF_MEDIUM = { amount: .65, radius: 2, taps: 2, hard: 16, sharp: 10, edge: 30 };
 const AKF_HIGH = { amount: .65, radius: 2.4, taps: 3, hard: 16, sharp: 10, edge: 30 };
-// phase 12 (a hand-painted film background): more designed colour, less grey: teal / blue-green shade, clear warm cream lights, a richer
+// A hand-painted film background: more designed colour, less grey: teal / blue-green shade, clear warm cream lights, a richer
 // but soft saturation (the muted colours gain the most), a teal-violet black level
 const PAINTED_LOOK = {
-  // phase 14 (a summer film): cream lights instead of orange ones, teal-blue shade, a touch less exposure (the floor was blowing to cream)
+  // A summer film: cream lights instead of orange ones, teal-blue shade, a touch less exposure (the floor was blowing to cream)
   uExposure: .88, uContrast: 1.3, uPivot: .3, uSat: 1.24, uVibrance: .65, uShadowTint: [.84, .94, 1.2], uHighlightTint: [1.02, 1.0, .95],
   uCurve: .15, uBlack: [.05, .058, .072], uVignette: .15, uGrain: .016
 };
 export const TIERS = {
   high: {
     id: "high", textureSize: 1024, coverSize: 1024, shadowMap: 2048, dprCap: 2, msaa: 4,
-    ao: true, reflections: true, bloom: true, grade: 1, dof: true, shafts: true, dust: 420, spots: 4, anisotropy: 8, spotShadows: 1,
-    sharpen: .16, smaa: false, fxaa: false, taa: false, bloomStrength: .24, bloomRadius: .8, bloomThreshold: 2.2, bloomScale: 1, skyFill: true, rim: true, streetBounce: true, hazeFog: true, envSize: 256, sunSoft: 2.4, dapple: true,
+    ao: true, reflections: true, bloom: true, dof: true, shafts: true, dust: 420, anisotropy: 8, spotShadows: 1,
+    sharpen: .16, fxaa: false, taa: false, bloomStrength: .24, bloomRadius: .8, bloomThreshold: 2.2, bloomScale: 1, skyFill: true, rim: true, streetBounce: true, hazeFog: true, envSize: 256, sunSoft: 2.4, dapple: true,
     aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false,
     paint: { paint: .5, radius: 1.4, edge: .6, edgeWidth: .9, edgeThick: 1.6, edgeFar: 12, edgeCrease: .45, edgeSoft: .52, haze: HAZE, wobble: 1.3, akf: AKF_HIGH, pencil: .28 }, paper: .045, look: PAINTED_LOOK, bakedShafts: true, proceduralSky: true
   },
   medium: {
     id: "medium", textureSize: 1024, coverSize: 768, shadowMap: 1024, dprCap: 1.5, msaa: 0,
-    ao: false, reflections: false, bloom: true, grade: 1, dof: false, shafts: true, dust: 300, spots: 3, anisotropy: 4, spotShadows: 0,
-    sharpen: 0, smaa: false, fxaa: true, taa: true, probe: true, bloomStrength: .22, bloomRadius: .75, bloomThreshold: 2.2, bloomScale: .5, skyFill: true, rim: true, streetBounce: false, hazeFog: true, envSize: 128, sunSoft: 2, dapple: true,
+    ao: false, reflections: false, bloom: true, dof: false, shafts: true, dust: 300, anisotropy: 4, spotShadows: 0,
+    sharpen: 0, fxaa: true, taa: true, probe: true, bloomStrength: .22, bloomRadius: .75, bloomThreshold: 2.2, bloomScale: .5, skyFill: true, rim: true, streetBounce: false, hazeFog: true, envSize: 128, sunSoft: 2, dapple: true,
     aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false,
     paint: { paint: .45, radius: 1.2, edge: .6, edgeWidth: .8, edgeThick: 1.5, edgeFar: 10, edgeCrease: .45, edgeSoft: .52, haze: HAZE, wobble: 1.3, akf: AKF_MEDIUM, pencil: .28 }, paper: .042, look: PAINTED_LOOK, bakedShafts: true, proceduralSky: true
   },
   low: {
     id: "low", textureSize: 512, coverSize: 512, shadowMap: 1024, dprCap: 1.25, msaa: 0,
-    ao: false, reflections: false, bloom: false, grade: 1, dof: false, shafts: true, dust: 90, spots: 1, anisotropy: 2, spotShadows: 0,
-    sharpen: 0, smaa: false, fxaa: true, bloomStrength: 0, bloomRadius: .5, bloomThreshold: 1.2, skyFill: true, rim: false, streetBounce: false, hazeFog: true, envSize: 64, sunSoft: 1.5, dapple: false,
+    ao: false, reflections: false, bloom: false, dof: false, shafts: true, dust: 90, anisotropy: 2, spotShadows: 0,
+    sharpen: 0, fxaa: true, bloomStrength: 0, bloomRadius: .5, bloomThreshold: 1.2, skyFill: true, rim: false, streetBounce: false, hazeFog: true, envSize: 64, sunSoft: 1.5, dapple: false,
     aoScale: .5, reflScale: .5, shadowEvery: 3, casterMin: .22, lowDetail: true,
     paint: null, paper: .02, look: PAINTED_LOOK, proceduralSky: true, lowHaze: { color: [.5, .43, .41], near: 2.2, far: 60 }
   }
@@ -121,7 +119,7 @@ export function manualTier(search = location.search) {
 export function detectTier(search = location.search) {
   const manual = manualTier(search);
   if (manual) return manual;
-  // phase 13: a previous visit's auto-upgrade verdict (upgrade.js): a kept high starts on high (only from a detected medium)
+  // a previous visit's auto-upgrade verdict (upgrade.js): a kept high starts on high (only from a detected medium)
   return TIERS[startTier(detectAuto().id, { record: readRecord() })];
 }
 
