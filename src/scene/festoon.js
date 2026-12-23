@@ -3,33 +3,16 @@
 // also reads on the low tier, which has no bloom) and the flex (one line strip per run, merged). lighting.js drives their brightness with the
 // shop lights (setLevel): dim glass in daylight with the lights off, warm points of light once they are on. Nothing moves: no per-frame cost.
 import * as THREE from "three";
-import { ROOM, CEILING } from "./layout.js";
+import { festoonPoints } from "./set-core.js";
 import { markNoInk } from "./postfx.js";
 import { softDotTexture } from "./textures.js";
+
+export { festoonPoints };
 
 const KEEP_MASK = {      // additive, the destination alpha (the postfx mask) kept as is (as lighting.js ADD_KEEP_MASK)
   blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor,
   blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor
 };
-
-/** Festoon runs: along the cross beams at z = +-1.1 (layout CEILING.zBeams), hung off the beam's face, scalloped between hooks. */
-export function festoonPoints({ spacing = .27, sag = .17, hooks = 6 } = {}) {
-  const top = ROOM.height - CEILING.drop - .015;
-  const runs = [];
-  for (const zb of [1.1, -1.1]) {
-    const z = zb + (zb > 0 ? -1 : 1) * (CEILING.beam / 2 + .03);
-    const x0 = ROOM.x0 + .08, x1 = ROOM.x1 - .08, span = (x1 - x0) / hooks;
-    const bulbs = [], flex = [];
-    const at = (x) => {
-      const u = ((x - x0) / span) % 1;
-      return new THREE.Vector3(x, top - sag * 4 * u * (1 - u), z);
-    };
-    for (let x = x0; x <= x1 + 1e-6; x += span / 16) flex.push(at(Math.min(x, x1)));
-    for (let x = x0 + spacing * .5; x < x1; x += spacing) bulbs.push(at(x).add(new THREE.Vector3(0, -.035, 0)));
-    runs.push({ bulbs, flex });
-  }
-  return runs;
-}
 
 export function buildFestoons({ scene, quality }) {
   const runs = festoonPoints();

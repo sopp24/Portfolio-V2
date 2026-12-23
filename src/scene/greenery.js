@@ -23,7 +23,7 @@ export const GREENERY_COLLIDERS = [
   { name: "boxes-paper-back", x0: .74, z0: -5.5, x1: 1.3, z1: -4.98 }
 ];
 
-function insideCards() {
+export function insideCards() {
   const zf = ROOM.zFront;
   return [
     // hanging plants in the shop windows, in the gaps between the window neons (lighting.js: LP x -2.8, 33 1/3 x -1.0, OPEN x 2.55) and
@@ -48,19 +48,25 @@ function insideCards() {
     { frame: "succulent", position: [1.48, 1.02, -3.42], height: .2, yaw: Y(10), mode: "turn", turn: .6, sway: 0, shadow: "ground", tint: SHADE_IN },
     // the potted plants of the baked shop are painted too (they were procedural 3D pots and leaf quads; world.js keeps those as
     // the fallback if this atlas fails): the lounge corner and the back wall, the door corner by the floor lamp, beside the counter
-    { frame: "leafy", position: [-3.38, 0, -5.12], height: 1.0, yaw: Y(35), mode: "turn", turn: .55, sway: .02, shadow: "ground", tint: SHADE_IN },
-    { frame: "snake", position: [-1.2, 0, -5.2], height: .95, yaw: 0, mode: "turn", turn: .55, sway: .015, shadow: "ground", tint: SHADE_IN, flip: true },
-    { frame: "leafy", position: [-3.3, 0, 4.4], height: 1.0, yaw: Y(90), mode: "turn", turn: .55, sway: .02, shadow: "ground", tint: SUNLIT_IN, flip: true },
+    // (the lounge pair stand clear of the sofa's arms and the wall whichever way they turn: tests/set.test.mjs; the wider corner card
+    // went through the sofa's left arm)
+    { frame: "leafy", position: [-3.47, 0, -5.02], height: .8, yaw: Y(75), mode: "turn", turn: .35, sway: .02, shadow: "ground", tint: SHADE_IN },
+    { frame: "snake", position: [-1.1, 0, -5.2], height: .95, yaw: 0, mode: "turn", turn: .45, sway: .015, shadow: "ground", tint: SHADE_IN, flip: true },
+    // (in front of the window display's end: it stood where the display's base now reaches the floor, furniture.js)
+    // (a snake plant: a second leafy one a metre from the first, by the floor lamp, read as a copy; it pairs with the right corner's)
+    { frame: "snake", position: [-3.42, 0, 3.95], height: 1.0, yaw: Y(62), mode: "turn", turn: .4, sway: .015, shadow: "ground", tint: SUNLIT_IN, flip: true },
     { frame: "leafy", position: [ROOM.x0 + .25, 1.57, -4.85], height: .34, yaw: Y(90), mode: "turn", turn: .6, sway: .012, shadow: "drop", shadowOffset: [.04, -.03, -.05], tint: SHADE_IN },
-    { frame: "snake", position: [3.45, 0, -4.7], height: 1.2, yaw: Y(-60), mode: "turn", turn: .55, sway: .015, shadow: "ground", tint: SHADE_IN },
+    { frame: "snake", position: [3.45, 0, -4.7], height: 1.2, yaw: Y(-60), mode: "turn", turn: .4, sway: .015, shadow: "ground", tint: SHADE_IN },
     // the shop's painted clutter (life, not props: nothing here is interactive): cuttings rooting in a jar on the counter,
     // storage boxes and a rolled poster on the staff-picks unit (nothing new on the floor: the aisles stay walkable), hand-written notes taped to the CD shelf's end
     { frame: "cuttings", position: [1.76, 1.02, -3.5], height: .26, yaw: Y(-8), mode: "turn", turn: .6, sway: .004, shadow: "ground", shadowSize: [.16, .07], tint: SHADE_IN },
     { frame: "boxes", position: [3.22, 2.2, -5.27], height: .62, yaw: 0, mode: "turn", turn: .5, sway: 0, shadow: "drop", shadowOffset: [.05, -.03, -.06], tint: SHADE_IN },
     { frame: "notes", position: [3.52, 1.32, -2.135], height: .26, yaw: 0, sway: 0, shadowOffset: [.02, -.02, -.008], tint: SHADE_IN },
     // Lived in: cushions on the lounge sofa, a plant hanging over the counter, the delivery boxes waiting by the back wall
-    { frame: "cushion", position: [-2.98, .43, -5.1], height: .34, yaw: Y(8), mode: "turn", turn: .6, sway: 0, shadow: "drop", shadowOffset: [.04, -.03, -.05], tint: SHADE_IN },
-    { frame: "cushion", position: [-1.64, .43, -5.12], height: .3, yaw: Y(-10), mode: "turn", turn: .6, sway: 0, shadow: "drop", shadowOffset: [.04, -.03, -.05], tint: SHADE_IN, flip: true },
+    // (fixed, leaning back on the back cushions, each within its seat cushion: build_shop.py's sofa, seats x -2.71 / -1.89, .73 wide, top at
+    // y .5. Turning, the wide cards swung through the sofa's arms and into the corner plant; upright, they read as slivers from above)
+    { frame: "cushion", position: [-2.68, .49, -5.06], height: .2, yaw: Y(4), lean: .42, sway: 0, shadow: "drop", shadowOffset: [.03, -.03, -.04], tint: SHADE_IN },
+    { frame: "cushion", position: [-1.93, .49, -5.07], height: .19, yaw: Y(-5), lean: .42, sway: 0, shadow: "drop", shadowOffset: [.03, -.03, -.04], tint: SHADE_IN, flip: true },
     { frame: "hanging", position: [3.3, 3.08, -3.75], height: .7, mode: "turn", sway: .025, shadow: "none", tint: SHADE_IN },
     { frame: "boxes", position: [1.02, 0, -5.22], height: .56, yaw: 0, mode: "turn", turn: .5, sway: 0, shadow: "ground", shadowSize: [.55, .3], tint: SHADE_IN }
   ];

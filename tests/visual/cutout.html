@@ -68,12 +68,14 @@ if (map) {
   sim = { list, speed: +(q.get("speed") || 4) };
 } else if (q.get("lineup") === "1") {
   const sheet = await loadSheet(q.get("id") || "visitor-a", { low });
+  await sheet.loadLate();   // phase 22: the shopkeeper's chores and gestures are in a second atlas
   const poses = [...new Set(sheet.meta.frames.map((f) => f.pose))];
   const yaw = THREE.MathUtils.degToRad(+(q.get("yaw") || 0));
   poses.forEach((p, i) => add(createCutout(sheet, { pull: 0, defaultPose: p, fadeIn: 0 }), (i - (poses.length - 1) / 2) * 0.75, 0, yaw).setPose(p));
   camera.position.set(0, 1.0, Math.max(5, poses.length * 0.55)); camera.lookAt(0, 0.9, 0);
 } else {
   const sheet = await loadSheet(q.get("id") || "visitor-a", { low });
+  await sheet.loadLate();   // phase 22: the shopkeeper's chores and gestures are in a second atlas
   const c = add(createCutout(sheet, { pull: 0, fadeIn: 0, defaultPose: q.get("pose") || sheet.meta.frames[0].pose }), 0, 0, THREE.MathUtils.degToRad(+(q.get("yaw") || 0)));
   if (q.get("loop")) c.play(q.get("loop"), +(q.get("fps") || 2), { pingPong: q.get("pingpong") === "1" });
   else if (q.get("pose")) c.setPose(q.get("pose"));

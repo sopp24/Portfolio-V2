@@ -24,6 +24,7 @@ import { installCourtyard } from "./courtyard.js";
 import { CLOUD_SHADOW } from "./sky.js";
 import { BACK_WINDOW, ROOM } from "./layout.js";
 import { shopFiles, shopManifest, takeEarly, glbUrl } from "./prefetch.js";
+import { sealSlits } from "./set-core.js";
 
 const BASE = new URL("../../assets/shop/", import.meta.url);
 
@@ -531,6 +532,7 @@ export async function loadBakedShop(ctx, { files = null, onProgress = () => {} }
   });
   root.updateMatrixWorld(true);
   root.traverse((o) => { o.matrixAutoUpdate = false; });
+  sealSlits(meshes.filter((o) => o.userData.bakedMaterial === "plaster").map((o) => o.geometry));
   // the view through the back window is a parallax-correct courtyard (courtyard.js: one shader on the backdrop quad, the shop's
   // own textures) instead of the flat painted facade
   const backdrop = meshes.find((o) => o.userData.bakedMaterial === "street");

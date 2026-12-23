@@ -554,9 +554,11 @@ def build_scene():
             B.quad("plaster", [(xb, ya, z), (xa, ya, z), (xa, yb, z), (xb, yb, z)], [(-xb / pl, ya / pl), (-xa / pl, ya / pl), (-xa / pl, yb / pl), (-xb / pl, yb / pl)])
     wall_rect(zb, x0, wx0, 0, H, 1); wall_rect(zb, wx1, x1, 0, H, 1); wall_rect(zb, wx0, wx1, 0, wy0, 1); wall_rect(zb, wx0, wx1, wy1, H, 1)
     rd = .24                                            # back window reveal
-    for (a, b_, c, d, n) in ((wx0, wy0, wx0, wy1, "px"), (wx1, wy0, wx1, wy1, "nx")):
+    # (each reveal box sits just outside the opening, so its one emitted face lies ON the opening's edge: centred on the edge, the face
+    # was 1 mm inside it and a slit of sky showed between it and the wall face, phase 22; shop.js sealSlits() closes it in older bakes)
+    for (a, n) in ((wx0 - .001, "px"), (wx1 + .001, "nx")):
         B.box("plaster", (.002, wy1 - wy0, rd), (a, (wy0 + wy1) / 2, zb - rd / 2), faces=[n], tile=pl, grain="z")
-    B.box("plaster", (wx1 - wx0, .002, rd), ((wx0 + wx1) / 2, wy1, zb - rd / 2), faces=["ny"], tile=pl)
+    B.box("plaster", (wx1 - wx0, .002, rd), ((wx0 + wx1) / 2, wy1 + .001, zb - rd / 2), faces=["ny"], tile=pl)
     B.box("wood_dark", (wx1 - wx0 + .12, .045, rd + .14), ((wx0 + wx1) / 2, wy0 - .0225, zb - rd / 2 + .07), tile=1, grain="x")   # sill
     # front wall (interior face) with the storefront openings; the frames, glass, doors and the facade stay procedural (room.js)
     F = L["FRONT"]
@@ -567,9 +569,9 @@ def build_scene():
     for (oa, ob, ya, yb) in opens:
         wall_rect(zf, oa, ob, 0, ya, -1); wall_rect(zf, oa, ob, yb, H, -1)
         T = .3
-        B.box("plaster", (.002, yb - ya, T), (oa, (ya + yb) / 2, zf + T / 2), faces=["px"], tile=pl, grain="z")
-        B.box("plaster", (.002, yb - ya, T), (ob, (ya + yb) / 2, zf + T / 2), faces=["nx"], tile=pl, grain="z")
-        B.box("plaster", (ob - oa, .002, T), ((oa + ob) / 2, yb, zf + T / 2), faces=["ny"], tile=pl)
+        B.box("plaster", (.002, yb - ya, T), (oa - .001, (ya + yb) / 2, zf + T / 2), faces=["px"], tile=pl, grain="z")   # (on the edge: above)
+        B.box("plaster", (.002, yb - ya, T), (ob + .001, (ya + yb) / 2, zf + T / 2), faces=["nx"], tile=pl, grain="z")
+        B.box("plaster", (ob - oa, .002, T), ((oa + ob) / 2, yb + .001, zf + T / 2), faces=["ny"], tile=pl)
     # baseboards (dark timber)
     bb = .11
     B.box("wood_dark", (.016, bb, D), (x0 + .008, bb / 2, (zb + zf) / 2), grain="z", faces=["px", "py"])

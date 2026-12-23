@@ -235,6 +235,9 @@ export function buildRoom(ctx) {
   // baked shop: the shopfront's green paint (the same texture and colour as the GLB's joinery), brass push bars and kick plates
   const doorMat = ctx.baked ? ctx.baked.plainMaterial("x_paint") : pickMat(m, "lacquerCoral", "paintedCoral");
   const brass = ctx.baked ? pickMat(m, "brass", "steel") : m.steel;
+  // a brass saddle on the threshold: it covers the hairline seam between the shop floor (ends at the wall's inner face) and the GLB's
+  // doorstep, a dark line along the door seen from inside (phase 22)
+  B.box(FRONT.door.x1 - FRONT.door.x0 - .02, .01, .12, brass, [(FRONT.door.x0 + FRONT.door.x1) / 2, .002, zF + .01], [0, 0, 0], { bevel: .002, cast: false });   // (3 mm sunk: no slit under its bevel)
   const mkLeaf = (hingeX, dir) => {
     const pivot = new THREE.Group();
     pivot.position.set(hingeX, 0, ctx.baked ? zF + .1 : zF + .02);

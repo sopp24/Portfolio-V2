@@ -111,9 +111,12 @@ test("every sheet (both tiers): frames and patches inside their atlas, the poses
     assert.equal(s.atlas, `${id}${tier}.webp`);
     const inside = (c, size, what) => assert.ok(c[0] >= 0 && c[1] >= 0 && c[0] + c[2] <= size[0] + 0.01 && c[1] + c[3] <= size[1] + 0.01, `${id}${tier} ${what}`);
     for (const f of s.frames) {
-      inside(f.cell, s.size, f.name);
+      // phase 22: a `late` drawing lives in the second atlas
+      const size = f.late ? s.lateSize : s.size;
+      if (f.late) assert.ok(s.lateAtlas === `${id}${tier}.late.webp` && s.lateSize, `${id}${tier} late atlas`);
+      inside(f.cell, size, f.name);
       assert.ok(f.rect[2] > f.rect[0] && f.rect[3] > f.rect[1], `${f.name} rect`);
-      for (const [n, p] of Object.entries(f.patches || {})) inside(p.cell, s.size, `${f.name}/${n}`);
+      for (const [n, p] of Object.entries(f.patches || {})) inside(p.cell, size, `${f.name}/${n}`);
       if (f.hi) {
         assert.ok(s.hiAtlas && s.hiSize, "hi atlas");
         inside(f.hi.cell, s.hiSize, `${f.name} hi`);
@@ -149,4 +152,20 @@ test("payload budget: the drawn cast is <= 1.47 MB at medium / high and <= 588 K
   assert.ok(main <= 1.47 * 1024 * 1024, `medium/high ${(main / 1024).toFixed(0)} KB`);
   assert.ok(low <= 588 * 1024, `low ${(low / 1024).toFixed(0)} KB`);
   assert.ok(!files.some((f) => f.includes("-wip")), "no trial bakes left");
+});
+
+// phase 22: the shopkeeper's first-visit sheet holds what he shows at once (idle, talk, wave, with the chat bust); his chores, the serving
+// and the phase-18 gestures are in the late atlas (fetched once the visitor is in the shop), so the medium first visit stays in budget
+test("shopkeeper sheet split: idle / talk / wave first, chores and gestures in the late atlas, both tiers", () => {
+  for (const tier of ["", ".low"]) {
+    const s = sheet(`shopkeeper${tier}.json`);
+    const first = new Set(s.frames.filter((f) => !f.late).map((f) => f.pose));
+    const late = new Set(s.frames.filter((f) => f.late).map((f) => f.pose));
+    for (const p of ["idle0", "idle1", "idle2", "talk0", "talk1", "wave0", "wave1"]) assert.ok(first.has(p), `${tier} ${p} in the first atlas`);
+    for (const p of ["sort0", "sort1", "sortup", "wipe0", "wipe1", "deck0", "deck1", "serve0", "serve1", "sleeve0", "sleeve1", "needle0", "needle1", "nod"]) assert.ok(late.has(p) && !first.has(p), `${tier} ${p} late`);
+    // the chat close-up never waits for the late atlas
+    for (const f of s.frames) if (f.hi) assert.ok(!f.late, `${f.pose} bust is a first drawing`);
+  }
+  const size = (f) => statSync(new URL(f, DIR)).size;
+  assert.ok(size("shopkeeper.webp") <= 160 * 1024, `first atlas ${(size("shopkeeper.webp") / 1024).toFixed(0)} KB`);
 });

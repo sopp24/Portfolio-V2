@@ -1,14 +1,16 @@
 # Characters
 
-The shopkeeper (the boss, the shop's AI host) and the two customers are **rigged 3D characters**, not primitives glued together.
-They are sculpted and baked offline by a small, dependency-light pipeline in `scripts/characters/`, then loaded at runtime from
-`assets/characters/`.
+**What the visitor sees: a drawn cast.** The shopkeeper (the boss, the shop's AI host), the two regulars, the walk-in and the street
+walkers are **2D hand-drawn paper cutouts** standing in the 3D shop (since phase 9b; see the next section): sheets of drawings baked
+offline (`scripts/sprites/`) into `assets/sprites/characters/`, one quad each at runtime (`src/scene/cutout.js`).
 
-Phase-8 cast (see `docs/ART_DIRECTION.md` §6): the same people and outfits, redrawn as **anime** characters that sit in the soft, painted
-shop (§10): clean shapes, drawn faces, soft cel shading and a thin coloured outline. Phase 9 repaints them as the cels of a **hand-painted
-animated feature** in golden late-afternoon light (see "Film cel pass" below). Outfits, colours, silhouettes and generic hair types
-follow the owner's references; **faces are original** (the references show or imitate real, famous people: no face is copied, nobody is
-named, no real brand logo is used, no existing anime character is copied).
+**Behind them: rigged 3D sources.** The drawings are made from rigged 3D characters, sculpted and baked offline by a small,
+dependency-light pipeline in `scripts/characters/` (`assets/characters/`). They give the drawings their poses, outfits and proportions and
+are only loaded at runtime with `?chars=3d` (a debugging / comparison path). The sections from "The cast" on ("Anime pass (phase 8)",
+"Film cel pass (phase 9)", the realism kit, LODs, behaviour) describe those 3D sources and their history.
+
+Outfits, colours, silhouettes and generic hair types follow the owner's references; **faces are original** (the references show or imitate
+real, famous people: no face is copied, nobody is named, no real brand logo is used, no existing character from a studio is copied).
 
 ## Drawn cast and living shop (phases 9b / 9c: the default)
 
@@ -24,7 +26,10 @@ cel paint relit by one soft shadow tone, ink stamped at silhouettes / id changes
 value noise), a 2D-drawn face (eyes, brows, nose, mouth shapes, blush) mapped on the head, supersampling, then a cream paper border with a
 darker hairline (the paper's thickness). Blink and mouth shapes are small patches. Frames are shelf-packed into webp atlases + one JSON per
 character and tier (`assets/sprites/characters/<id>.json|.webp`, `<id>.low.*` at half size for the low tier, `shopkeeper.hi.webp` /
-`.hi.low.webp`: the chat bust at 820 px/m, front view only, loaded when the camera zooms in).
+`.hi.low.webp`: the chat bust at 820 px/m, front view only, loaded when the camera zooms in). Phase 22: frames marked `late: true` in
+`frames.js` (the shopkeeper's chores, serving and gestures) are packed into a second atlas, `<id>[.low].late.webp` (`lateAtlas` /
+`lateSize` in the JSON, `late: 1` on the frame), which `cutout.js` loads only when asked (`loadLate()`, people.js: ~6 s after the visitor
+is inside): the first visit fetches the 139 KB first atlas (idle, talk, wave) instead of the whole 378 KB sheet.
 
 | Sheet | Views (mirrored for the other side) | Drawings |
 | --- | --- | --- |
@@ -513,6 +518,25 @@ panel (left dock on desktop, bottom sheet on phones) does not cover the face.
 
 ## Limits (honest)
 
+### The drawn cast (what the visitor sees)
+
+* **Fixed drawings.** Each character is a set of pre-drawn poses in three views (the shopkeeper: front, three-quarter, back; the regulars
+  and the walk-in: front and two three-quarters; the street walkers: three-quarters and side; the other side is the same drawing mirrored). Between two views the card does
+  a short paper flip; there is no continuous turn, and a pose that was not drawn in a view falls back to the nearest one.
+* **Few poses, short loops.** Movement is two or three drawings per loop with dissolved in-betweens (phase 13), not frame-by-frame
+  animation: walking, digging, waving or talking read as a drawn loop, and limbs never reach for an arbitrary point.
+* **No lip-sync.** Talking cycles five mouth shapes over the drawing at random (with pauses); they do not follow the words. No expressions
+  beyond what was drawn into each pose, plus blinking.
+* **A flat card.** The figure is one billboarded quad with a slight curl: from very close or from above it reads as paper; it casts only a
+  soft contact shadow; scene light is a gentle tint (no relighting of the drawing); the edges' trail (phase 18) is a small bend of the card.
+* **Resolution.** The body drawings are 150-240 px/m depending on the character (half on the low tier); sharper versions exist only for
+  what is seen up close (the shopkeeper's chat bust at 820 px/m, the walk-in's talking drawing at 330 px/m).
+* **The shopkeeper's chores and gestures arrive late (phase 22).** They are in a second atlas fetched once the visitor has spent ~6 s in
+  the shop; until then he idles and looks round the shop (nothing half drawn ever shows). On a failed fetch he simply keeps idling.
+* Only verified with a software renderer (SwiftShader): no measurement on a real GPU, no fps claim.
+
+### The rigged 3D sources (`?chars=3d`)
+
 * Procedural, browser-rendered geometry: SDF sculpt, one vertex-colour map, no hand-authored UV textures. The anime look comes from the
   drawn face, the cel ramps and the outline over simplified sculpts; it is clearly simpler than a hand-modelled anime game character (no
   hand-painted hair cards, no per-shot face normal tweaks). Stripes and pattern edges are vertex colours, so they step slightly at close range
@@ -525,7 +549,7 @@ panel (left dock on desktop, bottom sheet on phones) does not cover the face.
   very thin open shells can show a dark rim, and at grazing angles a crease can show a short line.
 * The drawn features are 2D shapes projected on the face partly towards the camera: in a strict profile the far eye is hidden by the nose
   bridge only approximately (no occlusion test), and the features slide a few millimetres on the skin as the camera orbits.
-* Only verified with a software renderer (SwiftShader): no measurement on a real GPU, no fps claim.
+* Only verified with a software renderer (SwiftShader).
 
 ## Street walkers (phase 7, anime since phase 8)
 

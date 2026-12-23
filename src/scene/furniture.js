@@ -305,6 +305,11 @@ export function buildWindowDisplay(ctx, assets) {
   // coral, not sun: a pale-yellow lacquer clips to white where the sun lands on it (the stage sits right in the beam)
   B.box(2.0, .22, .4, baked ? baked.plainMaterial("wood") : pickMat(m, "lacquerCoral", "paintedCoral"), [cx, y + .33, ROOM.zFront - .35], [0, 0, 0], { bevel: .01, grain: "x" });
   B.box(2.74, .03, .54, baked ? baked.plainMaterial("wood_dark") : ink, [cx, y + .005, ROOM.zFront - .3], [0, 0, 0], { bevel: .004 });
+  // its base, down to the floor on a recessed dark toe kick: the stage stood out .5 m from the sill with nothing under it, a slab
+  // floating at hip height from the shop floor (phase 22). Inside the window display's footprint (layout.js FOOTPRINTS).
+  const baseH = y - .01 - .08;
+  B.box(2.72, baseH, .5, baked ? baked.plainMaterial("wood_dark") : pickMat(m, "lacquerViolet", "paintedViolet"), [cx, .08 + baseH / 2, ROOM.zFront - .3], [0, 0, 0], { bevel: .008, grain: "x" });
+  B.box(2.64, .08, .44, ink, [cx, .04, ROOM.zFront - .28], [0, 0, 0], { bevel: .003, cast: false });
   for (let i = 0; i < 7; i++) {
     const ref = assets.decor.cells[(i * 3) % assets.decor.cells.length];
     const px = cx - 1.2 + i * .4;
