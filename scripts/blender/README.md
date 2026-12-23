@@ -25,9 +25,10 @@ npm run bake:shop -- --lightmap 1024 --samples 32       # quick draft (about 2.5
 2. `python3 scripts/blender/fetch_textures.py`: downloads the CC0 source textures from Poly Haven into `.cache/polyhaven/` (skipped
    when already there; plain Python, standard library only).
 3. `<blender python> scripts/blender/build_shop.py`: composes the shipped textures (`assets/shop/tex/`, the exterior ones in
-   `exterior.py`), builds the scene, renders the sky (`tex/sky.jpg`), unwraps the lightmap UVs of the inside and the outside, bakes both
+   `exterior.py`), builds the scene, renders the sky (`tex/sky.webp`), unwraps the lightmap UVs of the inside and the outside, bakes both
    atlases and the light volume, denoises, encodes, exports `.cache/shop-raw.glb`, writes `assets/shop/shop.json` and `CREDITS.md`.
-4. gltfpack: `assets/shop/shop.glb` (meshopt compression, quantised positions/normals, float UVs, node names and extras kept).
+4. gltfpack: `assets/shop/shop.glb` (meshopt compression, quantised positions/normals, float UVs, node names and extras kept), then
+   `shop.glb.gz` (phase 16, the copy the site loads where the browser can inflate it).
 
 Phase 8 (the painted look, `docs/ART_DIRECTION.md` §10): every texture the build saves goes through `paint.py` (pure numpy):
 `PRESETS` holds the per-texture painting (soft Kuwahara, hand wobble, brush dabs, warm / cool washes, soft posterisation), `NORMALS`
@@ -91,6 +92,29 @@ slightly darker rim, and fading where it would cross an edge of the reference (s
 the joints by hand with a lit lip and a tone per slab. Presets per material in `brush.PRESETS`; the seed is hashed from the texture
 name (deterministic). Cost: `--stage textures` ~3 min. Budget after the pass: 2.27 MB medium / high, 1.38 MB low.
 
+Phase 16 (§17): **WebP textures, a gzipped GLB, interior placeholders, a hand-drawn wobble.**
+- Textures are saved as WebP (`TEX_EXT`), at a quality per file (`WEBP_Q`, 80-90) chosen to match the JPEG it replaces in PSNR against
+  the painted array (`TEX_DUMP=<dir>` dumps the arrays), never below 80 (the rug's weave smoothed out at 62). The `-512` low-tier
+  versions use their own entry (`webp_q(name + "-512", ...)`). Same look, 2.27 → 1.54 MB on medium / high, 1.38 → 0.94 MB on low.
+  The sky is `tex/sky.webp`. Old `.jpg` files in `tex/` are removed by the textures step.
+- `INTERIOR_TEXTURES` are also packed as 128 px tiles into `tex/interior-ph.webp` (6 columns, ~26 KB; `placeholder_manifest()` →
+  `shop.json textures.placeholder`): the runtime draws the inside from these first and swaps the full maps in when they arrive
+  (`src/scene/prefetch.js shopFiles` `deferred`). Normal and roughness maps start flat.
+- `bake.mjs` gzips the packed GLB (`shop.glb.gz`, level 9, `shop.json glbGzip`: 521 → 301 KB; GitHub Pages does not compress `.glb`).
+  The runtime inflates it with `DecompressionStream` and falls back to `shop.glb` without it. gltfpack now quantises positions on 16
+  bits (`-vp 16`): it uses one grid for the whole scene, ~70 m wide with the street, and at 14 bits (~4 mm) the 2 mm gaps between a
+  poster and its paper backing, or a flyer and the wall, survived or not depending on the scene's bounds (the wobble moved them: the
+  paper covered the posters). 16 bits is ~1 mm, +29 KB gzipped. `npm run bake:shop -- --pack` re-packs the last export without Blender.
+- `shoplib.hand_wobble(part, amp, wavelength, max_edge, seed, vertical)`: edges longer than `max_edge` are split (shared edges stay
+  welded: one cache per vertex pair; UVs and normals interpolated) and every vertex is displaced by a sum of three slow sines, so long
+  straight edges bend like a drawn line. Applied in `build_scene()` to the inside's wood, dark wood, pegboard, cardboard and black
+  metal (4-6 mm, λ 2.6-3 m, split every 1.2-1.4 m), the storefront's frames, paint, stone and iron (4 mm, λ 3 m) and the facades
+  across the street (2 cm, λ 4.5 m); not to the walls, floor and ceiling (their cells meet in T-junctions a wobble would open), nor to
+  the colliders or anchors (the walk is unchanged). The vertical component fades to 0 within 6 cm of the floor (feet stay on the
+  ground); `pins` keep what touches a wall or the ceiling on it (within 1.5 cm, only the wobble along the plane). `SHOP_WOBBLE=0`
+  builds without it. Cost: 3,007 vertices, 24.9k → 29.6k triangles in the GLB (+52 KB gzipped; splitting every 0.3 m doubled the
+  triangles and cost +108 KB), and a full re-bake (the lightmaps follow the new geometry: ~18 min on 4 cores).
+
 Options of `build_shop.py` (after `--`): `--lightmap 2048|1024` (the interior atlas; the exterior one is half of it unless
 `--lightmap-ext N`), `--samples N` (bake samples; the exterior and the volume take 2/3 of it unless `--volume-samples N`),
 `--stage textures|paint|preview|scene|glb|all` (`scene` builds the scene and logs the triangles per object; `glb` also unwraps and exports
@@ -141,7 +165,7 @@ re-baked, so their dapples still sit at the phase-9 places until the next `npm r
 lightmap `gain` .9 (was 1.7), exterior `gain` .5 (the sun doubled the exterior scale), ceiling `lightMapGain` .72, plaster 1.05 (nothing
 clips); the runtime cel ramp (`shop.js PAINT_LIGHT`) does the rest.
 
-The display sky (`tex/sky.jpg`, 2048 x 1024) is painted, not rendered: `paint.painted_sky(W, H, sun_dir)` draws a clear summer blue
+The display sky (`tex/sky.webp`, 2048 x 1024; `sky.jpg` before phase 16) is painted, not rendered: `paint.painted_sky(W, H, sun_dir)` draws a clear summer blue
 with a narrow warm cream band at the horizon toward the sun, the sun's glow, thin strata and 13 white cumulus (a height field of sphere
 billows, three cel tones from cream-white to lavender-grey + a backlit rim, haze near the horizon), then paints it like the textures. The physical sky render (`.cache/sky.exr`) is kept only to set the world strength.
 At runtime the panorama is the sky of the low tier (and the image seen through the back window); medium and high draw the same recipe

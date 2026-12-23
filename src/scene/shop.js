@@ -376,17 +376,23 @@ async function placeholderTextures(f, quality, textures) {
     textures.set(name, placeholderTexture(image, { srgb, anisotropy: quality.anisotropy }));
   }
 }
+// Resolves (once all are decoded) to one swap per map, not applied: world.js applies them one per idle task, each followed by its upload,
+// with the frame governor told to skip the frames after it (twelve uploads in one frame read as a slow device and dropped the tier).
+// A swap returns the texture it changed.
 function loadDeferredTextures(f, textures, quality) {
-  if (!f.deferred.size) return Promise.resolve();
+  if (!f.deferred.size) return Promise.resolve([]);
   return Promise.all([...f.deferred].map(async ([name, { url, srgb }]) => {
     try {
       const image = await decodeImage(url, srgb);
-      const t = textures.get(name);
-      if (!t) return;
-      t.dispose();                       // (the GPU storage is sized for the placeholder: three re-allocates on the next upload)
-      t.image = image; t.anisotropy = quality.anisotropy; t.needsUpdate = true;
-    } catch (error) { console.warn("shop texture", name, error); }
-  }));
+      return () => {
+        const t = textures.get(name);
+        if (!t) return null;
+        t.dispose();                       // (the GPU storage is sized for the placeholder: three re-allocates on the next upload)
+        t.image = image; t.anisotropy = quality.anisotropy; t.needsUpdate = true;
+        return t;
+      };
+    } catch (error) { console.warn("shop texture", name, error); return null; }
+  })).then((swaps) => swaps.filter(Boolean));
 }
 let texExt = "webp";   // (manifest textures.ext, read by fetchBakedShop)
 
@@ -420,15 +426,15 @@ export function fetchBakedShop(quality, { onProgress = () => {} } = {}) {
       f.placeholder ? placeholderTextures(f, quality, textures).then(done) : null
     ]);
     // phase 16: the interior's full maps, requested once the critical files are in, swapped into the same texture objects as they arrive
-    const deferredReady = loadDeferredTextures(f, textures, quality);
-    return { manifest, gltf, lightMap, extLightMap, volImage, skyMap, textures, deferredReady };
+    const deferredSwaps = loadDeferredTextures(f, textures, quality);
+    return { manifest, gltf, lightMap, extLightMap, volImage, skyMap, textures, deferredSwaps };
   })();
 }
 
 export async function loadBakedShop(ctx, { files = null, onProgress = () => {} } = {}) {
   const { quality, assets } = ctx;
   const low = quality.id === "low";
-  const { manifest, gltf, lightMap, extLightMap, volImage, skyMap, textures, deferredReady = Promise.resolve() } = await (files || fetchBakedShop(quality, { onProgress }));
+  const { manifest, gltf, lightMap, extLightMap, volImage, skyMap, textures, deferredSwaps = Promise.resolve([]) } = await (files || fetchBakedShop(quality, { onProgress }));
   const extDef = manifest.lightmapExt || null;
   const volDef = manifest.volume || null;
   lightMap.generateMipmaps = true;
@@ -556,7 +562,7 @@ export async function loadBakedShop(ctx, { files = null, onProgress = () => {} }
   apply();
   return {
     root, meshes, anchors, colliders, manifest, materials, lightMap,
-    deferredReady,   // phase 16: resolves when the interior's full maps have replaced their placeholders
+    deferredSwaps,   // phase 16: resolves to the swaps that put the interior's full maps in place of their placeholders (world.js)
     floor: meshes.find((o) => o.userData.bakedMaterial === "floor") || null,
     anchor: (name) => anchors.get(name)?.position.clone() || null,
     setLevel(k) { state.level = k; apply(); },

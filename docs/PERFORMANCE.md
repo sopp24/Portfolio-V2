@@ -331,6 +331,56 @@ High over medium: MSAA x4, half-resolution GTAO contact shadows, planar floor re
   `capture=1`, 1280x720): medium 1018 ms with the filter / 658 ms without; a manual switch to high with the walk-in still walking:
   1346 / 863 ms (phase 12 high home: 1341 / 868). No console error; the door opened for it (progress 1) and swung shut behind it.
 
+## Loading, phase 16
+
+The goal: the 3D shop ready in at most 20 s on Chrome "Fast 3G" + 4x CPU, desktop and phone (27-29 s in phase 15).
+
+- **Fewer bytes on the critical path.** Shop textures and the sky in WebP (quality per file matched to the JPEG it replaces, 80-90;
+  `scripts/blender/README.md`): the baked shop goes from 2.27 to 1.63 MB on medium / high and from 1.38 MB to 1020 KB on low. The GLB is
+  also shipped gzipped (`shop.glb.gz`, inflated with `DecompressionStream`; GitHub Pages does not compress `.glb`): 301 KB instead of
+  521 KB (it carries the phase-16 drawn edges and 16-bit positions; phase 15's GLB was 444 KB raw).
+- **The interior after the first frame.** The closed shopfront needs the street, the storefront and the sky; the interior's maps are
+  drawn first from a 26 KB sheet of 128 px tiles (`tex/interior-ph.webp`) and swapped for the full maps once the first frame's files are in
+  (`prefetch.js shopFiles().deferred`, `shop.js`), one per idle task with its upload, the frame governor skipping the frames after each
+  (in one frame, twelve uploads read as a slow device and dropped medium to low). The swap keeps the texture objects: no pop beyond detail.
+- **Scripts first, then the shop.** The link is shared between the requests in flight: started with the scripts (phase 15), the shop's
+  ~800 KB held the 3D engine's script up until it had all arrived (three.js landed at ~10.7 s), and nothing could be built before that.
+  `prefetch.js` now requests the shop's files when three.js has arrived (its modulepreload's `load` event): the engine evaluates and
+  builds the procedural parts (materials, artwork, environment) while the shop's files arrive. `shop.json` and `decor.json` are
+  preloaded before the module hints (on HTTP/1.1 the manifest came last, behind ~70 modules), and the manifest is read once (`shop.js`
+  read it a second time, late). The GLB is no longer preloaded by `index.html`.
+- **No double download.** `shop.js` takes the prefetched responses over (`takeEarly`): whoever asks first makes the request (a race
+  between the two had every shop file requested twice on a slow link).
+- **The artwork's type with the scripts.** `artwork.js ensureFonts` waits (up to 4 s) for four cuts the page's own text does not use;
+  they were requested only then, in the middle of the shop's files. `prefetch.js` asks for them at start.
+- **Less on the first frame.** The shop's images are decoded off the main thread (`createImageBitmap` on the fetched bytes; `<img>`
+  before, decoded inside the first frame's uploads); the textures that already exist are uploaded while the shop's files are still on
+  their way (`world.js preuploadWhile`); the neon sign's canvas is half size on the low tier (its large glows were the slowest canvas of
+  the first frame); `people.js` is imported when the cast is built, after the intro is ready (no longer in the first module graph).
+- **Marks for profiling**: `world:<step>` for each build step, `world:first-frame`, `prefetch:shop`, `intro:ready` (the moment the 3D
+  shop can be entered; the `loadrun` poll lagged it by 2-3 s on the slow profile, so the table below uses the mark).
+- **Measured** (`loadrun`, cold cache, Fast 3G 562 ms / 180 KB/s, 4x CPU, SwiftShader; baseline = the phase-15 build re-measured the
+  same day; HTTP/1.1 is the method of phases 14-15, HTTP/2 is what GitHub Pages serves):
+
+  | | first paint | intro interactive | 3D ready | Enter -> inside | longest task | KB before 3D ready |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | desktop 1280x720, HTTP/1.1, phase 15 | 1.98 s | 6.2 s | 25.7 s | 19.6 s | 6.4 s | 2797 |
+  | desktop 1280x720, HTTP/1.1, phase 16 | 1.84 s | 6.8 s | **20.1 s** | 14.3 s | 4.1 s | 2212 |
+  | desktop 1280x720, HTTP/2, phase 15 | 1.92 s | 5.8 s | 23.6 s | 20.1 s | 7.5 s | 2779 |
+  | desktop 1280x720, HTTP/2, phase 16 | 1.91 s | 5.0 s | **16.8 s** | 13.8 s | 4.7 s | 2192 |
+  | phone 390x844, HTTP/1.1, phase 15 | 1.88 s | 6.2 s | 24.8 s | 9.2 s | 4.7 s | 2766 |
+  | phone 390x844, HTTP/1.1, phase 16 | 1.81 s | 7.1 s | **20.6 s** | 13.0 s | 2.0 s | 1968 |
+  | phone 390x844, HTTP/2, phase 15 | 1.96 s | 6.0 s | 22.7 s | 9.9 s | 5.7 s | 2749 |
+  | phone 390x844, HTTP/2, phase 16 | 1.91 s | 4.9 s | **16.5 s** | 9.1 s | 3.7 s | 2161 |
+
+  Run-to-run spread on this machine is about +-1.5 s. Unthrottled (SwiftShader), phone and tablet are ready in 2.9 / 2.8 s (2.7 / 2.5 s
+  in phase 15: the shop's files now wait for three.js, and the GLB is heavier). What is left on HTTP/1.1 is latency: the ~70 small
+  modules on six connections take until ~10.5 s at 562 ms a round trip, whatever their size (a bundle would remove it; the site has no
+  build step). On HTTP/1.1 the intro shows ~0.8 s later than in phase 15 (the artwork's four font files share the six connections with
+  the app's modules); on HTTP/2 it shows ~0.8 s earlier.
+- **Per-frame cost** (medium, SwiftShader, `framecost` home pose): same draw calls (6249), triangles +2.6 % (the drawn edges: the GLB
+  has 29.6k triangles instead of 24.9k), frame time within noise. The street's breeze is vertex-only (`paper.js uWind`).
+
 ## Loading on slow devices (phase 15)
 
 The goal: on Chrome "Fast 3G" + 4x CPU, an intro you can use long before the 3D is built, and the 3D itself sooner.

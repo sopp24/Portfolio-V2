@@ -36,6 +36,30 @@ import { ensureRecordDetail } from "./records.js";
 import { MUSIC_PROJECTS } from "../data/music.js";
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+// the textures held by a set of objects (materials, { texture } records, arrays: two levels deep), each once
+function texturesIn(roots) {
+  const found = new Set();
+  const visit = (v, depth) => {
+    if (!v || typeof v !== "object" || depth > 3) return;
+    if (v.isTexture) { if (v.image) found.add(v); return; }
+    if (v.isMaterial) { for (const k of Object.keys(v)) if (v[k]?.isTexture && v[k].image) found.add(v[k]); return; }
+    if (v.isObject3D || ArrayBuffer.isView(v) || v instanceof HTMLElement) return;
+    for (const k of Object.keys(v)) visit(v[k], depth + 1);
+  };
+  for (const r of roots) visit(r, 0);
+  return [...found];
+}
+async function preuploadWhile(renderer, pending, roots) {
+  let done = false;
+  pending.then(() => { done = true; }, () => { done = true; });
+  await Promise.resolve();
+  if (done) return;
+  for (const t of texturesIn(roots)) {
+    if (done) return;
+    try { renderer.initTexture(t); } catch { /* uploaded at first use instead */ }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
 const idle = (fn) => (window.requestIdleCallback ? window.requestIdleCallback(fn, { timeout: 800 }) : setTimeout(fn, 60));
 
 export { MUSIC_PROJECTS };
@@ -158,6 +182,10 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // The baked shop (assets/shop, built and light-baked in Blender: scripts/blender/README.md). It replaces the procedural room, shop fit and
   // furniture (the builders below skip what it provides when ctx.baked is set); `?procedural=1` or a failed load keeps the procedural shop.
   let baked = null;
+  // Phase 16: while the shop's files are still on their way (a slow link), the textures that already exist (the procedural materials, the
+  // artwork atlases) go to the GPU, one per task: a canvas is painted at its first upload, and these uploads were ~2 s of the first frame
+  // on a slow phone. It stops as soon as the files are in (on a fast link it does nothing: they are).
+  if (shopFiles) await preuploadWhile(renderer, shopFiles, [materials, assets]);
   if (shopFiles) {
     try { baked = await loadBakedShop(ctx, { files: shopFiles }); } catch (error) { console.warn("Baked shop unavailable: building the procedural shop.", error); }
   }
@@ -952,15 +980,25 @@ export async function createWorld({ canvas, projects, categories, applications, 
     }
   }
   if (shopProbeJob) for (let i = 0; i < 7; i++) introJobs.push(() => { if (!shopProbeJob) return; const t = shopProbeJob.step(); if (shopProbeJob.done) { shopProbeJob = null; applyShopProbe(t); } });
+  let introJobsRunning = false;
   const runIntroJobs = () => {
-    if (disposed || !introJobs.length) return;
+    if (disposed || !introJobs.length) { introJobsRunning = false; return; }
+    introJobsRunning = true;
     if (paused || document.hidden) { setTimeout(runIntroJobs, 500); return; }
     try { introJobs.shift()(); } catch (error) { console.warn("Deferred build step failed.", error); }
     skipSample = 2;
     idle(runIntroJobs);
   };
   if (captureMode) while (introJobs.length) introJobs.shift()();   // (?capture=1: screenshots are taken from a finished shop)
-  if (captureMode && baked) await baked.deferredReady;               // (and with the interior's full maps, phase 16)
+  // phase 16: the interior's full maps replace their placeholders as they come in, one per idle task with its upload (shop.js deferredSwaps)
+  if (baked) {
+    if (captureMode) for (const swap of await baked.deferredSwaps) swap();
+    else baked.deferredSwaps.then((swaps) => {
+      if (disposed || !swaps.length) return;
+      for (const swap of swaps) introJobs.push(() => { const t = swap(); if (t) renderer.initTexture(t); });
+      if (!introJobsRunning) { introJobsRunning = true; idle(runIntroJobs); }
+    }, () => {});
+  }
   // the cast (see "people" above): built on a staging list of pick roots, then bound the way createInteraction binds those it starts with
   // (rest pose for the hover, the speech bubbles' paper sound), so nothing half-built is ever raycast or updated
   const loadPeople = async () => {
@@ -983,6 +1021,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
   };
   setTimeout(() => { loadPeople(); }, 200);
 
+  introJobsRunning = true;
   setTimeout(() => idle(runIntroJobs), 400);
 
   // --------------------------------------------------------------------------------- public API

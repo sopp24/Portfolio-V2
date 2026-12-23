@@ -1060,10 +1060,11 @@ def build_scene():
     # (beams, trims, crates, shelves, counter, the storefront's frames and cornice, the facades across the street; not the walls, floor
     # and ceiling: their cells meet in T-junctions that a wobble would open). Drawn, not broken: a few millimetres inside, ~2 cm far away.
     wob = 0
-    for builder, mats, kw in ((B, ("wood", "pegboard", "cardboard", "metal_black"), dict(amp=.004, wavelength=1.1, max_edge=.3, seed=161)),
-                              (B, ("wood_dark",), dict(amp=.006, wavelength=1.4, max_edge=.35, seed=162)),
-                              (X, ("x_frame", "x_paint", "x_paint_red", "x_stone", "x_iron"), dict(amp=.004, wavelength=1.3, max_edge=.35, seed=163)),
-                              (XF, tuple(XF.parts), dict(amp=.02, wavelength=3.0, max_edge=1.0, seed=164, vertical=.7))):
+    walls = ((0, x0), (0, x1), (2, zb), (2, zf), (1, H))     # (what touches the walls and the ceiling stays on them: shoplib.hand_wobble pins)
+    for builder, mats, kw in () if os.environ.get("SHOP_WOBBLE") == "0" else ((B, ("wood", "pegboard", "cardboard", "metal_black"), dict(amp=.004, wavelength=2.6, max_edge=1.2, seed=161, pins=walls)),
+                              (B, ("wood_dark",), dict(amp=.006, wavelength=3.0, max_edge=1.4, seed=162, pins=walls)),
+                              (X, ("x_frame", "x_paint", "x_paint_red", "x_stone", "x_iron"), dict(amp=.004, wavelength=3.0, max_edge=1.4, seed=163)),
+                              (XF, tuple(XF.parts), dict(amp=.02, wavelength=4.5, max_edge=2.0, seed=164, vertical=.7))):
         for m in mats:
             if m in builder.parts:
                 wob += S.hand_wobble(builder.parts[m], **kw)

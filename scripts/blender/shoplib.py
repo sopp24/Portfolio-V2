@@ -634,12 +634,14 @@ def scale_uv_islands(obj, uv_name, face_factor):
     return len(islands)
 
 
-def hand_wobble(part, amp=.004, wavelength=1.1, max_edge=.3, seed=0, floor_y=0.0, vertical=.5):
+def hand_wobble(part, amp=.004, wavelength=1.1, max_edge=.3, seed=0, floor_y=0.0, vertical=.5, pins=(), pin_tol=.015):
     """Phase 16: a hand-drawn wobble on long straight edges. Edges longer than `max_edge` get extra vertices (shared edges stay welded:
     the new points are shared too), then every vertex moves by one smooth 3D field of `amp` metres (a few sines of `wavelength` and
     longer, a fixed seed): the same field everywhere, so parts that touch keep touching and coincident corners stay together. Vertical
     motion is `vertical` x the horizontal one and fades out at the floor (no furniture lifts off it). Colliders and anchors are not
-    geometry and do not move."""
+    geometry and do not move. `pins`: planes ((axis, value), e.g. the room's walls and ceiling) that what touches them stays on: within
+    `pin_tol` of one, a vertex keeps only the wobble along the plane (the runtime posters, frames and shelves fixed a few millimetres off
+    a wall would otherwise be crossed by a wall run that drifted off it)."""
     if not part.faces:
         return 0
     V = [np.asarray(v, dtype=np.float64) for v in part.verts]
@@ -687,6 +689,8 @@ def hand_wobble(part, amp=.004, wavelength=1.1, max_edge=.3, seed=0, floor_y=0.0
     D *= amp / 1.7
     lift = np.clip((P[:, 1] - floor_y) / .06, 0, 1)
     D[:, 1] *= vertical * lift * lift * (3 - 2 * lift)
+    for axis, value in pins:
+        D[np.abs(P[:, axis] - value) < pin_tol, axis] = 0
     P = P + D
     part.verts = [tuple(map(float, p)) for p in P]
     part.faces, part.uvs, part.normals = new_faces, new_uvs, new_normals

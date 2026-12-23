@@ -630,3 +630,22 @@ is calm at rest and slightly livelier in motion; low has no filter (painted text
    geometry jitter was added to the bake (it would need a full lightmap re-bake).
 4. **Budget**: the broad maps are saved at 768 px (painted maps lose nothing at that size), the low-tier `-512` versions 10 JPEG points
    lower: 2.27 MB on medium / high (budget 2.3), 1.38 MB on low (budget 1.4).
+
+## 17. Phase 16: drawn edges, calm plaster, a breeze (environment)
+
+> Status: implemented (December 2026). Same brief: inside a hand-painted animated film in 3D. Style only: nothing from any film or
+> studio, no real brand, artist or cover. What already existed was checked first and kept (window light shafts with drifting dust,
+> `lighting.js`; slow cloud drift, `sky.js uDrift`; foliage sway, `paper.js`).
+
+1. **Long edges drawn by hand** (`scripts/blender/shoplib.py hand_wobble`, `build_shop.py`): the beams, trims, shelves, crates, counter,
+   wall runs, the storefront's frames and cornice and the facades across the street are split along their long edges and bent by a slow
+   3D field, like a line drawn freehand over a few metres: 4-6 mm inside (wavelength 2.6-3 m), 4 mm on the storefront, 2 cm on the
+   facades across the street. Drawn, not broken: what touches a wall or the ceiling stays on it (the posters, frames and shelves fixed
+   to the walls are not crossed), nothing lifts off the floor, the colliders and anchors do not move (the walk is unchanged). The
+   lightmaps are re-baked on the new geometry. Walls, floor and ceiling stay straight (their cells meet in T-junctions).
+2. **Calmer plaster near the eye** (`brush.py` `plaster`): broader, softer, glazed strokes (80 / 44 / 22 px layers, 75 % opacity) with
+   less value and warm / cool spread, a stronger underpainting; it no longer reads busy or dappled at close range (the wall behind the
+   long crate run), closer to the calm pier plaster. The stains stay as accents.
+3. **A breeze in the street** (`paper.js uWind`, the outside paper layer of `greenery.js`): gusts travel through the ivy, window boxes
+   and trees (a slow wave across the street plus a slower swell), so the leaves move together in puffs rather than each on its own
+   clock. Vertex-only, no extra draw. Off under reduced motion (the foliage then stands still, as the shafts' dust and the clouds do).

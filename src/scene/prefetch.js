@@ -116,6 +116,7 @@ export function prefetchShop(search = location.search) {
   // page's own text does not use were only requested then, sharing the link with the shop's files (~4 s on Fast 3G); now with the scripts
   try { for (const f of ['600 40px "Unbounded"', '400 40px "Unbounded"', '400 24px "JetBrains Mono"', '700 24px "JetBrains Mono"']) document.fonts?.load?.(f, "Aa0").catch?.(() => {}); } catch { /* a nicety */ }
   engineArrived().then(() => manifest).then((m) => {
+    performance.mark?.("prefetch:shop");   // (load profiling)
     warmFetch(glbUrl(m));
     // the paper decor's atlas (greenery.js: the street's ivy, window boxes and trees are part of the intro shot)
     warmImage(new URL(low ? "decor-1k.webp" : "decor.webp", DECOR).href, true);
