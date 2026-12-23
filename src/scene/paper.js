@@ -14,6 +14,8 @@
 //           position: [x, y, z],        world metres (the pivot point)
 //           height: 1.2,                metres (width follows the frame's aspect; `width` overrides)
 //           yaw: 0,                     card facing (radians about +y; 0 = faces +z)
+//           lean: 0,                    tips the card's top back, away from its face (radians): a cushion against a sofa back, seen
+//                                      from a standing eye height above it
 //           mode: "fixed" | "billboard" | "flutter" | "turn"   billboard: turns about y to face the camera; flutter: billboard + wing beat
 //                                      + drift; turn: keeps its yaw until the camera is more than `turn` off its axis, then turns
 //                                      just enough to stay within it (never seen edge-on: floor plants, flower clumps, the bench)
@@ -72,7 +74,7 @@ void main() {
     float c = cos(turn), sn = sin(turn);
     mat2 rot = mat2(c, sn, -sn, c);           // rotation by +turn in the (x, z) plane
     vec3 X = instanceMatrix[0].xyz, Y = instanceMatrix[1].xyz, Z = instanceMatrix[2].xyz;
-    X.xz = rot * X.xz; Z.xz = rot * Z.xz;
+    X.xz = rot * X.xz; Y.xz = rot * Y.xz; Z.xz = rot * Z.xz;   // (Y.xz: a leaning card)
     world = o + X * p.x + Y * p.y + Z * p.z;
   } else if (mode > .5) {
     vec3 o = instanceMatrix[3].xyz;
@@ -188,7 +190,7 @@ export function createPaperCards(atlas, cards, { name = "paper", shadowAlpha = .
     const frame = flip ? [f.u0 + f.du, f.v0, -f.du, f.dv] : [f.u0, f.v0, f.du, f.dv];
     const sway = [c.sway ?? .05, c.phase ?? rand() * 6.283, (c.speed ?? 1) * (.8 + .4 * rand()), mode];
     const tint = [...(c.tint || [1, 1, 1]), f.pivot];
-    e.set(0, c.yaw || 0, c.roll || 0, "YXZ"); q.setFromEuler(e);
+    e.set(-(c.lean || 0), c.yaw || 0, c.roll || 0, "YXZ"); q.setFromEuler(e);
     pos.fromArray(c.position); scl.set(w, h, 1);
     m.compose(pos, q, scl);
     cardRows.push({ frame, sway, tint, matrix: m.clone() });

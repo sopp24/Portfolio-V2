@@ -93,7 +93,7 @@ Still to verify by a person: NVDA + Firefox/Chrome, JAWS, VoiceOver on macOS and
 
 In the fixed view (touch devices, and the "Vue fixe" option on desktop) the objects were reachable only by pointing. Now:
 
-- **Entry point.** A skip-style button, **"Parcourir la boutique au clavier" / "Browse the shop by keyboard"** (`#keynav-start`), sits in the Tab order right after the two skip links and before MENU; it shows at the top of the screen when it has the focus, and the fixed view's keycap legend names it (`[TAB] Parcourir au clavier`). The canvas still takes no focus; nothing else in the Tab order moved. It is not offered while walking (the crosshair and `E` do that job there).
+- **Entry point.** A skip-style button, **"Parcourir la boutique au clavier" / "Browse the shop by keyboard"** (`#keynav-start`), sits in the Tab order right after the two skip links and before MENU; it shows at the top of the screen when it has the focus, and the fixed view's keycap legend names it (`[TAB] Parcourir au clavier`). The canvas is still not a tab stop (since phase 22 it has `tabindex="-1"`: a close that would drop the focus on the page lands it there, §1.10); nothing else in the Tab order moved. It is not offered while walking (the crosshair and `E` do that job there).
 - **The card** (`#keynav`, `tabindex=-1`, a named group described by its key help) takes the focus: area · position ("Les bacs de projets · 2 sur 33"), the object's name, "Entrée : <what it does>" (the same wording as the hover label), and the keys. `←` / `→` next / previous object, `↑` / `↓` next / previous area, `Home` / `End`, `Enter` / `Space` act, `Esc` leave.
 - **Reading order.** `src/scene/keynav-core.js` (pure, `tests/keynav.test.mjs`): areas in a fixed order (the shopkeeper; the project crates; the About shelf with Adam's own records; the apps rack; around the counter: register, notebook, CV folder, personal stereo, photo, turntable, contact cards, cat, tape; the posters), and inside an area left to right as seen from the view's home direction, so the order never depends on where the visitor happens to look. The walking customers are not in the list.
 - **In the scene.** The focused object gets its hover reaction and a sun-yellow ring on an ink edge drawn over the scene (`interaction.js` `keyNav`), sized to the object and never under ~6 % of the view; the camera turns to it (`look.js` frames it through a `sidea:frame` event on the canvas), **at once with `prefers-reduced-motion`** (no glide). Pointer picking pauses while the keyboard holds the focus.
@@ -101,6 +101,38 @@ In the fixed view (touch devices, and the "Vue fixe" option on desktop) the obje
 - **Leaving.** `Esc` hides the card, recentres the view and gives the focus back to the button (the Esc does not also open the menu). `Tab` / `Shift+Tab` simply leave the card (no focus trap): browsing ends where it is and the view stays.
 - **Announcements.** A polite live region (`#keynav-live`) reads "<name>. Entrée : <action>. <area>, <n> sur <total>." on every move, and "Navigation au clavier terminée." on leaving; FR / EN follow the language switch, even with the card open.
 - **Verified** (Playwright, SwiftShader): desktop FR, desktop EN with reduced motion (instant turn checked on the camera), phone FR: 15–16 checks each, 0 console errors; `npm run a11y` `keynav-fr` / `keynav-en` with axe 0 / 0 / 0 / 0. **Not verified:** a real screen reader.
+
+### 1.10 Monkey test of every interaction (phase 22)
+
+A seeded Playwright fuzzer (`scripts/fuzz.cjs`, with the dev server running: `NODE_PATH=$(npm root -g) node scripts/fuzz.cjs <seed>
+<desktop|phone> <fr|en> <low|medium> [seconds]`, `FUZZ_RAPID=1` for bursts; exit code 1 on a failed invariant) fires random but plausible input for several minutes: clicks and taps on records, bins, the shopkeeper, the
+customers and the story objects (double clicks too); `E`, `Esc`, `Enter`, `Tab`, `Shift+Tab`, the arrows, `F` / `O` / `D` / `R`, `Home` /
+`End`; the dock and the notes' buttons; keyboard browsing (enter, moves, act); the chat opened from the menu or the scene, questions,
+chips, closed with its button or `Esc`; the menu and its items (language, sound switches, hints, walk / fixed, the 2D collection, leave
+the shop); drags, wheel, the phone's zoom / recentre buttons; window resizes and phone rotations. The menu's items are only pressed
+through the open menu, as a visitor would. The action sequence depends on the seed only (each step's own draws come from a per-step
+generator), the timing of the software renderer aside.
+
+After every step: no console error, the dock's title present when it is shown. After each close of a panel that had the focus, and every
+6–12 steps (a quiet pause, the framings' holds waited out): the dock or the notes shown exactly when a record is in hand; no notes
+without a record; no record stuck on its way back; no `inert` / `aria-hidden` left on the shop without the 2D view; the menu button
+there; the keyboard card not left "away" with nothing open; in the fixed view with nothing open, no camera framing held and no hero zoom;
+the shopkeeper not talking, greeting or attending with no chat open; the frame counter still moving; and, after a close, the focus not
+on `<body>`.
+
+Runs (desktop 1280×720, phone 390×844 touch; ~200–300 s each): seeds 1, 11–14 (first pass), 101–108 (the eight device × language ×
+tier pairs), 201–204 (bursts). Bugs found and fixed (regressions: `tests/fuzz.test.mjs`, plus the browser probe `regress.cjs`):
+
+| Bug (seed) | Before | After |
+| --- | --- | --- |
+| Leaving the shop from the menu with nothing in hand (seed 1) | `TypeError` in `record-dock.js` (the screen-reader line read the title of a record that was not there): `leaveStore` stopped halfway, the HUD hidden and the shop never closed, the intro never came back | `dockAnnouncements()` (pure) says nothing for nothing; back at the intro, no error |
+| A panel opened from the 3D view with the pointer (About board, a story, the chat), closed by a click on the dialog's backdrop or with its opener gone (seeds 1, 14) | the focus fell on `<body>`: the next `Tab` restarted from the skip links, a borrowed keyboard card stayed "away" | `src/ui/focus-landing.js`: two frames after a close, a focus left on `<body>` goes back into a panel still open, else to the keyboard card it was borrowed from, else to the shop's canvas (`tabindex="-1"`, not a tab stop); never while walking with the pointer locked or in the 2D view |
+| The opening's greeting skipped after the wave began (`Esc` / `Enter` / the skip button), or the shop left mid-wave (seed 203, bursts) | the scene's greeting flag lost its "greet-end" cue and stayed on: the shopkeeper waved for ever and, busy, never went back to his chores (probe `greet.cjs`: still `wave1`, eased greeting 1, seven frame-seconds later) | `greetGate()` (`behavior-core.js`, used by `people.js`): a greeting flag held on past 5 s is ignored until it drops (the real ones last 2–2.2 s, ~4.4 s when two overlap); probe: greeting 0, back to `idle`. (The flag itself lives in `world.js`; a fix at the source is proposed to its owner.) |
+
+Not bugs (the invariant was made exact instead): a framing's hold is counted in frame time with the frame step clamped, so at a software
+renderer's few fps the About framing (6 s) lasts far longer in wall time; the scene pauses under the 2D view, so the shopkeeper's eased
+"talking" waits there and settles when it closes; on a phone the notes (a bottom sheet) take the dock's place; following the text
+version's link leaves the page (the fuzzer comes back and enters again).
 
 #### Brief §19 requirements
 

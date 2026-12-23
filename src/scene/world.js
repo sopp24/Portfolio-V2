@@ -585,7 +585,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     const tr = state.transition;
     if (!tr || tr.kind !== "open") return false;
     for (let i = cues.length - 1; i >= 0; i--) {
-      if (cues[i].name.startsWith("greet")) cues.splice(i, 1);
+      if (cues[i].name === "greet") cues.splice(i, 1);
       else cues[i].at = state.elapsed;
     }
     tr.t = Math.max(tr.t, tr.duration * .8);
@@ -599,6 +599,7 @@ export async function createWorld({ canvas, projects, categories, applications, 
     look.setPointerLock(false);
     walk.setActive(false); walk.setPointerLock(false); navBlend = null;
     state.open = false;
+    state.greeting = false;
     cues.length = 0;
     schedule(.1, "doors-close");
     schedule(1.8, "lights-off");

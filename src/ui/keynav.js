@@ -16,6 +16,7 @@
 import { $ } from "./dom.js";
 import { t } from "../core/i18n.js";
 import { keynavStep, moveCursor } from "../scene/keynav-core.js";
+import { installFocusLanding } from "./focus-landing.js";
 
 export function createKeynav({ describe, getNav = () => "fixed", isVisible = () => true }) {
   const start = $("#keynav-start");
@@ -32,6 +33,9 @@ export function createKeynav({ describe, getNav = () => "fixed", isVisible = () 
   let browsing = false;           // the card is up (it may have lent the focus to a panel opened with Enter)
   let away = false;               // ... and has: a panel / the record in hand / the chat has the focus
   let shown = false;
+
+  // phase 22: a close that leaves the focus on <body> lands it on this card (borrowed by a panel) or on the shop
+  installFocusLanding({ inShop: () => shown, keynavAway: () => browsing && away, keynavCard: card });
 
   window.addEventListener("sidea:keynav", (e) => { scene = e.detail || null; if (!scene && browsing) leave({ focus: false }); syncStart(); });
 

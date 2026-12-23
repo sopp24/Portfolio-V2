@@ -56,6 +56,7 @@ try {
         // point the trial json at the trial atlases
         const j = JSON.parse(data.toString("utf8"));
         j.atlas = j.atlas.replace(id, id + outId); if (j.hiAtlas) j.hiAtlas = j.hiAtlas.replace(id, id + outId);
+        if (j.lateAtlas) j.lateAtlas = j.lateAtlas.replace(id, id + outId);
         await writeFile(path.join(outDir, file), JSON.stringify(j));
       } else await writeFile(path.join(outDir, file), data);
       total += data.length;

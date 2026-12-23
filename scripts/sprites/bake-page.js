@@ -107,6 +107,8 @@ export async function bakeCharacter(id, { quality = 0.8, preview = false } = {})
     spec.apply(c, f.pose, f.view, THREE);
     const r = (await setup(id)).ill.frame(f.view, spec.ppm, { face: f.face, variants: f.variants, ss: spec.ss });
     r.name = f.name; r.pose = f.pose.name; r.loop = f.pose.loop || null;
+    // phase 22: `late: true` drawings go to a second atlas (<id><tier>.late.webp) that the runtime loads after the visitor is in the shop
+    r.late = !!f.late;
     // the hi bust: `hi: true` (every view of the frame) or a list of views
     if (spec.hiPpm && (f.hi === true || (Array.isArray(f.hi) && f.hi.includes(f.view)))) {
       const hr = (await setup(id)).ill.frame(f.view, spec.hiPpm, { face: f.face, variants: f.variants, ss: 2, cropY: spec.bustY });
@@ -134,23 +136,27 @@ export async function bakeCharacter(id, { quality = 0.8, preview = false } = {})
   for (const tier of ["", ".low"]) {
     // the low tier's scale: half size, or the sheet's own `lowScale` (phase 10: the street walkers, only ever seen from afar)
     const k = tier ? spec.lowScale || 0.5 : 1;
-    const items = [];
+    const items = [], lateItems = [];
     for (const r of frames) {
+      const list = r.late ? lateItems : items;
       r[tier + "item"] = { canvas: k === 1 ? r.canvas : scaled(r.canvas, k) };
-      items.push(r[tier + "item"]);
-      for (const p of Object.values(r.patches)) { p[tier + "item"] = { canvas: k === 1 ? p.canvas : scaled(p.canvas, k) }; items.push(p[tier + "item"]); }
+      list.push(r[tier + "item"]);
+      for (const p of Object.values(r.patches)) { p[tier + "item"] = { canvas: k === 1 ? p.canvas : scaled(p.canvas, k) }; list.push(p[tier + "item"]); }
     }
     const atlas = pack(items, spec.atlasW || 2048);
     out.files[`${id}${tier}.webp`] = atlas.toDataURL("image/webp", tier ? lowQuality : quality);
+    const late = lateItems.length ? pack(lateItems, spec.atlasW || 2048) : null;
+    if (late) out.files[`${id}${tier}.late.webp`] = late.toDataURL("image/webp", tier ? lowQuality : quality);
     const json = {
       id, version: 1, ppm: spec.ppm * k, atlas: `${id}${tier}.webp`, size: [atlas.width, atlas.height],
+      lateAtlas: late ? `${id}${tier}.late.webp` : undefined, lateSize: late ? [late.width, late.height] : undefined,
       hiAtlas: hiAtlas ? `${id}.hi${tier}.webp` : null, hiSize: hiAtlas ? (tier ? [hiAtlasLow.width, hiAtlasLow.height] : [hiAtlas.width, hiAtlas.height]) : null,
       hiPpm: hiAtlas ? spec.hiPpm * k : null,
       views: spec.views, side: spec.side,
       frames: frames.map((r) => {
         const it = r[tier + "item"];
         const fr = {
-          pose: r.pose, loop: r.loop || undefined, view: r.view, rect: r.rect.map((v) => +v.toFixed(4)), cell: cell(it),
+          pose: r.pose, loop: r.loop || undefined, view: r.view, rect: r.rect.map((v) => +v.toFixed(4)), cell: cell(it), late: r.late ? 1 : undefined,
           patches: Object.fromEntries(Object.entries(r.patches).map(([n, p]) => [n, { px: [p.x, p.y, p.w, p.h].map((v) => +(v * k).toFixed(2)), cell: cell(p[tier + "item"]) }]))
         };
         if (r.hi) {

@@ -446,19 +446,20 @@ export const CAST = {
       { pose: { name: "wave1", kind: "wave", t: 0.3, w: 1, loop: "wave" }, views: [0, -45], face: { smile: 1, brow: 0.6 }, variants: BLINK, hi: [0] },
       { pose: { name: "talk0", kind: "talk", t: 0.45, loop: "talk" }, views: [0, -45], face: { smile: 0.3 }, variants: TALK_VARIANTS, hi: [0] },
       { pose: { name: "talk1", kind: "talk", t: 1.7, loop: "talk" }, views: [0, -45], face: { smile: 0.3, brow: 0.4 }, variants: TALK_VARIANTS, hi: [0] },
-      // the counter life (seen from the shop: front and three-quarter)
-      ...[0, 1].map((f) => ({ pose: { name: "sort" + f, kind: "sort", f, t: 0.6, loop: "sort" }, views: [0, -45], face: { lids: 0.5, smile: 0.2 } })),
-      { pose: { name: "sortup", kind: "sort", f: 2, t: 0.6 }, views: [0, -45], face: { smile: 0.35 }, variants: BLINK },
-      ...[0, 1].map((f) => ({ pose: { name: "wipe" + f, kind: "wipe", f, t: 0.6, loop: "wipe" }, views: [0, -45], face: { lids: 0.45, smile: 0.25 } })),
-      ...[0, 1].map((f) => ({ pose: { name: "deck" + f, kind: "deck", f, t: 0.6, loop: "deck" }, views: [0, -45], face: { lids: 0.5, smile: 0.3 } })),
+      // the counter life (seen from the shop: front and three-quarter). Phase 22: `late`: the chores, the serving and the gestures are in a
+      // second atlas loaded once the visitor is in the shop (the first visit's budget); until then he idles (people.js: c.has(pose))
+      ...[0, 1].map((f) => ({ late: true, pose: { name: "sort" + f, kind: "sort", f, t: 0.6, loop: "sort" }, views: [0, -45], face: { lids: 0.5, smile: 0.2 } })),
+      { late: true, pose: { name: "sortup", kind: "sort", f: 2, t: 0.6 }, views: [0, -45], face: { smile: 0.35 }, variants: BLINK },
+      ...[0, 1].map((f) => ({ late: true, pose: { name: "wipe" + f, kind: "wipe", f, t: 0.6, loop: "wipe" }, views: [0, -45], face: { lids: 0.45, smile: 0.25 } })),
+      ...[0, 1].map((f) => ({ late: true, pose: { name: "deck" + f, kind: "deck", f, t: 0.6, loop: "deck" }, views: [0, -45], face: { lids: 0.5, smile: 0.3 } })),
       // phase 13: serving a walk-in at the counter (takes the record, slips it into a paper bag)
-      { pose: { name: "serve0", kind: "serve", f: 0, t: 0.6, loop: "serve" }, views: [0, -45], variants: BLINK, face: { smile: 0.7 } },
-      { pose: { name: "serve1", kind: "serve", f: 1, t: 0.6, loop: "serve" }, views: [0, -45], face: { lids: 0.45, smile: 0.5 } },
+      { late: true, pose: { name: "serve0", kind: "serve", f: 0, t: 0.6, loop: "serve" }, views: [0, -45], variants: BLINK, face: { smile: 0.7 } },
+      { late: true, pose: { name: "serve1", kind: "serve", f: 1, t: 0.6, loop: "serve" }, views: [0, -45], face: { lids: 0.45, smile: 0.5 } },
       // phase 18: short gestures between the chores (people.js + behavior-core.js createKeeperLife), each one handing back to the idle
       // drawings (talking can start from any of them), and a small nod for the visitor who pulls a record out within his view
-      ...[0, 1].map((f) => ({ pose: { name: "sleeve" + f, kind: "sleeve", f, t: 0.6 }, views: [0, -45], face: { lids: 0.45, smile: 0.3 } })),
-      ...[0, 1].map((f) => ({ pose: { name: "needle" + f, kind: "needle", f, t: 0.6 }, views: [0, -45], face: f ? { smile: 0.5 } : { lids: 0.5, smile: 0.25 } })),
-      { pose: { name: "nod", kind: "nod", t: T_BREATH[1] }, views: [0, -45], face: { lids: 0.35, smile: 0.7 } }
+      ...[0, 1].map((f) => ({ late: true, pose: { name: "sleeve" + f, kind: "sleeve", f, t: 0.6 }, views: [0, -45], face: { lids: 0.45, smile: 0.3 } })),
+      ...[0, 1].map((f) => ({ late: true, pose: { name: "needle" + f, kind: "needle", f, t: 0.6 }, views: [0, -45], face: f ? { smile: 0.5 } : { lids: 0.5, smile: 0.25 } })),
+      { late: true, pose: { name: "nod", kind: "nod", t: T_BREATH[1] }, views: [0, -45], face: { lids: 0.35, smile: 0.7 } }
     ],
     apply(c, pose, view, THREE) {
       applyShopkeeperPose(c, pose.t, { greeting: pose.kind === "wave" ? 1 : 0, talking: pose.kind === "talk" ? 1 : 0 });

@@ -10,7 +10,7 @@ const loadCharacter = async (...args) => (await import("./character.js")).loadCh
 import { loadSheet, createCutout, setCutoutCamera, setCutoutTier, createContactShadow } from "./cutout.js";
 import {
   createRng, buildNavGraph, spotsFromColliders, createSpotBook, createShopper, keeperNext, insideBox, yawOf, turnToward,
-  createWalkIn, createMeeting, createNotice, createGroove, WALKIN, breathOf, glanceTurn, createKeeperLife
+  createWalkIn, createMeeting, createNotice, createGroove, WALKIN, breathOf, glanceTurn, createKeeperLife, greetGate
 } from "./behavior-core.js";
 import { buildTalkLines, createTalkBook, createWalkInTalkBook, resolveLine, lineTimes, walkedAway, TALK } from "./talk-core.js";
 import { createBubble } from "./bubble.js";
@@ -200,6 +200,8 @@ export function applyShopkeeperPose(c, elapsed, { greeting = 0, talking = 0, bea
 
 export function updateShopkeeper(rig, dt, elapsed, opts) {
   if (!rig) return;
+  // (opts is the frame's own object, world.js: the gated flag replaces the raw one)
+  opts.greeting = greetGate(rig.greetHeld ??= { t: 0 }, !!opts.greeting, dt);
   if (rig.legacy) return legacy.updateShopkeeper(rig, dt, elapsed, opts);
   if (rig.cutout) return updateDrawnShopkeeper(rig, dt, elapsed, opts);
   const { cameraPosition, greeting = false, talking = false, beat = 0 } = opts;
@@ -217,6 +219,7 @@ export function updateShopkeeper(rig, dt, elapsed, opts) {
 // Phase 18: short gestures between the chores (a record slid into its sleeve, the needle set down), dropped on the spot when he is talked
 // to; a look over (and now and then a nod) when the visitor pulls a record out within his view (behavior-core.js createKeeperLife).
 const KEEPER_ATTEND = { distance: 3.4, viewHeight: 3.2 };
+const KEEPER_LATE_AFTER = 6;     // s inside the shop before the chores' and gestures' drawings are fetched (phase 22)
 // Phase 12: the cast's small sounds when the visitor is near (a record flipped while digging or sorting, a sleeve pulled out), quiet,
 // panned by distance and side (footsteps.js spatial), throttled: one every `gap` seconds at most for the whole cast.
 const AMBIENT = { digEvery: [1.3, 3.0], near: 1.2, far: 6.5, min: 0.06, gap: 0.35, gain: 0.85 };
@@ -269,6 +272,12 @@ function updateDrawnShopkeeper(rig, dt, elapsed, { greeting = false, talking = f
   // phase 18: the chores, the short gestures and the reactions (behavior-core.js createKeeperLife)
   const life = rig.life || (rig.life = createKeeperLife({ rng: createRng(5) }));
   rig.root.getWorldPosition(keeperTmp);
+  // phase 22: his chores and gestures are drawn in a second atlas (cutout.js loadLate), fetched once the visitor has spent a few seconds in
+  // the shop (not during the intro: the first visit's budget). Until then they do not exist (c.has): he looks round the shop instead
+  if (!rig.lateAsked && cameraPosition && cameraPosition.x > ROOM.x0 && cameraPosition.x < ROOM.x1 && cameraPosition.z > ROOM.zBack && cameraPosition.z < ROOM.zFront) {
+    rig.insideT = (rig.insideT || 0) + dt;
+    if (rig.insideT >= KEEPER_LATE_AFTER) { rig.lateAsked = true; c.loadLate?.(); }
+  }
   // the visitor close by, or the camera zoomed on him (the chat framing)
   let attend = false;
   if (cameraPosition) {
@@ -334,8 +343,8 @@ function updateDrawnShopkeeper(rig, dt, elapsed, { greeting = false, talking = f
     if (c.has("sortup") && st.t % SORT_LOOK.every > SORT_LOOK.every - SORT_LOOK.hold) c.setPose("sortup");
     else c.play("sort", 1.25 + 0.3 * Math.sin(elapsed * 0.7));
   }
-  else if (st.act === "wipe") c.play("wipe", 2.6, { pingPong: true });
-  else if (st.act === "deck") {
+  else if (st.act === "wipe" && c.has("wipe0")) c.play("wipe", 2.6, { pingPong: true });
+  else if (st.act === "deck" && c.has("deck0") && c.has("deck1")) {
     // phase 13: changing the record on the deck: lifts it off, lowers the next one, the needle drops (heard when near)
     const lower = st.t >= st.dur * 0.55;
     // phase 19: the tonearm lifted off the record first (a small mechanical click), then the needle drop

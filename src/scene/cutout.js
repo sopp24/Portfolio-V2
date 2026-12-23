@@ -64,7 +64,22 @@ export function loadSheet(id, { base = SPRITE_BASE, low = false } = {}) {
       if (!hiPromise) hiPromise = loader.loadAsync(new URL(meta.hiAtlas, base).href).then((t) => { hiTexture = prepTexture(t); hiTexture.name = "cutout-hi:" + id; return hiTexture; }).catch(() => null);
       return hiTexture;
     };
-    return { id, meta, texture, hi, index: indexSheet(meta) };
+    // phase 22: the drawings marked `late` (the shopkeeper's chores and gestures) are in a second atlas, loaded on demand (loadLate: people.js
+    // asks once the visitor has been in the shop a few seconds). Until it is there those poses do not exist (index, has()): the character
+    // never starts them, nothing pops in half drawn. Arrived, the index is rebuilt in place and `epoch` tells the cutouts to forget their caches.
+    const sheet = { id, meta, texture, hi, index: indexSheet(meta, false), lateTexture: null, epoch: 0, loadLate: null };
+    let latePromise = null;
+    sheet.loadLate = () => {
+      if (!meta.lateAtlas) return Promise.resolve(null);
+      latePromise ??= loader.loadAsync(new URL(meta.lateAtlas, base).href).then((t) => {
+        sheet.lateTexture = prepTexture(t); sheet.lateTexture.name = "cutout-late:" + id;
+        Object.assign(sheet.index, indexSheet(meta, true));
+        sheet.epoch++;
+        return sheet.lateTexture;
+      }).catch((error) => { latePromise = null; console.warn(`cutout: the late drawings of "${id}" could not be loaded`, error); return null; });
+      return latePromise;
+    };
+    return sheet;
   })();
   sheets.set(key, p);
   p.catch(() => sheets.delete(key));
@@ -72,9 +87,10 @@ export function loadSheet(id, { base = SPRITE_BASE, low = false } = {}) {
 }
 
 // poses -> views -> frame; loops -> pose names (in the order they were drawn)
-function indexSheet(meta) {
+function indexSheet(meta, withLate = true) {
   const poses = new Map(), loops = new Map(), hiPoses = new Set();
   for (const f of meta.frames) {
+    if (f.late && !withLate) continue;
     if (!poses.has(f.pose)) poses.set(f.pose, new Map());
     poses.get(f.pose).set(f.view, f);
     if (f.hi) hiPoses.add(f.pose);
@@ -128,6 +144,8 @@ const FRAG = /* glsl */`
 #include <fog_pars_fragment>
 uniform sampler2D uMap;
 uniform sampler2D uHiMap;
+uniform sampler2D uLateMap;  // phase 22: the second atlas (the drawings marked late)
+uniform vec2 uLate;          // 1 = drawing 0 / drawing 1 is in the late atlas
 uniform vec4 uCell;          // the drawing in the atlas (uv: u0, v0, du, dv)
 uniform vec4 uHiRect;        // the part of the drawing covered by the hi bust (frame uv: x, y, w, h); w = 0: none
 uniform vec4 uHiCell;
@@ -151,16 +169,18 @@ float inUnit( vec2 u ) { return step( 0.0, u.x ) * step( 0.0, u.y ) * step( u.x,
 void main() {
   vec2 f = vUv;
   vec2 f0 = ( f - uSub0.xy ) / uSub0.zw;
-  vec4 c = texture2D( uMap, uCell.xy + clamp( f0, 0.0, 1.0 ) * uCell.zw );
+  vec2 u0 = uCell.xy + clamp( f0, 0.0, 1.0 ) * uCell.zw;
+  vec4 c = uLate.x > 0.5 ? texture2D( uLateMap, u0 ) : texture2D( uMap, u0 );
   c.a *= inUnit( f0 );
   if ( inRect( f, uHiRect ) ) c = texture2D( uHiMap, cellUv( f, uHiRect, uHiCell ) );
-  if ( inRect( f, uP1Rect ) ) { vec2 u = cellUv( f, uP1Rect, uP1Cell ); c = uPatchHi.x > 0.5 ? texture2D( uHiMap, u ) : texture2D( uMap, u ); }
-  if ( inRect( f, uP2Rect ) ) { vec2 u = cellUv( f, uP2Rect, uP2Cell ); c = uPatchHi.y > 0.5 ? texture2D( uHiMap, u ) : texture2D( uMap, u ); }
+  if ( inRect( f, uP1Rect ) ) { vec2 u = cellUv( f, uP1Rect, uP1Cell ); c = uPatchHi.x > 0.5 ? texture2D( uHiMap, u ) : uLate.x > 0.5 ? texture2D( uLateMap, u ) : texture2D( uMap, u ); }
+  if ( inRect( f, uP2Rect ) ) { vec2 u = cellUv( f, uP2Rect, uP2Cell ); c = uPatchHi.y > 0.5 ? texture2D( uHiMap, u ) : uLate.x > 0.5 ? texture2D( uLateMap, u ) : texture2D( uMap, u ); }
   vec2 g = floor( mod( gl_FragCoord.xy, 4.0 ) );
   float th = ( mod( g.x + g.y * 2.0, 4.0 ) * 4.0 + mod( g.y * 3.0 + g.x, 4.0 ) + 0.5 ) / 16.0;
   if ( uMix > 0.0 ) {
     vec2 f1 = ( f - uSub1.xy ) / uSub1.zw;
-    vec4 c1 = texture2D( uMap, uCell2.xy + clamp( f1, 0.0, 1.0 ) * uCell2.zw );
+    vec2 u1 = uCell2.xy + clamp( f1, 0.0, 1.0 ) * uCell2.zw;
+    vec4 c1 = uLate.y > 0.5 ? texture2D( uLateMap, u1 ) : texture2D( uMap, u1 );
     c1.a *= inUnit( f1 );
     bool a0 = c.a >= 0.5, a1 = c1.a >= 0.5;
     if ( a0 && a1 ) c.rgb = mix( c.rgb, c1.rgb, uMix );
@@ -203,10 +223,13 @@ export function createCutout(sheet, opts = {}) {
     uPatchHi: { value: new THREE.Vector2() }, uRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uFlipX: { value: 1 }, uPull: { value: o.pull },
     uBend: { value: new THREE.Vector3(o.curl, o.sway, 0) }, uLag: { value: 0 }, uTint: { value: new THREE.Color(...o.tint) }, uWarm: { value: new THREE.Color(...o.warm) },
     uMask: { value: o.mask }, uNormalPass: { value: 0 }, uFade: { value: o.fadeIn > 0 ? 0 : 1 },
-    uSub0: { value: new THREE.Vector4(0, 0, 1, 1) }, uSub1: { value: new THREE.Vector4(0, 0, 1, 1) }, uCell2: { value: new THREE.Vector4() }, uMix: { value: 0 }
+    uSub0: { value: new THREE.Vector4(0, 0, 1, 1) }, uSub1: { value: new THREE.Vector4(0, 0, 1, 1) }, uCell2: { value: new THREE.Vector4() }, uMix: { value: 0 },
+    uLateMap: { value: null }, uLate: { value: new THREE.Vector2() }
   }]);
   uniforms.uMap.value = sheet.texture;
   uniforms.uHiMap.value = sheet.texture;
+  uniforms.uLateMap.value = sheet.lateTexture || sheet.texture;
+  let epoch = sheet.epoch ?? 0;
   const material = new THREE.ShaderMaterial({ name: "cutout", vertexShader: VERT, fragmentShader: FRAG, uniforms, fog: true, side: THREE.DoubleSide });
   material.allowOverride = false;          // override pre-passes (GTAO normals) draw it with this material: alpha-tested, see uNormalPass
   material.userData.paper = true;          // it writes its own postfx mask (world.js markInkMasks leaves it alone)
@@ -264,9 +287,9 @@ export function createCutout(sheet, opts = {}) {
 
   const W = meta.size[0], H = meta.size[1];
   // atlas uv of a cell (cached on the cell array itself)
-  const uvOf = (cell, hiAtlas = false) => {
+  const uvOf = (cell, hiAtlas = false, late = false) => {
     if (!cell.uv) {
-      const w = hiAtlas ? meta.hiSize[0] : W, h = hiAtlas ? meta.hiSize[1] : H;
+      const w = hiAtlas ? meta.hiSize[0] : late ? meta.lateSize[0] : W, h = hiAtlas ? meta.hiSize[1] : late ? meta.lateSize[1] : H;
       cell.uv = [cell[0] / w, 1 - (cell[1] + cell[3]) / h, cell[2] / w, cell[3] / h];
     }
     return cell.uv;
@@ -284,7 +307,7 @@ export function createCutout(sheet, opts = {}) {
     const fx0 = hi ? hi.rect[0] : r[0], fy1 = hi ? hi.rect[3] : r[3];
     const x0 = fx0 + p.px[0] / ppm, y1 = fy1 - p.px[1] / ppm, x1 = x0 + p.px[2] / ppm, y0 = y1 - p.px[3] / ppm;
     rect.set((x0 - card.x0) / card.w, (y0 - card.y0) / card.h, (x1 - x0) / card.w, (y1 - y0) / card.h);
-    setV4(cell, uvOf(p.cell, !!hi));
+    setV4(cell, uvOf(p.cell, !!hi, !hi && !!frame.late));
     uniforms.uPatchHi.value.setComponent(flag, hi ? 1 : 0);
   }
   const setSub = (v, r) => v.set((r[0] - card.x0) / card.w, (r[1] - card.y0) / card.h, (r[2] - r[0]) / card.w, (r[3] - r[1]) / card.h);
@@ -296,9 +319,10 @@ export function createCutout(sheet, opts = {}) {
     card.x0 = x0; card.y0 = y0; card.w = x1 - x0; card.h = y1 - y0;
     uniforms.uRect.value.set(x0, y0, card.w, card.h);
     uniforms.uFlipX.value = (mirror ? -1 : 1) * Math.max(0.0, scale);
-    setV4(uniforms.uCell.value, uvOf(frame.cell));
+    setV4(uniforms.uCell.value, uvOf(frame.cell, false, !!frame.late));
+    uniforms.uLate.value.set(frame.late ? 1 : 0, two && frame2.late ? 1 : 0);
     setSub(uniforms.uSub0.value, r);
-    if (two) { setSub(uniforms.uSub1.value, frame2.rect); setV4(uniforms.uCell2.value, uvOf(frame2.cell)); uniforms.uMix.value = Math.min(1, mix); }
+    if (two) { setSub(uniforms.uSub1.value, frame2.rect); setV4(uniforms.uCell2.value, uvOf(frame2.cell, false, !!frame2.late)); uniforms.uMix.value = Math.min(1, mix); }
     else uniforms.uMix.value = 0;
     // the hi bust
     const hiTex = st.useHi && frame.hi ? sheet.hi() : null;
@@ -353,6 +377,8 @@ export function createCutout(sheet, opts = {}) {
     setWarm(rgb) { uniforms.uWarm.value.setRGB(rgb[0], rgb[1], rgb[2]); return api; },
     /** The drawn poses this sheet has. */
     has(pose) { return index.poses.has(pose); },
+    /** phase 22: load the sheet's late drawings (chores, gestures) now; resolves when they can be played (null: none / failed). */
+    loadLate() { return sheet.loadLate ? sheet.loadLate() : Promise.resolve(null); },
     loops() { return [...index.loops.keys()]; },
     /**
      * Per frame: dt (s), camera (the visitor's; defaults to setCutoutCamera's). Picks the drawing for the camera's angle (flipping when it
@@ -360,6 +386,7 @@ export function createCutout(sheet, opts = {}) {
      */
     update(dt, camera = mainCamera) {
       dt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
+      if (sheet.epoch !== undefined && sheet.epoch !== epoch) { epoch = sheet.epoch; viewCache.clear(); uniforms.uLateMap.value = sheet.lateTexture || sheet.texture; }
       st.time += dt;
       if (st.fade < 1) { st.fade = Math.min(1, st.fade + dt / o.fadeIn); uniforms.uFade.value = st.fade; }
       st.loopTime += dt;

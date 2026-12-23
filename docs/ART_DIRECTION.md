@@ -83,9 +83,14 @@ price tags may keep a marker face only if it clearly adds value; otherwise use J
 
 ## 6. Characters — phase-8 cast (anime style, same outfits), painted as film cels in phase 9
 
+> **Current state (since phase 9b): a drawn cast.** What the visitor sees are 2D hand-drawn **paper cutouts** in the 3D shop (warm
+> feature-animation drawing, flat cel colour with one soft shadow tone, dark-brown ink, a cream paper border), baked from the rigged
+> characters described below (`docs/CHARACTERS.md` "Drawn cast and living shop"). The rigged 3D cast is their source and only shows with
+> `?chars=3d`. This section is kept as the history and the target the sources were built to; the likeness rule applies to both.
+
 The cast keeps its people and outfits (phase 5, from the owner's outfit references `images/{26.jpg, 32.jpg, 33.webp}` and shop renders
 `images/{35, 27, 30}.jpg`) and is redrawn as **anime characters** that belong in the soft, painted shop of §10: clean shapes, drawn faces,
-soft cel shading, a thin coloured outline. Target: a polished anime film / game look, appealing and professional, never cute-for-its-own-sake.
+soft cel shading, a thin coloured outline. Target (phase 8, for the 3D sources): a polished anime film / game look, appealing and professional, never cute-for-its-own-sake.
 
 **Likeness rule (hard; phase 11: "clear homage").** The references show or imitate real, famous people. Since phase 11 the owner wants
 the cast to read as a clear **homage** to three 1980s looks (a music-video outfit, a film hero's outfit, a pop singer's photo), so we push

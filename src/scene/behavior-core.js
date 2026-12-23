@@ -505,6 +505,17 @@ export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, spee
 // ------------------------------------------------------------------------------------------------ the shopkeeper
 // phase 18: two short gestures join the chores: sliding a record into its sleeve, setting the needle down on the counter turntable. Each is
 // a few drawings in a row and always ends on the idle drawings (`READY`: talking can start from there at once); see createKeeperLife.
+// Phase 22 (fuzzer): the greeting flag (world.js: the opening's "greet" / "greet-end" cues, greetShopkeeper, the chat) can be left on: the
+// opening skipped after the wave began drops its "greet-end" cue, and so does leaving the shop mid-wave. He waved for ever (and, busy,
+// never went back to his chores). A greeting is short (2-2.2 s, ~4.4 s when two overlap): past GREET_MAX of a flag held on, it is
+// ignored until the flag drops. `g` keeps the time held ({ t }); returns the flag to use.
+export const GREET_MAX = 5;
+export function greetGate(g, flag, dt) {
+  if (!flag) { g.t = 0; return false; }
+  g.t += Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
+  return g.t <= GREET_MAX;
+}
+
 export const KEEPER_GESTURES = {
   sleeve: [{ pose: "sleeve0", dur: 1.0 }, { pose: "sleeve1", dur: 0.9 }, { pose: null, dur: 0.5 }],
   needle: [{ pose: "needle0", dur: 1.1 }, { pose: "needle1", dur: 1.0 }, { pose: null, dur: 0.5 }]

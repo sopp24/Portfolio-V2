@@ -12,6 +12,21 @@ import { PROFILE } from "../data/profile.js";
 // a touch screen gets its own words (swipe / tap / pinch, notes below the record)
 function coarse() { try { return !!globalThis.matchMedia?.("(pointer: coarse)").matches; } catch { return false; } }
 
+// What the status line says when the held record changes (prev / info: the dock's held state before / after, or null): [i18n key, vars][].
+// Phase 22 (fuzzer): `update(null)` with nothing in hand (leaving the shop empty-handed) used to read `prev.title` of null and throw,
+// which stopped app.js leaveStore halfway (HUD hidden, the shop never closed).
+export function dockAnnouncements(prev, info, title = "") {
+  if (!prev && !info) return [];
+  if (!prev) return [["dock.sr.taken", { title }]];
+  if (!info) return [["dock.sr.back", { title: prev.title || "" }]];
+  if (info.kind === "app") return [];
+  const out = [];
+  if (prev.side !== info.side && info.inHand) out.push([info.side === "back" ? "dock.sr.back-side" : "dock.sr.front-side"]);
+  if (!prev.revealed && info.revealed) out.push(["dock.sr.open"]);
+  if (prev.open && !info.open) out.push(["dock.sr.closed"]);
+  return out;
+}
+
 export function createRecordDock({ world, findEntity, categories, onShowSheet, onHideSheet }) {
   const dock = $("#record-dock");
   const liner = $("#liner-panel");
@@ -144,13 +159,7 @@ export function createRecordDock({ world, findEntity, categories, onShowSheet, o
 
   function say(text) { if (text) { status.textContent = ""; requestAnimationFrame(() => { status.textContent = text; }); } }
   function announce(prev, info, entity) {
-    const title = entity ? L(entity.title || entity.name) : "";
-    if (!prev && info) return say(t("dock.sr.taken", { title }));
-    if (!info) return say(t("dock.sr.back", { title: prev.title || "" }));
-    if (info.kind === "app") return;
-    if (prev.side !== info.side && info.inHand) say(info.side === "back" ? t("dock.sr.back-side") : t("dock.sr.front-side"));
-    if (!prev.revealed && info.revealed) say(t("dock.sr.open"));
-    if (prev.open && !info.open) say(t("dock.sr.closed"));
+    for (const [key, vars] of dockAnnouncements(prev, info, entity ? L(entity.title || entity.name) : "")) say(t(key, vars));
   }
 
   function update(info) {
