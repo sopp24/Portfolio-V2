@@ -21,6 +21,7 @@ import { NEON } from "./room.js";
 import { createCanvas } from "./util.js";
 import { FONT } from "./artwork.js";
 import { installCourtyard } from "./courtyard.js";
+import { CLOUD_SHADOW } from "./sky.js";
 import { BACK_WINDOW, ROOM } from "./layout.js";
 import { shopFiles, shopManifest, takeEarly, glbUrl } from "./prefetch.js";
 
@@ -97,6 +98,16 @@ export function patchBakedMaterial(material, { sunLit = false, painted = 0, glin
       // bake says the sun reaches)
       .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n\treflectedLight.directDiffuse *= 0.0;" +
         (sunLit ? `\n\treflectedLight.directSpecular *= 0.3 * smoothstep( ${painted ? "0.5, 0.95" : "0.32, 0.75"}, ${lum} );` : "\n\treflectedLight.directSpecular *= 0.0;"));
+    // the street under the cumulus: drifting cloud shadows where the bake says the sun reaches (sky.js CLOUD_SHADOW; amount 0 = off)
+    if (sunLit) {
+      Object.assign(shader.uniforms, CLOUD_SHADOW.uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vCloudW;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvCloudW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vCloudW;" + CLOUD_SHADOW.glsl)
+        .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n\treflectedLight.indirectDiffuse *= cloudTint( cloudShade( vCloudW ) * smoothstep( ${painted ? "0.3, 0.75" : "0.2, 0.55"}, ${lum} ) );`);
+    }
     if (glint) {
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nvarying vec3 vGlintW;")
@@ -106,7 +117,7 @@ export function patchBakedMaterial(material, { sunLit = false, painted = 0, glin
         .replace("#include <opaque_fragment>", GLASS_GLINT + "\n#include <opaque_fragment>");
     }
   };
-  material.customProgramCacheKey = () => (sunLit ? "bakedLMsun" : "bakedLM") + (painted ? "P" + painted.toFixed(4) : "") + (glint ? "G" : "");
+  material.customProgramCacheKey = () => (sunLit ? "bakedLMsunC" : "bakedLM") + (painted ? "P" + painted.toFixed(4) : "") + (glint ? "G" : "");
   material.userData.baked = true;
   return material;
 }

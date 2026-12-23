@@ -332,6 +332,27 @@ High over medium: MSAA x4, half-resolution GTAO contact shadows, planar floor re
   `capture=1`, 1280x720): medium 1018 ms with the filter / 658 ms without; a manual switch to high with the walk-in still walking:
   1346 / 863 ms (phase 12 high home: 1341 / 868). No console error; the door opened for it (progress 1) and swung shut behind it.
 
+## Summer-afternoon light and air (phase 18)
+
+What it adds (ART_DIRECTION.md section 18): the sunbeams rebuilt as camera-facing bands (one mesh, as before), the dust inside them,
+cloud shadows in the exterior bake's and the courtyard's shaders (`sky.js CLOUD_SHADOW`, one uniform test per pixel when off), a door
+draught in the paper cards' vertex shader (`uBreeze`) and one more card in the inside layer. No new texture, file or pass.
+
+| Tier | Viewport | Draw calls | Triangles | Textures | CPU ms | Frame ms (SwiftShader) |
+| --- | --- | --- | --- | --- | --- | --- |
+| low | 1280×720 | 233 → 232 | 77.5k → 77.5k | 128 → 127 | 4.4 → 4.5 | 314 → 319 |
+| low | 390×844 | 103 → 102 | 55.5k → 55.5k | 126 → 125 | 2.5 → 3.0 | 206 → 208 |
+| medium | 1280×720 | 251 → 251 | 79.9k → 80.4k | 156 → 156 | 5.2 → 5.5 | 1101 → 992 |
+| medium | 390×844 | 119 → 119 | 58.0k → 58.5k | 154 → 153 | 3.3 → 4.1 | 844 → 778 |
+| high | 1280×720 | 480 → 480 | 159.8k → 160.8k | 159 → 158 | 7.5 → 7.6 | 1685 → 1487 |
+| high | 390×844 | 222 → 222 | 115.8k → 116.9k | 159 → 158 | 5.3 → 4.7 | 2261 → 2068 |
+
+`probe17`, same method as the phase 17 table (the triangle change is the characters' work landing in the same tree). Draw calls are
+unchanged on medium / high and one fewer on low: the dust now lives inside the beams, and low has neither (the baked low tier never had
+the beams; its 90 motes floated alone). CPU ms is within noise: the same probe run alternately on the previous tree and this one, phone
+size, reads 3.6 / 4.5 ms vs 3.8 / 3.4 ms on medium and 2.7 / 2.8 vs 2.8 / 2.7 ms on low. First visit (same static server for both trees):
+medium 4.42 → 4.20 MB, low 3.84 → 3.88 MB (the characters' sprites move both; this phase's code is +2.6 KB gzipped).
+
 ## Audit, cleanup and robustness (phase 17)
 
 ### Per-frame cost per tier, phase 14 → phase 17

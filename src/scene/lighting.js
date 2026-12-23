@@ -8,6 +8,7 @@ import { createCanvas, textureFrom, rng } from "./util.js";
 import { shaftTexture, softDotTexture } from "./textures.js";
 import * as ART from "./artwork.js";
 import { buildFestoons } from "./festoon.js";
+import { CLOUD_SHADOW } from "./sky.js";
 
 // Additive glows (light shafts, dust, the neon backing) add colour only: the destination alpha is the postfx mask (postfx.js markCrisp:
 // covers and signs under a shaft must stay crisp), so it is kept as is (AdditiveBlending would add the glow's alpha to it).
@@ -34,18 +35,36 @@ export const HAZE = { color: 0xd6e8f2, near: 7, far: 64 };
 const ENV_BASE = .58;      // diffuse IBL for materials without their own envMap (walls, wood, paper, cloth): the main ambient of vertical surfaces
 const HEMI = .22;          // sky-vs-ground whisper, every tier
 const SKY_FILL = 1.8;      // cool shadow-free directional "sky" from the storefront side (coloured shadows)
+const CLOUD_DEPTH = .38;    // cloud shadows on the sunlit street: how much of the sun a passing cloud takes (very subtle)
 const BOUNCE = 2.2;   // warm floor-bounce points beside the windows (they stand 1 m from the sill: keep them gentle or the sill clips)
 const FONT_FALLBACK = '"Unbounded Black", "Unbounded", "Arial Black", Arial, sans-serif';
 
+// Sunbeams: each streak is ONE ribbon around its own axis (the line from the glass along the sun), turned to face the camera, so it reads
+// as a band of light from every side and only foreshortens when seen down its length (sheets fixed in space turned into a flat haze
+// over the whole view whenever the camera looked along them: the home view, with the sun behind it). Mesh at the origin, world space.
 const SHAFT_VERT = /* glsl */`
 attribute float aSeed;
+attribute float aSide;
+attribute float aWidth;
+attribute float aGain;
+attribute vec3 aAxis;
 varying vec2 vUv;
 varying float vDist;
 varying float vSeed;
+varying float vY;
+varying float vGain;
 void main() {
   vUv = uv;
   vSeed = aSeed;
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vGain = aGain;
+  vec3 p = (modelMatrix * vec4(position, 1.0)).xyz;
+  vec3 c = cross(aAxis, normalize(cameraPosition - p));
+  float l = length(c);
+  vec3 side = l > 1e-4 ? c / l : vec3(1.0, 0.0, 0.0);
+  p += side * aSide * aWidth * (0.5 + 0.3 * uv.y);          // a little wider toward its end: the light spreads
+  vGain *= smoothstep(0.02, 0.12, l);                        // exactly end-on (looking straight down the beam) it would be a sliver: let it go
+  vY = p.y;
+  vec4 mv = viewMatrix * vec4(p, 1.0);
   vDist = length(mv.xyz);
   gl_Position = projectionMatrix * mv;
 }`;
@@ -54,14 +73,19 @@ uniform sampler2D map;
 uniform vec3 uColor;
 uniform float uIntensity;
 uniform float uTime;
+uniform vec2 uLow;
+uniform vec2 uNear;
 varying vec2 vUv;
 varying float vDist;
 varying float vSeed;
+varying float vY;
+varying float vGain;
 void main() {
-  float a = texture2D(map, vec2(vUv.x, vUv.y)).a;
-  float drift = 0.82 + 0.18 * sin(uTime * 0.35 + vSeed * 6.2831 + vUv.y * 5.0);
-  float fade = smoothstep(1.8, 5.2, vDist);   // nothing within ~2 m of the visitor: a near ribbon is a lilac veil over the whole foreground, a distant one is a beam
-  float alpha = a * fade * drift * uIntensity;
+  float a = texture2D(map, vUv).a;
+  float drift = 0.8 + 0.2 * sin(uTime * 0.3 + vSeed * 6.2831 + vUv.y * 4.0);   // a slow breathing of the air (frozen with reduced motion)
+  float fade = smoothstep(uNear.x, uNear.y, vDist);   // nothing right in front of the visitor: a near streak would veil the whole view
+  float low = smoothstep(uLow.x, uLow.y, vY);   // the beams live in the air above the bins: the labels, covers and signs stay clean
+  float alpha = a * fade * drift * low * vGain * uIntensity;
   gl_FragColor = vec4(uColor * alpha, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -185,7 +209,7 @@ export function buildLighting(ctx) {
   const SUN_DIR = DAY_SUN.direction;
   // Baked shop (ctx.baked, shop.js): the lightmap holds the room's light. The rig keeps only what the dynamic objects need (a few
   // shadow-free track spots matching the bake, the probe as ambient), the sun for the street outside (it fades out as the visitor
-  // steps in: setInside), the neons. No shadow maps, no shafts, no fills or bounces.
+  // steps in: setInside), the neons, the sunbeams on medium / high (quality.bakedShafts). No shadow maps, no fills or bounces.
   const baked = !!ctx.baked;
   const ENV = baked ? 1 : ENV_BASE;
   // IBL carries the coloured ambient (see environment.js); direct lights add the sun, fills and practicals on top.
@@ -421,45 +445,50 @@ export function buildLighting(ctx) {
   const shaftTex = shaftTexture(96, 512, 7);
   const shaftGroup = new THREE.Group();
   const shaftMats = [];
-  const shaftPos = [], shaftUv = [], shaftSeed = [], shaftIndex = [];
-  const openings = [FRONT.windowA, FRONT.windowB, { x0: FRONT.door.x0, x1: FRONT.door.x1 }];
+  const openings = [{ ...FRONT.windowA, y0: FRONT.sill + .25, y1: FRONT.lintel - .05 }, { ...FRONT.windowB, y0: FRONT.sill + .25, y1: FRONT.lintel - .05 },
+    { x0: FRONT.door.x0, x1: FRONT.door.x1, y0: .6, y1: FRONT.doorTop - .05 }];
   const rand = rng(5);
-  // the baked shop gets its sunbeams back (golden late afternoon: medium / high, `quality.bakedShafts`), warmer and softer
-  const SHAFT_BASE = baked ? .4 : .46;    // the sunbeams a little more present (painted air)
+  // the baked shop gets its sunbeams back (golden late afternoon: medium / high, `quality.bakedShafts`; none on low)
+  const SHAFT_BASE = baked ? 1.5 : 1.2;    // additive on a high-key interior: they only read on the wood, the shade and the ceiling (side views)
+  const BEAM_END_Y = .9;          // the streaks stop above the bins (they fade out below ~1.7 m anyway: uLow)
+  const streaks = [];             // { a: start on the glass, b: end, width, gain } (the dust motes below live inside them)
   if (quality.shafts && (!baked || quality.bakedShafts)) {
     for (const win of openings) {
-      const count = Math.max(3, Math.round((win.x1 - win.x0) / .38));
+      const w = win.x1 - win.x0;
+      // a few distinct bands (the light through the panes) with clear air between them
+      const count = Math.max(2, Math.round(w / .6));
       for (let i = 0; i < count; i++) {
-        const x = win.x0 + (i + .5) / count * (win.x1 - win.x0) + (rand() - .5) * .1;
-        const top = new THREE.Vector3(x, FRONT.lintel - .05, ROOM.zFront - .1);
-        const bottom = new THREE.Vector3(x, FRONT.sill + .02, ROOM.zFront - .1);
-        const tTop = top.y / -dir.y, tBottom = bottom.y / -dir.y;
-        const A = top, B = bottom;
-        const C = bottom.clone().addScaledVector(dir, tBottom * .995);
-        const D = top.clone().addScaledVector(dir, tTop * .995);
-        // every ribbon goes into ONE mesh (one draw call; the per-ribbon drift phase is a vertex attribute)
-        const sheet = (p0, p1, p2, p3, seed) => {
-          const base = shaftPos.length / 3;
-          shaftPos.push(...p0.toArray(), ...p1.toArray(), ...p2.toArray(), ...p3.toArray());
-          shaftUv.push(0, 0, 1, 0, 1, 1, 0, 1);
-          shaftSeed.push(seed, seed, seed, seed);
-          shaftIndex.push(base, base + 1, base + 2, base, base + 2, base + 3);
-        };
-        sheet(A, B, C, D, rand());
-        // crossing horizontal ribbon along the beam axis so the shaft has volume from every angle
-        const mid0 = A.clone().lerp(B, .5), mid1 = D.clone().lerp(C, .5);
-        const side = new THREE.Vector3(1, 0, 0).multiplyScalar(.2 + rand() * .1);
-        sheet(mid0.clone().sub(side), mid0.clone().add(side), mid1.clone().add(side), mid1.clone().sub(side), rand());
+        const band = { x: win.x0 + (i + .5) / count * w + (rand() - .5) * .14, width: .22 + rand() * .3, gain: .5 + rand() * .5 };
+        const y = win.y0 + .3 + rand() * (win.y1 - win.y0 - .3);
+        const a = new THREE.Vector3(band.x, y, ROOM.zFront - .1);
+        // down to above the bins, and no farther than the side wall
+        const toWall = dir.x > 0 ? (ROOM.x1 - .1 - band.x) / dir.x : dir.x < 0 ? (ROOM.x0 + .1 - band.x) / dir.x : Infinity;
+        const length = Math.min((y - BEAM_END_Y) / -dir.y, toWall);
+        if (length < 1) continue;
+        streaks.push({ a, b: a.clone().addScaledVector(dir, length), width: band.width, gain: band.gain });
       }
     }
+    const pos = [], uv = [], seed = [], side = [], width = [], gain = [], axis = [], index = [];
+    for (const st of streaks) {
+      const base = pos.length / 3, ax = st.b.clone().sub(st.a).normalize(), sd = rand();
+      for (const [p, sideK, u, v] of [[st.a, -1, 0, 0], [st.a, 1, 1, 0], [st.b, 1, 1, 1], [st.b, -1, 0, 1]]) {
+        pos.push(p.x, p.y, p.z); uv.push(u, v); seed.push(sd); side.push(sideK); width.push(st.width); gain.push(st.gain); axis.push(ax.x, ax.y, ax.z);
+      }
+      index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    // every streak goes into ONE mesh (one draw call)
     const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(shaftPos, 3));
-    g.setAttribute("uv", new THREE.Float32BufferAttribute(shaftUv, 2));
-    g.setAttribute("aSeed", new THREE.Float32BufferAttribute(shaftSeed, 1));
-    g.setIndex(shaftIndex);
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute("aSeed", new THREE.Float32BufferAttribute(seed, 1));
+    g.setAttribute("aSide", new THREE.Float32BufferAttribute(side, 1));
+    g.setAttribute("aWidth", new THREE.Float32BufferAttribute(width, 1));
+    g.setAttribute("aGain", new THREE.Float32BufferAttribute(gain, 1));
+    g.setAttribute("aAxis", new THREE.Float32BufferAttribute(axis, 3));
+    g.setIndex(index);
     const mat = new THREE.ShaderMaterial({
       vertexShader: SHAFT_VERT, fragmentShader: SHAFT_FRAG, transparent: true, depthWrite: false, ...ADD_KEEP_MASK, side: THREE.DoubleSide,
-      uniforms: { map: { value: shaftTex }, uColor: { value: baked ? new THREE.Color(1, .88, .66) : new THREE.Color(1, .9, .7) }, uIntensity: { value: SHAFT_BASE }, uTime: { value: 0 } }
+      uniforms: { map: { value: shaftTex }, uColor: { value: baked ? new THREE.Color(1, .88, .66) : new THREE.Color(1, .9, .7) }, uIntensity: { value: SHAFT_BASE }, uTime: { value: 0 }, uLow: { value: new THREE.Vector2(1, 1.7) }, uNear: { value: new THREE.Vector2(.3, 1.3) } }
     });
     const mesh = new THREE.Mesh(g, mat);
     mesh.frustumCulled = false; mesh.renderOrder = 4;
@@ -470,17 +499,17 @@ export function buildLighting(ctx) {
 
   // dust motes inside the beams
   let dust = null;
-  if (quality.dust > 0) {
+  if (quality.dust > 0 && streaks.length) {
     const count = quality.dust;
     const positions = new Float32Array(count * 3), phases = new Float32Array(count), sizes = new Float32Array(count);
+    const p = new THREE.Vector3(), off = new THREE.Vector3();
     for (let i = 0; i < count; i++) {
-      const win = openings[Math.floor(rand() * openings.length)];
-      const x = win.x0 + rand() * (win.x1 - win.x0);
-      const y = FRONT.sill + rand() * (FRONT.lintel - FRONT.sill);
-      const t = rand() * (y / -dir.y) * .95;
-      const p = new THREE.Vector3(x, y, ROOM.zFront - .1).addScaledVector(dir, t);
-      positions.set([p.x, Math.max(.15, p.y), p.z], i * 3);
-      phases[i] = rand(); sizes[i] = .8 + rand() * 1.8;          // a little larger and brighter (painted air)
+      const st = streaks[Math.floor(rand() * streaks.length)];
+      p.copy(st.a).lerp(st.b, Math.pow(rand(), 1.4));        // more of them near the glass, where the beam is brightest
+      off.set(rand() - .5, rand() - .5, rand() - .5).multiplyScalar(st.width * .8);
+      p.add(off);
+      positions.set([p.x, Math.max(1.2, p.y), p.z], i * 3);
+      phases[i] = rand(); sizes[i] = .8 + rand() * 1.8;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
@@ -499,7 +528,7 @@ export function buildLighting(ctx) {
   const festoons = buildFestoons({ scene, quality });
 
   // ---------------------------------------------------------------- state
-  const state = { level: 0, target: 0, neon: 0, neonTarget: 0, flicker: 0, hold: 0, inside: baked ? 0 : 1 };
+  const state = { level: 0, target: 0, neon: 0, neonTarget: 0, flicker: 0, hold: 0, inside: baked ? 0 : 1, clouds: !!quality.cloudShadows };
   const sunLevel = () => SUN_I * (baked ? 1 - state.inside : 1) * (1 - .22 * state.hold);
   placeBounce(quality);
   const apply = () => {
@@ -538,6 +567,7 @@ export function buildLighting(ctx) {
   // Tier step-down at runtime: drop the optional lights/softness (the rebuilt composer handles the passes).
   out.setQuality = (q) => {
     placeBounce(q);
+    state.clouds = !!q.cloudShadows;
     skyFill.userData.base = q.skyFill ? SKY_FILL : 0; skyFill.intensity = skyFill.userData.base * (1 - .45 * state.hold);
     // lights a lower tier does not carry leave the shader's light loop altogether (visible = false), not just dim to zero
     if (ctx.lights.street && !q.streetBounce) { ctx.lights.street.userData.base = 0; ctx.lights.street.intensity = 0; ctx.lights.street.visible = false; }
@@ -564,6 +594,7 @@ export function buildLighting(ctx) {
     const drift = motion ? elapsed : 0;
     for (const mat of shaftMats) { mat.uniforms.uTime.value = drift; }
     if (dust) dust.material.uniforms.uTime.value = drift;
+    CLOUD_SHADOW.update(elapsed, state.clouds && motion ? CLOUD_DEPTH : 0);   // the street's drifting cloud shadows (off: low, reduced motion)
   };
   // baked shop: the sun only lights the street; it fades as the visitor comes in (world.js passes its eye-adaptation "inside" factor)
   out.setInside = (k) => { if (!baked || Math.abs(k - state.inside) < 1e-3) return; state.inside = k; sun.intensity = sunLevel(); };

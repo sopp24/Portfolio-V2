@@ -286,7 +286,7 @@ export function softDotTexture(size = 64) {
   return textureFrom(canvas, { srgb: true, repeat: false, mipmaps: false });
 }
 
-// Light-shaft ribbon: soft along its width, fading along its length, with drifting streaks.
+// Light-shaft ribbon: a flat band with soft edges across its width, fading along its length, with faint streaks.
 export function shaftTexture(width = 128, height = 512, seed = 5) {
   const rand = rng(seed);
   const canvas = createCanvas(width, height);
@@ -299,8 +299,8 @@ export function shaftTexture(width = 128, height = 512, seed = 5) {
     const longFade = Math.pow(1 - along, 1.15) * Math.min(1, along * 12);
     for (let x = 0; x < width; x++) {
       const across = Math.abs(x / (width - 1) - .5) * 2;
-      const edge = Math.pow(Math.max(0, 1 - across * across), 2.1);   // slimmer core: distinct beams instead of a uniform veil
-      const n = .55 + .45 * streak[Math.floor(y / height * (size - 1)) * size + Math.floor(x / width * (size - 1))];
+      const t = Math.min(1, Math.max(0, (1 - across) / .45)), edge = t * t * (3 - 2 * t);   // a flat-topped band with soft, defined edges (painted light, not a blur)
+      const n = .72 + .28 * streak[Math.floor(y / height * (size - 1)) * size + Math.floor(x / width * (size - 1))];
       const a = edge * longFade * n;
       const i = (y * width + x) * 4;
       image.data[i] = 255; image.data[i + 1] = 236; image.data[i + 2] = 205; image.data[i + 3] = a * 255;

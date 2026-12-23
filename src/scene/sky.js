@@ -253,3 +253,36 @@ export function createSkyMaterial({ sunDir = new THREE.Vector3(.288, -.276, -.91
   material.dispose = () => { tex.dispose(); dispose(); };
   return material;
 }
+
+// Cloud shadows (medium / high, never with reduced motion): soft, cool patches drifting slowly down the street on the sunlit outside (the
+// exterior bake's street, pavement and storefront, shop.js; the courtyard, courtyard.js) under the cumulus. One shared uniform set, so every
+// surface sees the same clouds; a surface projects its world position along the sun onto the cloud layer, so the shadows slide up a
+// facade as they cross the pavement. Off (uCloudAmt = 0): one uniform test per pixel.
+export const CLOUD_SHADOW = {
+  uniforms: {
+    uCloudT: { value: 0 },                                   // seconds (the drift)
+    uCloudAmt: { value: 0 },                                 // 0: off; the depth of a shadow (subtle: ~.3)
+    uCloudSun: { value: new THREE.Vector2(-1.043, 3.32) }    // the sun's travel direction, xz / y (lighting.js DAY_SUN): the projection
+  },
+  glsl: /* glsl */`
+uniform float uCloudT;
+uniform float uCloudAmt;
+uniform vec2 uCloudSun;
+float cloudHash( vec2 p ) { return fract( sin( dot( p, vec2( 41.3, 289.1 ) ) ) * 15731.743 ); }
+float cloudNoise( vec2 p ) {
+  vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( cloudHash( i ), cloudHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( cloudHash( i + vec2( 0.0, 1.0 ) ), cloudHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+}
+// how much of the sun a cloud takes at world point w (0 .. uCloudAmt)
+float cloudShade( vec3 w ) {
+  if ( uCloudAmt <= 0.0 ) return 0.0;
+  vec2 c = ( w.xz - w.y * uCloudSun ) / 8.0 + vec2( uCloudT * 0.06, uCloudT * 0.015 );   // patches ~8 m across, ~0.5 m/s along the street
+  float n = cloudNoise( c ) * 0.7 + cloudNoise( c * 2.7 + 7.1 ) * 0.3;
+  return smoothstep( 0.46, 0.6, n ) * uCloudAmt;
+}
+// the light a cloud leaves: the sky's cool blue rather than plain grey
+vec3 cloudTint( float k ) { return mix( vec3( 1.0 ), vec3( 0.66, 0.73, 0.9 ), k ); }
+`,
+  /** Per frame: the drift clock, and whether the shadows show at all (amount 0 on low and with reduced motion). */
+  update(t, amount) { this.uniforms.uCloudT.value = t; this.uniforms.uCloudAmt.value = amount; }
+};

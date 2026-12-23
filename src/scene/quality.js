@@ -37,7 +37,10 @@
 //                 visible sky pixels pay, after the opaque scene; +2-10 % of a street frame under SwiftShader)
 //   paint.haze / paint.wobble - ("pure painted background") painted aerial perspective (a warm light haze with depth) and a hand
 //                 wobble of the decor's edges (px, anchored in the world); both need the depth texture (medium / high)
-//   bakedShafts - additive sunbeams from the storefront in the baked shop (one draw); dust motes ride in them (`dust`, medium / high)
+//   bakedShafts - additive sunbeams from the storefront in the baked shop (one draw); dust motes ride in them (`dust`; medium / high, none
+//                 on low)
+//   cloudShadows - soft cloud shadows drifting over the sunlit street and courtyard (sky.js CLOUD_SHADOW; medium / high, never with
+//                 reduced motion; no draw call)
 
 import { readRecord, startTier } from "./upgrade.js";
 
@@ -61,14 +64,14 @@ export const TIERS = {
     ao: true, reflections: true, bloom: true, dof: true, shafts: true, dust: 420, anisotropy: 8, spotShadows: 1,
     sharpen: .16, fxaa: false, taa: false, bloomStrength: .24, bloomRadius: .8, bloomThreshold: 2.2, bloomScale: 1, skyFill: true, rim: true, streetBounce: true, hazeFog: true, envSize: 256, sunSoft: 2.4, dapple: true,
     aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false,
-    paint: { paint: .5, radius: 1.4, edge: .6, edgeWidth: .9, edgeThick: 1.6, edgeFar: 12, edgeCrease: .45, edgeSoft: .52, haze: HAZE, wobble: 1.3, akf: AKF_HIGH, pencil: .28 }, paper: .045, look: PAINTED_LOOK, bakedShafts: true, proceduralSky: true
+    paint: { paint: .5, radius: 1.4, edge: .6, edgeWidth: .9, edgeThick: 1.6, edgeFar: 12, edgeCrease: .45, edgeSoft: .52, haze: HAZE, wobble: 1.3, akf: AKF_HIGH, pencil: .28 }, paper: .045, look: PAINTED_LOOK, bakedShafts: true, cloudShadows: true, proceduralSky: true
   },
   medium: {
     id: "medium", textureSize: 1024, coverSize: 768, shadowMap: 1024, dprCap: 1.5, msaa: 0,
     ao: false, reflections: false, bloom: true, dof: false, shafts: true, dust: 300, anisotropy: 4, spotShadows: 0,
     sharpen: 0, fxaa: true, taa: true, probe: true, bloomStrength: .22, bloomRadius: .75, bloomThreshold: 2.2, bloomScale: .5, skyFill: true, rim: true, streetBounce: false, hazeFog: true, envSize: 128, sunSoft: 2, dapple: true,
     aoScale: .5, reflScale: .5, shadowEvery: 2, casterMin: 0, lowDetail: false,
-    paint: { paint: .45, radius: 1.2, edge: .6, edgeWidth: .8, edgeThick: 1.5, edgeFar: 10, edgeCrease: .45, edgeSoft: .52, haze: HAZE, wobble: 1.3, akf: AKF_MEDIUM, pencil: .28 }, paper: .042, look: PAINTED_LOOK, bakedShafts: true, proceduralSky: true
+    paint: { paint: .45, radius: 1.2, edge: .6, edgeWidth: .8, edgeThick: 1.5, edgeFar: 10, edgeCrease: .45, edgeSoft: .52, haze: HAZE, wobble: 1.3, akf: AKF_MEDIUM, pencil: .28 }, paper: .042, look: PAINTED_LOOK, bakedShafts: true, cloudShadows: true, proceduralSky: true
   },
   low: {
     id: "low", textureSize: 512, coverSize: 512, shadowMap: 1024, dprCap: 1.25, msaa: 0,
