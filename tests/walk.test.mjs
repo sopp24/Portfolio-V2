@@ -2,9 +2,11 @@
 // The floor plan (src/scene/layout.js) is the fallback collider set, so the tests also check the shop is walkable with it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   WALK, actionForKey, axesFrom, wishVelocity, approachVelocity, headBob, normalizeBoxes, roomBounds, staffZone, fallbackColliders,
-  pushOutOfBox, resolveCircle, moveCircle, isFree, nearestFree, pathClear, wrapAngle, shortestTo
+  pushOutOfBox, resolveCircle, moveCircle, isFree, nearestFree, pathClear, wrapAngle, shortestTo,
+  bumperPads, bumperRadii, cushionMotion, boxDistance, boxGap, isPassage
 } from "../src/controls/walk-core.js";
 import { ROOM, FOOTPRINTS, COUNTER, CAMERA, SHOPKEEPER_POS } from "../src/scene/layout.js";
 
@@ -178,4 +180,91 @@ test("angles: wrapping and shortest turns", () => {
   assert.ok(near(wrapAngle(Math.PI * 3), -Math.PI) || near(wrapAngle(Math.PI * 3), Math.PI));
   assert.ok(near(wrapAngle(-Math.PI / 2), -Math.PI / 2));
   assert.ok(near(shortestTo(3, -3), 3 + (2 * Math.PI - 6)), "turns through PI, not the long way");
+});
+
+// ---- the soft bumper (phase 23): tall furniture keeps the eye ~50 cm away, smoothly, without closing any passage
+const SHOP_BOXES = JSON.parse(readFileSync(new URL("../assets/shop/shop.json", import.meta.url), "utf8")).colliders;
+// walks the circle with the controller's own loop (walk.js update: approachVelocity, then moveCircle with the frame time)
+function walkFor(pos, wish, boxes, seconds, dt = 1 / 60) {
+  const bounds = roomBounds(ROOM, R);
+  let p = { ...pos }, vel = { x: 0, z: 0 };
+  const track = [];
+  for (let t = 0; t < seconds; t += dt) {
+    vel = approachVelocity(vel, wish, dt);
+    const m = moveCircle(p, vel.x * dt, vel.z * dt, R, boxes, bounds, undefined, dt);
+    if (m.hit) vel = { x: (m.x - p.x) / dt, z: (m.z - p.z) / dt };
+    p = { x: m.x, z: m.z };
+    track.push(p);
+  }
+  return { p, track };
+}
+
+test("bumper: only the named tall boxes get a pad, cut down where a passage would close", () => {
+  const boxes = bumperPads(normalizeBoxes(SHOP_BOXES), ROOM, R);
+  const by = (n) => boxes.find((b) => b.name === n);
+  assert.equal(by("apps-rack").pad, WALK.bumper.pad);
+  assert.equal(by("counter").pad, WALK.bumper.pad);
+  assert.equal(by("island").pad, undefined, "the crates stay diggable at arm's length");
+  assert.equal(by("wall-run-left").pad, undefined);
+  assert.equal(by("about-corner").pad, WALK.bumper.pad, "the nook between it and the left wall run is no passage");
+  assert.equal(isPassage(by("about-corner"), by("wall-run-left"), ROOM, R), false);
+  assert.equal(isPassage(by("island"), by("counter"), ROOM, R), true);
+  // every passage stays walkable with the pads: 2 r + both pads + margin
+  for (const a of boxes) for (const b of boxes) {
+    if (a === b) continue;
+    const gap = boxGap(a, b);
+    if (gap < 2 * R + WALK.bumper.margin || !isPassage(a, b, ROOM, R)) continue;
+    assert.ok(gap + 1e-9 >= 2 * R + (a.pad || 0) + (b.pad || 0) + WALK.bumper.margin, `${a.name} / ${b.name}: ${gap.toFixed(2)}`);
+  }
+  // a pad that would narrow a 0.9 m aisle to nothing is cut down
+  const tight = bumperPads([{ x0: 0, z0: 0, x1: 1, z1: 1, name: "counter" }, { x0: 0, z0: 1.75, x1: 1, z1: 2 }], null, R);
+  assert.ok(near(tight[0].pad, .75 - 2 * R - WALK.bumper.margin, 1e-9));
+  assert.equal(bumperRadii({ x: 5, z: 5 }, R, [{ x0: 0, z0: 0, x1: 1, z1: 1 }]), null, "no pad, no change to the plain collisions");
+});
+
+test("bumper: walking at the SOPP AGENTS rack stops ~50 cm from it, smoothly, and slides along it", () => {
+  const boxes = bumperPads(normalizeBoxes(SHOP_BOXES).concat(fallbackColliders({ counter: COUNTER, room: ROOM })), ROOM, R);
+  const rack = boxes.find((b) => b.name === "apps-rack");
+  // run straight at it (Shift: 2.6 m/s) from the aisle
+  const { p, track } = walkFor({ x: 1.9, z: 1.6 }, { x: WALK.run, z: 0 }, boxes, 3);
+  const d = boxDistance(p.x, p.z, rack);
+  assert.ok(near(d, R + WALK.bumper.pad, 2e-3), `stops at r + pad (${d.toFixed(3)})`);
+  // no overshoot and no jitter: the distance only ever shrinks, then holds still
+  let prev = Infinity;
+  for (const q of track) { const dq = boxDistance(q.x, q.z, rack); assert.ok(dq <= prev + 1e-9 && dq >= R + WALK.bumper.pad - 1e-6); prev = dq; }
+  const last = track.slice(-60);
+  assert.ok(Math.hypot(last[0].x - p.x, last[0].z - p.z) < 5e-4, "at rest against it (under half a millimetre in the last second)");
+  const settle = track.findIndex((q) => boxDistance(q.x, q.z, rack) < R + WALK.bumper.pad + .005);
+  assert.ok(settle > 0 && settle < 90, `settled within 5 mm in ${(settle / 60).toFixed(2)} s`);
+  // the cushion: the last frames before the zone are slower than the run
+  const speeds = track.slice(1).map((q, i) => Math.hypot(q.x - track[i].x, q.z - track[i].z) * 60);
+  const reach = track.findIndex((q) => boxDistance(q.x, q.z, rack) < R + WALK.bumper.pad + .01);
+  assert.ok(reach > 0 && speeds[reach - 1] < WALK.run * .5, `eased in (${speeds[reach - 1].toFixed(2)} m/s)`);
+  // pressing into it diagonally slides along its face (no sticking)
+  const slide = walkFor(p, { x: WALK.speed * .7, z: WALK.speed * .7 }, boxes, 1);
+  assert.ok(slide.p.z > p.z + .6, `slides along (${p.z.toFixed(2)} -> ${slide.p.z.toFixed(2)})`);
+  assert.ok(near(boxDistance(slide.p.x, slide.p.z, rack), R + WALK.bumper.pad, 2e-3));
+  // and walking away is never held
+  const away = walkFor(p, { x: -WALK.speed, z: 0 }, boxes, .5);
+  assert.ok(away.p.x < p.x - .4);
+});
+
+test("bumper: inside the zone (a glide, a spawn) the visitor is let out gently; the counter keeps its hard line", () => {
+  const boxes = bumperPads(normalizeBoxes(SHOP_BOXES).concat(fallbackColliders({ counter: COUNTER, room: ROOM })), ROOM, R);
+  const rack = boxes.find((b) => b.name === "apps-rack");
+  const start = { x: rack.x0 - R - .02, z: 1.6 };                     // 27 cm: well inside the zone
+  // walking along it eases the circle out at `relax` m/s at most, never a jump
+  const { track } = walkFor(start, { x: 0, z: WALK.speed }, boxes, 1.2);
+  let prev = boxDistance(start.x, start.z, rack);
+  for (const q of track) { const dq = boxDistance(q.x, q.z, rack); assert.ok(dq - prev <= WALK.bumper.relax / 60 + 1e-6 && dq >= prev - 1e-9); prev = dq; }
+  assert.ok(near(prev, R + WALK.bumper.pad, 2e-3), `out of the zone after a second (${prev.toFixed(3)})`);
+  // the counter, from the right aisle (walk.cjs): stopped ~50 cm from its face, never through it
+  const c = walkFor({ x: 2.3, z: -2.2 }, { x: 0, z: -WALK.speed }, boxes, 3).p;
+  const counter = boxes.find((b) => b.name === "counter");
+  assert.ok(c.z >= counter.z1 + R + WALK.bumper.pad - 2e-3 && c.z < counter.z1 + R + WALK.bumper.pad + 2e-3, `z=${c.z.toFixed(3)}`);
+  // the bay between the right wall run and the counter stays open, up to the CD shelf's own bumper
+  const cd = boxes.find((b) => b.name === "cd-shelf");
+  const pass = walkFor({ x: 2.2, z: -2.65 }, { x: WALK.speed, z: 0 }, boxes, 1.5).p;
+  assert.ok(near(pass.x, cd.x0 - R - cd.pad, 2e-3) && near(pass.z, -2.65, 1e-6), `walks into the bay (${pass.x.toFixed(3)}, ${pass.z.toFixed(3)})`);
+  assert.ok(Number.isFinite(cushionMotion({ x: 0, z: 0 }, 1, 0, [], null).dx));
 });

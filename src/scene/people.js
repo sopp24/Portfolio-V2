@@ -587,7 +587,9 @@ function updateWalkIn(w, life, player, dt, elapsed, talk) {
   w.env.player = player; w.env.active = !!player; w.env.ready = !!w.cutout;
   const st = w.api.update(dt, w.env);
   const ev = w.api.events;
-  for (let i = 0; i < ev.length; i++) if (ev[i] === "spawn") w.talkBook?.reset();     // a new visit: it greets the visitor again
+  // a new visit: it greets the visitor again; phase 23: its card dissolves in on the pavement every visit (only the first did; seen
+  // from a window, the next ones popped in)
+  for (let i = 0; i < ev.length; i++) if (ev[i] === "spawn") { w.talkBook?.reset(); w.cutout?.fadeInAgain?.(); }
   w.root.visible = st.visible && !!w.cutout;
   w.root.position.set(st.visible ? st.x : 99, 0, st.visible ? st.z : 99);
   // what the regulars see of it: inside only

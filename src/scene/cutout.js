@@ -87,7 +87,7 @@ export function loadSheet(id, { base = SPRITE_BASE, low = false } = {}) {
 }
 
 // poses -> views -> frame; loops -> pose names (in the order they were drawn)
-function indexSheet(meta, withLate = true) {
+export function indexSheet(meta, withLate = true) {
   const poses = new Map(), loops = new Map(), hiPoses = new Set();
   for (const f of meta.frames) {
     if (f.late && !withLate) continue;
@@ -374,6 +374,8 @@ export function createCutout(sheet, opts = {}) {
     /** blink: 0..1 (> 0.5 shows the closed eyes), mouth: null | "a" | "i" | "u" | "e" | "o" */
     setFace({ blink, mouth } = {}) { if (blink !== undefined) st.face.blink = blink; if (mouth !== undefined) st.face.mouth = mouth; return api; },
     setTint(rgb) { uniforms.uTint.value.setRGB(rgb[0], rgb[1], rgb[2]); return api; },
+    /** Dissolve in again, as on first show (phase 23: the walk-in, every visit, not only its first). */
+    fadeInAgain() { if (o.fadeIn > 0) { st.fade = 0; uniforms.uFade.value = 0; } return api; },
     setWarm(rgb) { uniforms.uWarm.value.setRGB(rgb[0], rgb[1], rgb[2]); return api; },
     /** The drawn poses this sheet has. */
     has(pose) { return index.poses.has(pose); },

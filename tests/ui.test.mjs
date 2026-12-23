@@ -25,7 +25,8 @@ test("fonts: fonts.css declares only the v2 type system and every file it names 
   const css = await read("assets/fonts/fonts.css");
   const families = [...css.matchAll(/font-family:\s*"([^"]+)"/g)].map((m) => m[1]);
   assert.ok(families.length >= 8, "expected the Unbounded / Space Grotesk / JetBrains Mono faces");
-  for (const family of new Set(families)) assert.ok(FAMILIES.includes(family), `unexpected family "${family}" in fonts.css`);
+  // (phase 23: plus the canvas's two alias names, "Unbounded Black" / "Unbounded Bold", on the same Unbounded files)
+  for (const family of new Set(families)) assert.ok(FAMILIES.includes(family) || /^Unbounded (Black|Bold)$/.test(family), `unexpected family "${family}" in fonts.css`);
   const files = [...css.matchAll(/url\("([^"]+\.woff2)"\)/g)].map((m) => m[1]);
   const onDisk = new Set((await readdir(path.join(root, "assets/fonts"))).filter((f) => f.endsWith(".woff2")));
   for (const file of files) assert.ok(onDisk.has(file), `fonts.css references a missing file: ${file}`);
@@ -33,16 +34,17 @@ test("fonts: fonts.css declares only the v2 type system and every file it names 
   for (const file of onDisk) assert.ok(files.includes(file), `orphan font file not referenced by fonts.css: ${file}`);
 });
 
-test("fonts: scripts/vendor.mjs and package.json agree with the files on disk", async () => {
-  const vendor = await read("scripts/vendor.mjs");
-  const pairs = [...vendor.matchAll(/\["([a-z-]+)",\s*"([a-z0-9-]+)"\]/g)].map((m) => ({ pkg: m[1], file: `${m[2]}.woff2` }));
-  assert.ok(pairs.length > 0, "vendor.mjs lists no fonts");
+// Phase 23: assets/fonts holds subsets built by scripts/fonts.mjs (tests/fonts.test.mjs checks them glyph by glyph); their source cuts
+// come from the @fontsource packages
+test("fonts: package.json's @fontsource packages are the sources of the shipped subsets (and vendor.mjs, if it lists fonts, names them)", async () => {
   const onDisk = (await readdir(path.join(root, "assets/fonts"))).filter((f) => f.endsWith(".woff2")).sort();
-  assert.deepEqual(pairs.map((p) => p.file).sort(), onDisk, "vendor.mjs font list differs from assets/fonts");
+  const pkgOf = (file) => file.replace(/-latin-\d+-normal\.woff2$/, "");
   const pkg = JSON.parse(await read("package.json"));
   const declared = Object.keys(pkg.devDependencies || {}).filter((n) => n.startsWith("@fontsource/")).sort();
-  const used = [...new Set(pairs.map((p) => `@fontsource/${p.pkg}`))].sort();
-  assert.deepEqual(declared, used, "package.json @fontsource devDependencies differ from the packages vendor.mjs copies");
+  assert.deepEqual(declared, [...new Set(onDisk.map((f) => `@fontsource/${pkgOf(f)}`))].sort(), "package.json @fontsource devDependencies differ from the shipped families");
+  const vendor = await read("scripts/vendor.mjs");
+  const listed = new Set([...vendor.matchAll(/\["([a-z-]+)",\s*"([a-z0-9-]+)"\]/g)].map((m) => `${m[2]}.woff2`));
+  if (listed.size) for (const f of onDisk) assert.ok(listed.has(f), `vendor.mjs does not list the source cut of ${f}`);
 });
 
 test("fonts: no retired family is named in the shipped markup, styles or UI / scene code", async () => {

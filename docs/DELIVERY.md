@@ -132,7 +132,7 @@ where it landed (`docs/ART_DIRECTION.md`, `docs/PERFORMANCE.md`, `docs/CHARACTER
 | 24 | A configurable sound atmosphere | done (headless), external | ambience, effects and the radio, each switchable, volumes by keyboard (sound test); the live YouTube stream is unreachable from the sandbox (checked against a stand-in of the API) |
 | 25 | Discreet sound effects on interactions | done (headless) | sound test: effects on / off; levels checked, not judged by ear |
 | 26 | Fully bilingual | done | `tests/i18n.test.mjs` and `tests/ui.test.mjs` (FR / EN key parity), language-switch test, both text pages; the a11y run includes EN views |
-| 27 | An optimised mobile version | done (headless) | low tier on phones, phone tour, phone load 31.8 s to entered, rotation test; payload under budget (low 3.79 MB) |
+| 27 | An optimised mobile version | done (headless) | low tier on phones, phone tour, phone load 31.8 s to entered, rotation test; payload under budget (low 3.61 MB, phase 23) |
 | 28 | A 2D alternative | done | `?mode=2d`, automatic without WebGL; a11y scenarios `2d-*` and `nowebgl-fr`: 0 violations |
 | 29 | Performance is tested | done (headless) | budgets per tier, the governor's unit tests, payload and Fast 3G load times (`docs/PERFORMANCE.md`); **no real-hardware frame rate yet** (owner item 13) |
 | 30 | Blocking errors are fixed | done | 0 console errors on every load and tour; fault injection (missing GLB / lightmap / JSON, offline, hidden tab, rotation): all pass; CSP: 0 violations on the text pages, 2D, each tier entered with sound, menu, music and chat, and the stubbed YouTube player on `youtube-nocookie.com` |
@@ -178,7 +178,7 @@ where it landed (`docs/ART_DIRECTION.md`, `docs/PERFORMANCE.md`, `docs/CHARACTER
 | Crispness (medium, high) | all views pass |
 | Lighthouse 12 (phase 21): `index.html` (low), `texte.html`, `text.html` | accessibility 100, best practices 100, SEO 100 each |
 | First-visit bytes (25 s, decoded) | low **3.73 MB** (budget 3.95); medium **4.16 MB** (budget 4.6): the shopkeeper's chores and gestures are a second drawing fetched once inside the shop (`docs/CHARACTERS.md`) |
-| Load time, Fast 3G + 4× CPU (phone, low, phase 21) | 3D ready in 22.7–22.9 s; 2 407 KB transferred |
+| Load time, Fast 3G + 4× CPU (phase 23, HTTP/1.1) | 3D ready in 18.8–19.4 s on the phone (low), 18.4–19.9 s on desktop `?quality=low` (22.7–22.9 s at phase 21); 16.2–18.2 s over HTTP/2; 2 419 KB transferred (phone) |
 
 ## What the owner must provide
 

@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { dockAnnouncements } from "../src/ui/record-dock.js";
-import { focusLanding } from "../src/ui/focus-landing.js";
+import { focusLanding, twoDTarget } from "../src/ui/focus-landing.js";
+import { shopkeeperOffered } from "../src/ui/panels.js";
 
 test("dock: nothing in hand before and after (leaving the shop empty-handed) says nothing and does not throw", () => {
   assert.deepEqual(dockAnnouncements(null, null), []);
@@ -20,9 +21,30 @@ test("focus landing: a close that drops the focus on <body> lands it on the keyb
   assert.equal(focusLanding({ ...base, keynavAway: true }), "keynav");
   assert.equal(focusLanding({ ...base, bodyFocused: false }), null, "a panel's own focus return wins");
   assert.equal(focusLanding({ ...base, pointerLock: true }), null, "walking with the pointer locked");
-  assert.equal(focusLanding({ ...base, twoD: true }), null, "the 2D view handles its own focus");
+  // phase 23: a sheet closed over the 2D collection after it re-rendered (its opener replaced): back into the collection
+  assert.equal(focusLanding({ ...base, twoD: true }), "twoD", "the 2D view: its last opener, else its title");
+  assert.equal(focusLanding({ ...base, twoD: true, inShop: false }), "twoD", "the 2D page alone (?mode=2d) too");
+  assert.equal(focusLanding({ ...base, twoD: true, panelOpen: true }), "panel", "a sheet still open over the 2D view: into it");
+  assert.equal(focusLanding({ ...base, twoD: true, pointerLock: true }), null);
   assert.equal(focusLanding({ ...base, inShop: false }), null, "the intro");
   assert.equal(focusLanding({ ...base, panelOpen: true, keynavAway: true }), "panel", "dropped inside a panel still open: back into it");
+});
+
+test("focus landing (phase 23): in the 2D collection, the last opener's re-rendered twin, else the title", () => {
+  // the fuzzer's case: a sheet opened from a sleeve, the collection re-rendered under it (filter / language), the sheet closed
+  const title = { id: "dir-title" }, a = { dataset: { focusKey: "project:p1" } }, b = { dataset: { focusKey: "project:p2" } };
+  const root = (last, items) => ({ dataset: last ? { lastOpened: last } : {}, querySelectorAll: () => items, querySelector: (s) => (s === "#dir-title" ? title : null) });
+  assert.equal(twoDTarget(root("project:p2", [a, b])), b);
+  assert.equal(twoDTarget(root("project:p9", [a, b])), title, "the opener filtered out: the title");
+  assert.equal(twoDTarget(root("", [a, b])), title);
+  assert.equal(twoDTarget(null), null);
+});
+
+test("sheets (phase 23): over the 2D collection the About / CV sheets do not offer the shopkeeper (the chat is in the 3D shop)", () => {
+  const ask = () => {};
+  assert.equal(shopkeeperOffered(ask, false), true, "in the shop: offered");
+  assert.equal(shopkeeperOffered(ask, true), false, "over the 2D collection: not offered (it opened an unseen chat)");
+  assert.equal(shopkeeperOffered(undefined, false), false);
 });
 
 test("shopkeeper: a greeting flag left on (the opening skipped mid-wave, the shop left mid-wave) stops after GREET_MAX", async () => {

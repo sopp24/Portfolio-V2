@@ -278,6 +278,30 @@ Added, with no new drawing (the sheets and budgets were unchanged; phase 17 then
 * Tests: `tests/behavior.test.mjs` (the scheduler and the interrupt, the reaction limits and nods, making room on its own and in the shop),
   `tests/cutout.test.mjs` (the budget).
 
+## Phase 23: the cast in motion (feet, the door)
+
+Looked at in motion at medium (the two regulars and the walk-in: a per-frame probe of position, turn, drawing, view, card scale and
+contact shadow; then the same logic at 30 Hz over the real shop for 20 minutes, `behavior-core.js` alone). No pop inside the shop
+(the walk-in shows and hides 9.5 m along the pavement, to the side of the shop front), no teleport (> 0.2 m in a frame), no drawing
+flicker (A → B → A within 0.2 s, the loops aside), the contact shadow always on and under the feet (a child of the card's root). Three
+things fixed:
+
+* **The walk-in's stride at the door.** Its walk drawings are driven by the distance walked (1.3 m a cycle). Coming in, the shopper that
+  takes over inside started its own count at 0: the drawing went back half a step at the threshold; going out, the street's count resumed
+  where it had stopped minutes before: a jump. `createWalkIn` now adds both counts' steps to one phase (`shopperPhase`), so the legs carry
+  on through the door both ways. Test: `tests/walkin.test.mjs` (the phase moves by the distance walked, never more, through a whole
+  visit; it failed before: the phase fell back ~50 rad at the door).
+* **The step back from a crate** (a regular, or the walk-in, steps 0.3 m back to look up at the wall): it slid backwards in the "look"
+  drawing for 0.8 s (up to 0.56 m/s: the feet skating). It is now walked backwards: the walk drawings run back by the distance (`walked`
+  goes down, so the next walk carries on from there), then the "look" drawing once it stands. Probe (`castsim.mjs`, 20 min): 15 + 9 + 1
+  slides of ~0.7 s each before, none after.
+
+* **The walk-in's card on every visit.** It dissolved in (0.5 s) only the first time it showed; on its later visits it popped in on the
+  pavement (seen from close to a window). `cutout.js fadeInAgain()`, called on its `spawn` event. Test: `tests/cutout.test.mjs`.
+
+Left as it is: making room (0.3 m along the rack at 0.5 m/s) still moves in the standing drawings (a side step has no drawing; the walk
+drawings face forward); the shopkeeper stays behind the counter and was not part of this pass.
+
 ## In the painted decor (phase 14)
 
 The drawn cast was re-styled to sit in the hand-painted animation background rather than on top of it (`scripts/sprites/illustrate.js`,

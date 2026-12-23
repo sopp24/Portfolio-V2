@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <!-- CSP:BEGIN -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-+rrSu0t3jSysC/vRg6AVg41d2fyUx44y9oygfFVNHqk=' 'sha256-+WojlI/gP+6I2Sv99dGdw6bWoLblQHZCNMeUYOsi6KA=' 'sha256-rA5QTKBWx/okpbziWLYT73EJUDmRpz3X0VZ6ZVru6kY=' 'wasm-unsafe-eval' https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' data: blob:; media-src 'self' blob:; frame-src https://www.youtube-nocookie.com https://www.youtube.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-+rrSu0t3jSysC/vRg6AVg41d2fyUx44y9oygfFVNHqk=' 'sha256-zbgLTenhMao/X1ptBffg2Nqv42lN5+lpjuTDjbsS/Pc=' 'sha256-rA5QTKBWx/okpbziWLYT73EJUDmRpz3X0VZ6ZVru6kY=' 'wasm-unsafe-eval' https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' data: blob:; media-src 'self' blob:; frame-src https://www.youtube-nocookie.com https://www.youtube.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- CSP:END -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#fff6e3">
@@ -53,13 +53,21 @@
       var shop = ["vendor/three.module.min.js", "vendor/three-addons.min.js", "src/scene/world.js", "src/controls/look.js", "src/controls/walk.js", "src/scene/assets.js", "src/scene/cutout.js", "src/scene/details.js", "src/scene/dressing.js", "src/scene/environment.js", "src/scene/furniture.js", "src/scene/governor.js", "src/scene/greenery.js", "src/scene/interaction.js", "src/scene/kit.js", "src/scene/layout.js", "src/scene/lighting.js", "src/scene/materials.js", "src/scene/postfx.js", "src/scene/props.js", "src/scene/records.js", "src/scene/reflection.js", "src/scene/room.js", "src/scene/shop.js", "src/scene/shopfit.js", "src/scene/util.js", "src/audio/footsteps.js", "src/controls/walk-core.js", "src/scene/artwork.js", "src/scene/character-walkers.js", "src/scene/courtyard.js", "src/scene/cutout-logic.js", "src/scene/festoon.js", "src/scene/paper.js", "src/scene/record-core.js", "src/scene/set-core.js", "src/scene/sky.js", "src/scene/textures.js"];
       var files = /[?&]mode=2d/.test(location.search) ? app : shop.slice(0, 1).concat(app, shop.slice(1));
       // the baked shop's two small manifests first (src/scene/prefetch.js reads shop.json; greenery.js the paper decor's frame table): on
-      // HTTP/1.1, queued after the ~70 module hints, shop.json came in last. The shop's geometry and images are not preloaded
-      // here: prefetch.js requests them once three.js has arrived, so the scripts do not share the link with them (docs/PERFORMANCE.md)
-      if (files !== app && !/[?&]procedural/.test(location.search)) {
-        var data = ["assets/shop/shop.json", "assets/sprites/decor/decor.json"];
-        for (var j = 0; j < data.length; j++) { var d = document.createElement("link"); d.rel = "preload"; d.as = "fetch"; d.crossOrigin = "anonymous"; d.href = data[j]; document.head.appendChild(d); }
+      // HTTP/1.1, queued after the ~70 module hints, shop.json came in last. The shop's images are not preloaded here: prefetch.js
+      // requests them once three.js has arrived, so the scripts do not share the link with them (docs/PERFORMANCE.md)
+      var baked = files !== app && !/[?&]procedural/.test(location.search);
+      var fetchHint = function (href) { var d = document.createElement("link"); d.rel = "preload"; d.as = "fetch"; d.crossOrigin = "anonymous"; d.href = href; document.head.appendChild(d); };
+      if (baked) { fetchHint("assets/shop/shop.json"); fetchHint("assets/sprites/decor/decor.json"); }
+      // phase 23: over HTTP/1.1 (six connections, the requests served in the order they were made) the shop's geometry is requested
+      // here, between the app's scripts and the 3D engine's: requested by prefetch.js once three.js was in, it came after all ~80 of
+      // them and the build waited for it. (The gzipped file needs DecompressionStream: shop.js. Over HTTP/2 the requests share one
+      // connection and the geometry would share the link with three.js: prefetch.js requests it once three.js is in.)
+      var nav = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
+      var glb = baked && typeof DecompressionStream === "function" && /^http\/1/.test(nav && nav.nextHopProtocol || "") ? "assets/shop/shop.glb.gz" : null;
+      for (var i = 0; i < files.length; i++) {
+        if (glb && files[i] === shop[1]) fetchHint(glb);
+        var l = document.createElement("link"); l.rel = "modulepreload"; l.href = files[i]; document.head.appendChild(l);
       }
-      for (var i = 0; i < files.length; i++) { var l = document.createElement("link"); l.rel = "modulepreload"; l.href = files[i]; document.head.appendChild(l); }
     })();
   </script>
   <!-- PRELOAD:END -->
