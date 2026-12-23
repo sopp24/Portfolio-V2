@@ -20,8 +20,9 @@ never up. Phase 13: a device that starts on medium and has headroom is offered h
 
 ## Per-tier budget
 
-Counted with the probe on the home view (one full frame including the sun's shadow pass), 1280×720, before (`main` at the end of
-phase 1) and after phase 2:
+The current numbers per tier, desktop and phone, are in "Audit, cleanup and robustness (phase 17)" below. The table here is the phase-2
+budget work: counted with the probe on the home view (one full frame including the sun's shadow pass), 1280×720, before (`main` at the
+end of phase 1) and after phase 2:
 
 | Tier | Lights per lit pixel | Draw calls (shadow pass) | Post passes | Resolution cap |
 | --- | --- | --- | --- | --- |
@@ -330,6 +331,86 @@ High over medium: MSAA x4, half-resolution GTAO contact shadows, planar floor re
 - **With the walk-in customer inside** (scratch `walkin-perf.cjs`: the walk-in's first visit brought forward, test only; medium
   `capture=1`, 1280x720): medium 1018 ms with the filter / 658 ms without; a manual switch to high with the walk-in still walking:
   1346 / 863 ms (phase 12 high home: 1341 / 868). No console error; the door opened for it (progress 1) and swung shut behind it.
+
+## Audit, cleanup and robustness (phase 17)
+
+### Per-frame cost per tier, phase 14 → phase 17
+
+`probe17` (scratch tool, same method on both trees): the harness (`tests/visual/harness.html?capture=1`), shop open, home view, after
+the intro's idle jobs; one full frame with the sun's shadow pass for draw calls and triangles; `renderer.info.memory` for textures and
+geometries; **CPU ms** = median of 15 `postfx.render()` calls (the CPU's share: scene traversal, state, draw submission); **frame ms** =
+median of 7 renders each closed by a 1-pixel `readPixels` (CPU + the software GPU). Phase 14 is the merge `5026087` served from a
+worktree. SwiftShader: draw calls, triangles and textures are exact, the milliseconds compare the two trees only (a real GPU is 50-200x
+faster). Phone = 390×844 at DPR 2 (the buffer is the tier's cap).
+
+| Tier | Viewport | Draw calls | Triangles | Textures | Geometries | CPU ms | Frame ms (SwiftShader) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| low | 1280×720 | 233 → 233 | 75.4k → 77.5k | 128 → 128 | 278 → 278 | 4.3 → 4.4 | 317 → 314 |
+| low | 390×844 (487×1055) | 103 → 103 | 53.4k → 55.5k | 126 → 126 | 278 → 278 | 2.6 → 2.5 | 201 → 206 |
+| medium | 1280×720 | 249 → 251 | 77.9k → 79.9k | 156 → 156 | 281 → 281 | 6.1 → 5.2 | 1096 → 1101 |
+| medium | 390×844 (585×1266) | 119 → 119 | 55.9k → 58.0k | 154 → 154 | 281 → 281 | 3.9 → 3.3 | 844 → 844 |
+| high | 1280×720 | 480 → 480 | 155.6k → 159.8k | 162 → 159 | 274 → 274 | 7.2 → 7.5 | 1693 → 1685 |
+| high | 390×844 (780×1688) | 222 → 222 | 111.7k → 115.8k | 159 → 159 | 274 → 274 | 5.4 → 5.3 | 2224 → 2261 |
+
+Two phases of features later (paper wind, sunbeams with dust, drawn edges, physical records, the cast's new drawings) the frame costs
+the same: the same draw calls (+2 on medium), +2.6-3.7 % triangles (the drawn edges
+of the GLB, `hand_wobble`), the same textures, frame time within noise. GPU memory is flat across tier switches and resizes (the
+`renderer.info.memory` counts after 3 low ↔ medium cycles, 3 resizes and 3 medium ↔ high cycles; a resize leaked one depth texture
+until the fix below).
+
+### Cleanup
+
+| Removed | Why it was dead | Bytes |
+| --- | --- | --- |
+| SMAA: the `smaa` tier key, its branch in `postfx.js`, `SMAAPass` in `scripts/addons-extra-entry.js` | no tier enabled it since phase 2 (medium: FXAA-lite / TAA, high: 4x MSAA), yet its lookup textures shipped in the high tier's bundle | `three-addons-extra.min.js` 100,263 → 38,852 B (-61.4 KB, high tier) |
+| 18 material keys (`wallCream` ... `wallMint`, `ceilingTile`, `pine`, `plasticInk`, `plasticPaper`, `plasticViolet`, `vinylLabelPaper`, `screenGreen`, `ledRed`, `hairBrown`) and the two texture sets only they used (pine wood, ceiling tiles) | read by no builder (grep: no property access, no string key, no dynamic access) | -1.6 KB `materials.js`; two canvas texture sets fewer to paint: at 128 px in the load and at full size in the intro's idle jobs (baked shop), at full size in the load (procedural shop) |
+| `checkerFloorSet`, `ceilingTileSet`, `softRectTexture`, `verticalGradientTexture` (`textures.js`) | no caller after the floor became tiles and the ceiling coffers | -5.2 KB |
+| `captureShopProbe` (`shop.js`) | replaced by `createShopProbeCapture` (phase 15) | -1.1 KB |
+| `startTransition`, `tmpQuat` (`world.js`), `GONDOLA` (`layout.js`), `STORY_IDS` (`dressing.js`), `SHADE_OUT` (`greenery.js`), `mirrorPos` (`reflection.js`), the `grade` and `spots` tier keys (`quality.js`), an unused constant in `scripts/addons-entry.js` | no reader | ~1.1 KB |
+| "phase N" narration in the comments of the render / shop / loading modules and the bake scripts (~200 lines), stale history (a lightmap note from phase 9, "JPEG before") | kept the reason, dropped the date | ~2 KB |
+
+First-load JavaScript of the render modules: -9.2 KB net (the fixes below add 0.6 KB to `postfx.js` and `materials.js`). No asset is unreferenced: every tracked file under `assets/shop`,
+`assets/loading`, `assets/sprites/decor` and `vendor` is requested by a load of low, medium, high, `?procedural=1`, `?capture=1` or the
+2D mode, except deliberate fallbacks (`shop.glb`: browsers without `DecompressionStream` or a failed `shop.glb.gz`; `tex/x-leaves.webp`:
+the street tree's 3D leaves if the paper decor fails; `CREDITS.md`). The progress bar's step total was stale (27 for 24 steps, 22 now):
+it is the count of `progress()` calls, the same on every path.
+
+### Robustness
+
+| Case | Result |
+| --- | --- |
+| `shop.json`, `shop.glb(.gz)`, a lightmap or the light volume 404, or the whole `assets/shop/` offline | the procedural shop, intro on time (12 s on SwiftShader), the shop opens and renders, no page error. Fixed: in that fallback the materials' 128 px placeholders were upgraded in place while the murals' normal maps (clones) shared their GPU storage: `texSubImage2D` overflow. The upgrade now gives each texture a new source |
+| a tiling texture (`tex/`) 404 | that material keeps its placeholder, the baked shop stays |
+| the decor atlas 404 | the procedural 3D plants stand in |
+| WebGL context lost at any build step, or inside the shop, restored or not | the 2D collection with a notice, no stuck loader; "Enter the 3D store" reloads (the GPU state built at load is not rebuilt in place) |
+| tab hidden (and the page frozen) during the load, and inside | nothing drawn while hidden, the load completes once shown, frames resume |
+| phone rotated / window resized mid-session (390×844 ↔ 844×390 ↔ 360×640, all tiers) | canvas, camera aspect and post chain follow, no horizontal scroll. Fixed: on medium / high the composer's two targets shared one depth texture that a resize never reallocated, an incomplete framebuffer (a stretched stale picture, ~250 GL errors): each target now owns its depth texture, freed and resized with it |
+
+### Brief §18 and the render / performance items of §28
+
+| Criterion | Status | Evidence |
+| --- | --- | --- |
+| §18 initial load time | met, H/1.1 borderline | 3D ready 16.5-16.8 s on Fast 3G + 4x CPU over HTTP/2 (GitHub Pages), 20.1-20.6 s over HTTP/1.1 ("Loading, phase 16") |
+| §18 camera fluidity | met | fixed camera with damped look (`look.js`), TAA at rest on medium, the 60 fps governor (resolution first, then the tier), no held frame on a tier switch |
+| §18 animation cost | met | low tier: 30 fps at rest; hidden tab: no frame; reduced motion: no sway, breeze, cloud drift or grain motion; the breeze and sway are vertex-only; idle jobs pause while hidden |
+| §18 texture quality | met | WebP per file at the PSNR of the former JPEG; crisp mask for covers and lettering (`crispcheck` PASS on medium / high) |
+| §18 GPU memory | met, fixed | flat `renderer.info.memory` across tier switches and resizes (a depth-texture leak per resize fixed in this phase); low loads 512 px maps and half-size neon glows; postfx `dispose` frees its depth textures |
+| §18 cover loading | met (records: characters agent) | per-tier cover size (`coverSize` 512 / 768 / 1024), detail textures on demand (`ensureRecordDetail`) |
+| §18 model loading | met | GLB meshopt + gzip, 291 KB on the critical path; plain-GLB and procedural fallbacks tested (404, offline) |
+| §18 audio playback | not in this area | (audio modules) |
+| §18 interaction responsiveness | met | `walk.cjs` all tiers PASS (collisions, picks, chat glide, mode switch) |
+| §18 mobile compatibility | met, fixed | phone loads 16.5 / 20.6 s; touch; rotation mid-session fixed (see Robustness) |
+| §18 no unused resources | met | cleanup above: -61 KB high-tier bundle, -9.2 KB first-load JS, 2 texture sets fewer, no unreferenced asset |
+| §18 quality levels, average phone | met | 3 tiers, GPU-class detection, governor, auto-upgrade; phones start on low (medium on strong non-integrated GPUs) |
+| §18 realistic targets checked on several device classes | partly | budgets and loads measured on desktop / phone / tablet profiles under SwiftShader and throttling; real-GPU frame rates need `HEADED=1 npm run perf` on the devices ("Measuring on real hardware") |
+| §28.1 a real 3D shop, §28.13 covers as 3D objects | met | baked GLB + lightmaps; sleeves are meshes with front / back / inner faces |
+| §28.4 the camera stays physically fixed | met | look / zoom only; walking is the visitor's own choice on desktop (collisions) |
+| §28.27 mobile optimised | met | low tier, frame cap, rotation, phone loads above |
+| §28.28 2D alternative | met | `?mode=2d`, and the automatic fallback on no WebGL2, context loss or a failed build |
+| §28.29 performance tested, §28.30 blocking errors fixed | met | this table and the probe table; the rotation and fallback GL errors fixed |
+| §28.31 project organised cleanly | met | cleanup above; `npm run check` 0 warnings |
+| §28.32 GitHub Pages | met | static, no build step; the GLB shipped gzipped because Pages does not compress `.glb` |
+| §28.33 documentation | met | `ARCHITECTURE.md` (module map, failure paths) and this file follow the code |
 
 ## Loading, phase 16
 

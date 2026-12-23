@@ -658,23 +658,21 @@ export function createPostFX({ renderer, scene, camera, quality, width, height, 
   const target = new THREE.WebGLRenderTarget(width * pixelRatio, height * pixelRatio, {
     type: THREE.HalfFloatType, samples: quality.msaa || 0
   });
-  // the ink lines read the scene depth: a depth texture on the composer's targets (cloned to both) and the RenderPass reports which one
-  // it drew into this frame
-  if (paint?.edge) target.depthTexture = new THREE.DepthTexture(width * pixelRatio, height * pixelRatio);
   const composer = new EffectComposer(renderer, target);
   composer.setPixelRatio(pixelRatio);
   composer.setSize(width, height);
-  // Each of the composer's two targets gets its OWN depth texture, a new one whenever its size changes: the composer's clone shares the
-  // depth texture's source (one GPU texture for both targets), and neither a target's setSize nor its dispose frees it, so after a resize
-  // (a phone turned, a window resized) the colour buffers had the new size and the depth the old one: an incomplete framebuffer.
-  let depthSize = "";
+  // The ink lines read the scene depth: a depth texture on each of the composer's targets (the RenderPass reports which one it drew
+  // into this frame). Each target gets its OWN (a clone of the target would share the depth texture's source: one GPU texture for both),
+  // freed and resized with its target: neither a target's setSize nor its dispose does it, so after a resize (a phone turned, a window
+  // resized) the colour buffers had the new size and the depth the old one: an incomplete framebuffer (until phase 17).
+  if (paint?.edge) for (const rt of [composer.renderTarget1, composer.renderTarget2]) rt.depthTexture = new THREE.DepthTexture(rt.width, rt.height);
+  let depthSize = `${composer.renderTarget1.width}x${composer.renderTarget1.height}`;
   const freshDepth = () => {
     const key = `${composer.renderTarget1.width}x${composer.renderTarget1.height}`;
     if (!paint?.edge || key === depthSize) return;
     depthSize = key;
-    for (const rt of [composer.renderTarget1, composer.renderTarget2]) { rt.depthTexture?.dispose(); rt.depthTexture = new THREE.DepthTexture(rt.width, rt.height); }
+    for (const rt of [composer.renderTarget1, composer.renderTarget2]) { const d = rt.depthTexture; d.dispose(); d.image.width = rt.width; d.image.height = rt.height; }
   };
-  freshDepth();
   const state = { ao: null, bloom: null, bokeh: null, dof: 0 };
 
   const renderPass = new RenderPass(scene, camera);
