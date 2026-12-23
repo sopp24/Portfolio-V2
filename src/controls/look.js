@@ -186,18 +186,21 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
   }
 
   // ---- public API -------------------------------------------------------------------------
-  function recenter() {
+  // `instant` (reduced motion, phase 21 keyboard browsing): the view is there at once, no glide
+  function snap() { yaw = glide.yaw; pitch = glide.pitch; yawVel = pitchVel = 0; roll = 0; camera.fov = targetFov; camera.updateProjectionMatrix(); }
+  function recenter({ instant = false } = {}) {
     glide = { yaw: home.yaw, pitch: home.pitch, fov: home.fov * fovScale, hold: 0 };
     dragOffsetYaw = dragOffsetPitch = 0;
     pointer.x = 0; pointer.y = 0;
     if (gyro.enabled) { gyro.a0 = null; gyro.yaw = 0; gyro.pitch = 0; }
     targetFov = home.fov * fovScale;
+    if (instant) snap();
   }
 
   // Smoothly look toward a world-space point (used by the shopkeeper's recommendations and the chat).
   // `lift` (0..0.4) pushes the subject up on screen by that fraction of the viewport height, so it stays visible above a bottom sheet.
   // `shift` (0..0.3) pushes it to the right by that fraction of the viewport width, so it stays visible beside a left-docked panel.
-  function lookAtPoint(point, { fov = 44, hold = 3, lift = 0, shift = 0 } = {}) {
+  function lookAtPoint(point, { fov = 44, hold = 3, lift = 0, shift = 0, instant = false } = {}) {
     const d = point.clone().sub(camera.position);
     const fovRad = THREE.MathUtils.degToRad(fov);
     const hFov = 2 * Math.atan(Math.tan(fovRad / 2) * Math.max(.3, camera.aspect));
@@ -209,6 +212,7 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
     const restoreFov = glide ? glide.restoreFov : targetFov;
     glide = { yaw: clamp(yawTo, -limits.yaw, limits.yaw), pitch: clamp(pitchTo, -limits.down, limits.up), fov, hold, restoreFov };
     targetFov = fov;
+    if (instant) snap();
   }
 
   function update(dt) {
@@ -249,6 +253,20 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
     if (Math.abs(f - camera.fov) > .005) { camera.fov = f; camera.updateProjectionMatrix(); }
   }
 
+  // phase 21 (brief §19): the keyboard browser (interaction.js keyNav) turns the view through events on the canvas both modules share:
+  // "sidea:frame" { point, fov, hold, instant } frames an object, "sidea:frame-release" hands the view back where it is, "sidea:frame-home"
+  // { instant } recenters. Ignored while this view is not the one in use (walking).
+  const framePoint = new THREE.Vector3();
+  function onFrame(event) {
+    const d = event.detail;
+    if (disposed || !enabled || !d || !d.point) return;
+    lookAtPoint(framePoint.set(d.point.x, d.point.y, d.point.z), { fov: d.fov ?? 40, hold: d.hold ?? 3, instant: !!d.instant });
+  }
+  function onFrameRelease() { if (!disposed && enabled) api.releaseFraming(); }
+  function onFrameHome(event) { if (!disposed && enabled) recenter({ instant: !!event.detail?.instant }); }
+  canvas.addEventListener("sidea:frame", onFrame);
+  canvas.addEventListener("sidea:frame-release", onFrameRelease);
+  canvas.addEventListener("sidea:frame-home", onFrameHome);
   canvas.addEventListener("pointermove", onPointerMove);
   canvas.addEventListener("pointerleave", onPointerLeave);
   canvas.addEventListener("wheel", onWheel, { passive: false });
@@ -263,8 +281,10 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
   window.addEventListener("blur", onBlur);
   window.addEventListener("orientationchange", onOrient);
 
-  return {
+  const api = {
     update, recenter, lookAtPoint, enableGyroscope, disableGyroscope,
+    /** End a programmatic framing now: the view stays where it is and goes back to the visitor's control (keyboard browsing, phase 21). */
+    releaseFraming() { if (glide) { targetYaw = glide.yaw; targetPitch = glide.pitch; if (glide.restoreFov) targetFov = glide.restoreFov; } releaseGlide(); },
     isGyroEnabled: () => gyro.enabled,
     setPointerLock(v) { pointerLock = !!v; if (!v) setPointerTarget(); },
     setEnabled(v) { enabled = !!v; },
@@ -292,6 +312,10 @@ export function createLookControls({ camera, canvas, isOverInterface = () => fal
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("orientationchange", onOrient);
+      canvas.removeEventListener("sidea:frame", onFrame);
+      canvas.removeEventListener("sidea:frame-release", onFrameRelease);
+      canvas.removeEventListener("sidea:frame-home", onFrameHome);
     }
   };
+  return api;
 }

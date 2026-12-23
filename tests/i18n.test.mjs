@@ -27,7 +27,7 @@ async function tableKeys() {
 
 // Strings that are deliberately the same in both languages: names, brand signage, and words that are spelled the same.
 const SAME_IN_BOTH = new Set([
-  "site.title", "store.name", "intro.title", "intro.subtitle", "hud.menuButton", "hud.k.zoom", "hud.k.menu", "hud.zoomIn", "hud.zoomOut",
+  "site.title", "store.name", "intro.title", "intro.subtitle", "hud.menuButton", "hud.k.zoom", "hud.k.menu", "hud.kc.tab", "hud.zoomIn", "hud.zoomOut",
   "hover.secret", "menu.gyro", "menu.quality.auto", "menu.contact", "liner.collaborators", "liner.documents", "cv.title", "audio.pause"
 ]);
 

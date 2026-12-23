@@ -136,6 +136,46 @@ const FLOW = [
     await page.click("#dock-flip");
     await page.waitForFunction(() => !!window.__store.world.getHeld()?.flipped, null, { timeout: 10000 })
       .catch(() => { throw new Error("the dock's flip button did nothing after the notes closed"); });
+  } },
+  // phase 21 (brief §19): keyboard browsing of the shop in the fixed view. Tab reaches "Browse the shop by keyboard"; the card takes the
+  // focus, names the object and what Enter does (polite live region); arrows move; Enter acts; Esc leaves and gives the focus back
+  { id: "keynav-fr", what: "fixed view: keyboard browsing card (FR)", run: async (page) => {
+    await page.evaluate(() => window.__store.world.releaseHeld());
+    await page.waitForSelector("#record-dock", { state: "hidden", timeout: 15000 });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.click("#menu-button");
+    await page.waitForSelector("#site-header:not([hidden])");
+    if (await page.isVisible("#opt-nav-row")) await page.click("#site-header [data-nav=fixed]");
+    await page.click("#menu-close");
+    await page.waitForSelector("#site-header", { state: "hidden" });
+    await page.waitForFunction(() => window.__store.world.getNavigation() === "fixed" && !document.getElementById("keynav-start").hidden, null, { timeout: 10000 })
+      .catch(() => { throw new Error("the keyboard browsing button is not offered in the fixed view"); });
+    await page.focus("#keynav-start");
+    const shown = await page.evaluate(() => { const r = document.getElementById("keynav-start").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.height >= 24; });
+    if (!shown) throw new Error("the keyboard browsing button does not show when it has the focus");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.activeElement?.id === "keynav" && document.getElementById("keynav-live").textContent.length > 10, null, { timeout: 5000 })
+      .catch(() => { throw new Error("Enter did not open the keyboard browsing card with an announcement"); });
+    const before = await page.evaluate(() => document.getElementById("keynav-name").textContent);
+    await page.keyboard.press("ArrowRight");
+    const after = await page.evaluate(() => ({ name: document.getElementById("keynav-name").textContent, hovered: window.__store.world._debug.interaction.getHovered() }));
+    if (after.name === before || !after.hovered) throw new Error("→ did not move the keyboard focus to the next object");
+  } },
+  { id: "keynav-en", what: "keyboard browsing: Enter acts, Esc leaves (EN)", run: async (page) => {
+    // the object in hand: Enter pulls the focused record out (the dock takes the focus); R puts it back and the focus returns to the card
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => !!window.__store.world.getHeld(), null, { timeout: 15000 }).catch(() => { throw new Error("Enter did not act on the focused object"); });
+    await page.waitForSelector("#record-dock:not([hidden])", { timeout: 15000 });
+    await page.evaluate(() => window.__store.world.releaseHeld());
+    await page.waitForFunction(() => !window.__store.world.getHeld() && document.activeElement?.id === "keynav", null, { timeout: 15000 })
+      .catch(() => { throw new Error("putting the record back did not return the focus to the keyboard browsing card"); });
+    await page.evaluate(() => document.querySelector('#site-header [data-lang="en"]').click());
+    await page.waitForFunction(() => document.documentElement.lang === "en" && /Enter/.test(document.getElementById("keynav-name").textContent), null, { timeout: 5000 })
+      .catch(() => { throw new Error("the card did not switch to English"); });
+    await page.keyboard.press("Escape");
+    const s = await page.evaluate(() => ({ focus: document.activeElement?.id, card: !document.getElementById("keynav").hidden, menu: !document.getElementById("site-header").hidden }));
+    if (s.focus !== "keynav-start" || s.card || s.menu) throw new Error("Esc did not leave keyboard browsing cleanly (" + JSON.stringify(s) + ")");
+    await page.focus("#keynav-start");
   } }
 ];
 

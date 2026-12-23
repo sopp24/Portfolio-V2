@@ -314,6 +314,21 @@ input[type="range"]:focus-visible::-moz-range-thumb { outline: 2px solid var(--i
 .hover-label strong { font: 800 .8rem/1.25 var(--f-display); letter-spacing: -.005em; overflow-wrap: anywhere; }
 .hover-label span { display: flex; align-items: center; gap: .45rem; font: 500 .64rem/1.3 var(--f-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-mute); }
 .hover-label span::before { content: ""; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--sun); border: 1.5px solid var(--ink); }
+/* phase 21: keyboard browsing of the shop (src/ui/keynav.js): the start button is a skip link; the card names the focused object */
+.keynav-start { top: -80px; }
+.keynav-start:focus { top: 10px; left: 50%; transform: translateX(-50%); }
+.keynav { position: fixed; z-index: 15; left: 50%; bottom: calc(1rem + var(--safe-bottom)); transform: translateX(-50%); width: min(460px, calc(100vw - 2rem)); padding: .7rem 1rem .75rem; background: var(--paper); color: var(--ink); border: var(--hair); border-radius: 16px; box-shadow: 3px 3px 0 var(--ink); display: grid; gap: .3rem; outline: none; animation: tip .22s var(--spring); }
+.keynav:focus-visible { box-shadow: 3px 3px 0 var(--ink), 0 0 0 3px var(--paper), 0 0 0 6px var(--sun); }
+.keynav.is-away { opacity: 0; pointer-events: none; }
+.keynav p { margin: 0; }
+.keynav-group { font: 600 .62rem/1.3 var(--f-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-mute); }
+.keynav-name { display: grid; gap: .2rem; font: 800 .95rem/1.25 var(--f-display); overflow-wrap: anywhere; }
+.keynav-name span { display: flex; align-items: center; gap: .45rem; font: 600 .68rem/1.3 var(--f-mono); letter-spacing: .06em; color: var(--ink); }
+.keynav-name span::before { content: ""; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--sun); border: 1.5px solid var(--ink); }
+.keynav-help { font: 500 .66rem/1.35 var(--f-mono); color: var(--ink-mute); }
+/* (the phone's recenter / zoom buttons stay free: the card stops short of them) */
+body:has(#mobile-controls:not([hidden])) .keynav { left: calc(1rem + var(--safe-left)); transform: none; width: auto; right: calc(.8rem + 52px + .7rem + var(--safe-right)); }
+@media (prefers-reduced-motion: reduce) { .keynav { animation: none; } .keynav-start { transition: none; } }
 /* walking (desktop): a small centre crosshair (ink dot in a paper ring, readable on any surface); it opens into a sun ring over something
    the visitor can use. The prompt under it invites a click to look with the mouse (pointer lock) and fades. */
 .crosshair { position: absolute; z-index: 8; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px rgba(255, 246, 227, .9); pointer-events: none; transition: width .18s var(--spring), height .18s var(--spring), margin .18s var(--spring), background-color .18s, box-shadow .18s; }

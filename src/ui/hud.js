@@ -4,6 +4,7 @@ import { $, h, clockText } from "./dom.js";
 import { t, L, getLanguage } from "../core/i18n.js";
 import { getPref, setPref } from "../core/storage.js";
 import { SOUND_EVENT } from "../audio/sound-bus.js";
+import { createKeynav } from "./keynav.js";
 import { HINT_STORE_KEY, createHintState, parseHints, serializeHints, currentHint, hintProgress, completeHint, skipHints, hintsFinished, hintKey } from "./hints-core.js";
 
 // The movement keys as printed on the visitor's keyboard: the physical W A S D keys read Z Q S D on AZERTY. The Keyboard Map API
@@ -52,8 +53,11 @@ export function createHud({ world, findEntity, isTouch, getNav = () => "fixed" }
     }
   }
 
+  // phase 21: keyboard browsing (keynav.js); its card names the focused object, so the floating label stays hidden then
+  const keynav = createKeynav({ describe, getNav });
+
   function renderLabel() {
-    if (!hoverInfo || !visible) { label.hidden = true; return; }
+    if (!hoverInfo || !visible || hoverInfo.keyboard) { label.hidden = true; return; }
     const [title, action] = describe(hoverInfo);
     label.replaceChildren();
     const strong = document.createElement("strong"); strong.textContent = title;
@@ -93,7 +97,7 @@ export function createHud({ world, findEntity, isTouch, getNav = () => "fixed" }
       ? [[t("hud.kc.drag"), t("hud.k.look")], [t("hud.kc.pinch"), t("hud.k.zoom")], [t("hud.kc.tap"), t("hud.k.pick")]]
       : getNav() === "walk"
         ? [[moveKeys(), t("hud.k.move")], [t("hud.kc.mouse"), t("hud.k.look")], ["E", t("hud.k.interact")], [t("hud.kc.shift"), t("hud.k.run")], ["ESC", t("hud.k.menu")]]
-        : [[t("hud.kc.mouse"), t("hud.k.look")], [t("hud.kc.click"), t("hud.k.pick")], [t("hud.kc.scroll"), t("hud.k.zoom")], ["ESC", t("hud.k.menu")]];
+        : [[t("hud.kc.mouse"), t("hud.k.look")], [t("hud.kc.click"), t("hud.k.pick")], [t("hud.kc.scroll"), t("hud.k.zoom")], [t("hud.kc.tab"), t("hud.k.browse")], ["ESC", t("hud.k.menu")]];
     // one keycap per key (Z Q S D are four caps)
     hint.replaceChildren(...items.map(([key, text]) => h("span", { class: "hint-item" },
       Array.isArray(key) ? h("span", { class: "kbd-group" }, key.map((k) => h("kbd", { text: k }))) : h("kbd", { text: key }), text)));
@@ -218,12 +222,14 @@ export function createHud({ world, findEntity, isTouch, getNav = () => "fixed" }
       else { hint.hidden = true; label.hidden = true; }
       renderCrosshair();
       renderTips();
+      keynav.setVisible(visible);
     },
     onHover(info) { hoverInfo = info ? { ...info } : null; renderLabel(); renderCrosshair(); },
     // walking state from the world ({ enabled, active, locked, aim, blocked })
-    setWalk(state) { walk = { ...walk, ...state }; renderCrosshair(); renderTips(); },
+    setWalk(state) { walk = { ...walk, ...state }; renderCrosshair(); renderTips(); keynav.setNav(); },
     refresh() {
       if (visible) { renderHint(); renderStatus(); renderLabel(); }
+      keynav.setNav(); keynav.refresh();
       tipShown = null; renderTips();
       if (promptShown) prompt.replaceChildren(h("kbd", { text: t("hud.kc.click") }), h("span", { text: t("walk.prompt") }));
     },
@@ -231,6 +237,7 @@ export function createHud({ world, findEntity, isTouch, getNav = () => "fixed" }
     // phase 12: a record in hand also completes the "pull a record from a crate" tip
     suppressHint(on) { hint.classList.toggle("is-suppressed", !!on); heldNow = !!on; if (on) tipDid("crate"); else renderTips(); },
     showHint,
+    keynav: () => keynav.state(),
     // phase 12 (tests / the menu): the first-visit tips' state, and starting them again
     tips: () => ({ current: currentHint(tips, tipMode()), mode: tipMode(), done: [...tips.done], skipped: tips.skipped, shown: !tipCard.hidden, text: tipText.textContent }),
     resetTips() { tips.done.clear(); tips.skipped = false; tipsDone = null; saveTips(); tipShown = null; renderTips(); }

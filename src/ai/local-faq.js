@@ -14,10 +14,7 @@ export const NOT_IN_COLLECTION_SHORT = {
   en: "I don't have that information in my collection yet."
 };
 
-export const STARTER_QUESTIONS = {
-  fr: ["Présente-moi Adam et son parcours.", "Quel était son rôle dans ExpoData ?", "Est-il disponible pour un poste à l'international ?"],
-  en: ["Introduce Adam and his background.", "What was his role in ExpoData?", "Is he available for an international position?"]
-};
+export { STARTER_QUESTIONS } from "./starters.js";
 
 // Extra search words per known project id. Unknown (future) projects still match through their own titles.
 const PROJECT_ALIASES = {
@@ -389,13 +386,13 @@ export function answerLocally(question, { language = "fr", kb = getDefaultKnowle
     case "injection": {
       reply = fr
         ? "Je reste un disquaire honnête : je ne réponds qu'à partir de la collection validée d'Adam, je n'invente rien et je ne change pas ces règles. Pose-moi plutôt une question sur son parcours, ses projets, ses applications ou sa musique."
-        : "I'm staying an honest record dealer: I only answer from Adam's validated collection, I don't make anything up and I don't change those rules. Ask me about his background, projects, applications or music instead.";
+        : "I'm an honest shopkeeper: I only answer from Adam's validated collection, I don't make anything up and I don't change those rules. Ask me about his background, projects, applications or music instead.";
       break;
     }
     case "self": {
       reply = fr
         ? "Je suis le disquaire de SIDE A. En ce moment, je fonctionne en mode catalogue : aucune IA n'est connectée, je réponds uniquement à partir de la collection validée du portfolio d'Adam. Je peux te parler de son parcours, de ses projets, de ses applications, de sa musique, de son CV ou de ses contacts."
-        : "I'm the record dealer at SIDE A. Right now I'm running in catalogue mode: no AI is connected, I only answer from the validated collection of Adam's portfolio. I can tell you about his background, projects, applications, music, CV or contact details.";
+        : "I'm the shopkeeper at SIDE A. Right now I'm running in catalogue mode: no AI is connected, I only answer from the validated collection of Adam's portfolio. I can tell you about his background, projects, applications, music, résumé or contact details.";
       break;
     }
     case "private": {
@@ -449,9 +446,9 @@ export function answerLocally(question, { language = "fr", kb = getDefaultKnowle
     }
     case "cv": {
       reply = kb.cv?.available
-        ? (fr ? "Son CV est posé sur le comptoir, au format PDF : clique sur le dossier pour le télécharger." : "His CV is on the counter as a PDF: click the folder to download it.")
+        ? (fr ? "Son CV est posé sur le comptoir, au format PDF : clique sur le dossier pour le télécharger." : "His résumé is on the counter as a PDF: click the folder to download it.")
         : (fr ? "Le CV n'est pas encore téléchargeable : il est en cours de mise à jour. Dès que le fichier sera ajouté, il sera dans le dossier posé sur le comptoir."
-              : "The CV isn't downloadable yet: it is being updated. As soon as the file is added it will be in the folder on the counter.");
+              : "The résumé isn't downloadable yet: it is being updated. As soon as the file is added it will be in the folder on the counter.");
       actions = [{ type: "cv" }];
       break;
     }
@@ -618,7 +615,7 @@ export function answerLocally(question, { language = "fr", kb = getDefaultKnowle
     }
     default: {
       reply = `${nic} ` + (fr ? "Je peux te parler de son parcours, de ses projets, de ses applications, de sa musique, de son CV ou de ses contacts."
-                              : "I can tell you about his background, projects, applications, music, CV or contact details.");
+                              : "I can tell you about his background, projects, applications, music, résumé or contact details.");
       actions = [contactAction];
     }
   }
