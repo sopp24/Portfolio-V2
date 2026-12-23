@@ -21,7 +21,11 @@ export const WALK = {
   pitchDown: 1.22,           //                    ~70 deg down (records sit in crates at knee height)
   stride: .74,               // metres per step (head-bob period is two steps)
   bob: .011,                 // head-bob amplitude (m) at walking speed: very subtle
-  maxStep: .1                // collision sub-step (m): must stay below the radius so no thin collider can be tunnelled through
+  maxStep: .1,               // collision sub-step (m): must stay below the radius so no thin collider can be tunnelled through
+  // the soft bumper (phase 23): tall furniture (a board, a rack, the counter) keeps the eye at r + pad from its collider (its face is
+  // ~5 cm inside it: ~50 cm), instead of the footprint's 25 cm that filled the screen with it. The last `cushion` before that slows
+  // the approach down (no wall hit at full speed); inside the zone (a glide, a spawn) the visitor is let out, eased by `relax` m/s.
+  bumper: { pad: .2, cushion: .16, relax: .5, margin: .1, names: ["apps-rack", "cd-shelf", "counter", "about-corner", "hifi-tower"] }
 };
 
 // Physical keys (KeyboardEvent.code) so WASD on QWERTY and ZQSD on AZERTY are the same keys; `key` is only a fallback for
@@ -98,7 +102,9 @@ export function normalizeBoxes(list) {
     if (!v || v.length < 4 || !v.slice(0, 4).every(Number.isFinite)) continue;
     const x0 = Math.min(v[0], v[2]), x1 = Math.max(v[0], v[2]), z0 = Math.min(v[1], v[3]), z1 = Math.max(v[1], v[3]);
     if (x1 - x0 < 1e-4 && z1 - z0 < 1e-4) continue;
-    out.push({ x0, z0, x1, z1 });
+    const box = { x0, z0, x1, z1 };
+    if (!Array.isArray(b) && typeof b.name === "string") box.name = b.name;
+    out.push(box);
   }
   return out;
 }
@@ -119,6 +125,85 @@ export function fallbackColliders({ footprints = [], counter = null, room = null
   const boxes = normalizeBoxes(footprints);
   if (counter && room) boxes.push(staffZone(counter, room));
   return boxes;
+}
+
+// ---------------------------------------------------------------------------------------------- soft bumper
+// Gap between two boxes (0 when they touch or overlap).
+export function boxGap(a, b) {
+  const dx = Math.max(0, a.x0 - b.x1, b.x0 - a.x1), dz = Math.max(0, a.z0 - b.z1, b.z0 - a.z1);
+  return Math.hypot(dx, dz);
+}
+// Distance from (x, z) to a box (0 inside).
+export function boxDistance(x, z, b) {
+  return Math.hypot(x - Math.min(Math.max(x, b.x0), b.x1), z - Math.min(Math.max(z, b.z0), b.z1));
+}
+// Whether the gap between two boxes is a way through: the corridor between them (along the side they share) must open into the room
+// at both ends; one that runs into the room's wall is a nook, not a passage (diagonal gaps, no shared side, always count).
+export function isPassage(a, b, room, r = WALK.radius) {
+  if (!room) return true;
+  const zGap = Math.max(a.z0 - b.z1, b.z0 - a.z1) > 0, xGap = Math.max(a.x0 - b.x1, b.x0 - a.x1) > 0;
+  if (zGap === xGap) return true;
+  const [lo, hi, min, max] = zGap ? [Math.max(a.x0, b.x0), Math.min(a.x1, b.x1), room.x0, room.x1] : [Math.max(a.z0, b.z0), Math.min(a.z1, b.z1), room.zBack, room.zFront];
+  return lo - min >= 2 * r && max - hi >= 2 * r;
+}
+// Gives the named tall boxes their bumper pad (box.pad, metres added to the visitor's radius), each one cut down where it would narrow
+// a passage below 2 r + margin: against another padded box, half the spare room each; against a plain box or the room's wall, all of
+// it. Gaps already too narrow to walk through (2 r + margin) and nooks against the wall (isPassage) do not limit anything.
+// Returns new boxes.
+export function bumperPads(boxes, room = null, r = WALK.radius, { pad = WALK.bumper.pad, margin = WALK.bumper.margin, names = WALK.bumper.names } = {}) {
+  const wanted = new Set(names);
+  const out = boxes.map((b) => (b.name && wanted.has(b.name) ? { ...b, pad } : { ...b }));
+  const walls = [];
+  if (room) {
+    const t = 1;
+    walls.push({ x0: room.x0 - t, z0: room.zBack - t, x1: room.x0, z1: room.zFront + t }, { x0: room.x1, z0: room.zBack - t, x1: room.x1 + t, z1: room.zFront + t },
+      { x0: room.x0 - t, z0: room.zBack - t, x1: room.x1 + t, z1: room.zBack }, { x0: room.x0 - t, z0: room.zFront, x1: room.x1 + t, z1: room.zFront + t });
+  }
+  for (const b of out) {
+    if (!b.pad) continue;
+    let limit = b.pad;
+    for (const o of out.concat(walls)) {
+      if (o === b) continue;
+      const spare = boxGap(b, o) - 2 * r - margin;
+      if (spare < 0 || (!walls.includes(o) && !isPassage(b, o, room, r))) continue;
+      limit = Math.min(limit, o.pad ? spare / 2 : spare);
+    }
+    b.pad = Math.max(0, limit);
+    if (!b.pad) delete b.pad;
+  }
+  return out;
+}
+// The radius each box is kept at during one move from `p`: r for a plain box; for a padded one r + pad, or, if the circle already
+// stands inside the zone, its present distance plus `relax * dt` (it may go out, not further in). The cushion is applied to the motion
+// (moveCircle). Returns an array parallel to `boxes`, or null when no box is padded.
+export function bumperRadii(p, r, boxes, dt = 0, relax = WALK.bumper.relax) {
+  let radii = null;
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    if (!b.pad) continue;
+    radii ||= boxes.map(() => r);
+    radii[i] = Math.min(r + b.pad, Math.max(r, boxDistance(p.x, p.z, b) + relax * dt));
+  }
+  return radii;
+}
+// Slows the part of a motion (dx, dz) from p that heads into a padded box over the `cushion` before its zone. Returns { dx, dz, eased }.
+export function cushionMotion(p, dx, dz, boxes, radii, cushion = WALK.bumper.cushion) {
+  let eased = false;
+  if (!radii) return { dx, dz, eased };
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    if (!b.pad) continue;
+    const cx = Math.min(Math.max(p.x, b.x0), b.x1), cz = Math.min(Math.max(p.z, b.z0), b.z1);
+    const d = Math.hypot(p.x - cx, p.z - cz);
+    if (d < 1e-9 || d >= radii[i] + cushion) continue;
+    const nx = (p.x - cx) / d, nz = (p.z - cz) / d;
+    const into = -(dx * nx + dz * nz);
+    if (into <= 0) continue;
+    const k = Math.min(1, Math.max(0, (d - radii[i]) / cushion));
+    dx += nx * into * (1 - k); dz += nz * into * (1 - k);
+    eased = true;
+  }
+  return { dx, dz, eased };
 }
 
 // Pushes the circle (p.x, p.z, radius r) out of one box. Returns true when it moved.
@@ -148,11 +233,11 @@ export function clampToBounds(p, bounds) {
 }
 
 // Separates the circle from every box (a few passes settle corners where two boxes meet), then keeps it inside the room.
-export function resolveCircle(p, r, boxes, bounds, passes = 4) {
+export function resolveCircle(p, r, boxes, bounds, passes = 4, radii = null) {
   let hit = false;
   for (let i = 0; i < passes; i++) {
     let moved = false;
-    for (const b of boxes) if (pushOutOfBox(p, r, b)) moved = true;
+    for (let j = 0; j < boxes.length; j++) if (pushOutOfBox(p, radii ? radii[j] : r, boxes[j])) moved = true;
     if (clampToBounds(p, bounds)) moved = true;
     hit = hit || moved;
     if (!moved) break;
@@ -161,13 +246,23 @@ export function resolveCircle(p, r, boxes, bounds, passes = 4) {
 }
 
 // Moves the circle by (dx, dz) in sub-steps shorter than the radius, resolving after each one: the push-out removes only the part
-// of the motion that goes into a wall, so the visitor SLIDES along it. Returns { x, z, hit }.
-export function moveCircle(pos, dx, dz, r, boxes, bounds, maxStep = Math.min(WALK.maxStep, r * .5)) {
+// of the motion that goes into a wall, so the visitor SLIDES along it. Padded boxes (bumperPads) hold the circle at their bumper
+// radius (bumperRadii, eased by cushionMotion; `dt` = the frame time, for the zone's release); the plain radius wins over them: a last
+// pass keeps the hard collisions exact. Returns { x, z, hit }.
+export function moveCircle(pos, dx, dz, r, boxes, bounds, maxStep = Math.min(WALK.maxStep, r * .5), dt = 0) {
   const p = { x: pos.x, z: pos.z };
-  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / maxStep));
+  const radii = bumperRadii(p, r, boxes, 0);
   let hit = false;
+  // (the cushion slows the motion, not the velocity: fed back as a hit, the approach crawled for seconds)
+  if (radii) ({ dx, dz } = cushionMotion(p, dx, dz, boxes, radii));
+  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / maxStep));
   for (let i = 0; i < steps; i++) {
     p.x += dx / steps; p.z += dz / steps;
+    if (resolveCircle(p, r, boxes, bounds, 4, radii)) hit = true;
+  }
+  if (radii) {
+    // the release from inside a zone: not a hit (it would turn into momentum and carry the visitor past the zone's edge)
+    if (dt > 0) resolveCircle(p, r, boxes, bounds, 4, bumperRadii(p, r, boxes, dt));
     if (resolveCircle(p, r, boxes, bounds)) hit = true;
   }
   return { x: p.x, z: p.z, hit };

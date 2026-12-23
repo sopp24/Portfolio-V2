@@ -14,8 +14,9 @@ const { ink: INK, paper: PAPER, sun: SUN, coral: CORAL, cyan: CYAN, violet: VIOL
 const ORANGE = "#FF9F2E";
 
 const FALLBACK = '"Helvetica Neue", Arial, sans-serif';
-// "Unbounded Black" / "Unbounded Bold" are canvas-only aliases (registered below) that map EVERY requested weight onto the 900 / 800
-// file, so legacy call sites that still ask for `400 NNpx ${FONT.display}` render the punchy heavy cut instead of the thin one.
+// "Unbounded Black" / "Unbounded Bold" are canvas-only aliases (declared in assets/fonts/fonts.css, phase 23) that map EVERY requested
+// weight onto the 900 / 800 file, so legacy call sites that still ask for `400 NNpx ${FONT.display}` render the punchy heavy cut instead
+// of the thin one.
 export const FONT = {
   display: `"Unbounded Black", "Unbounded", "Arial Black", ${FALLBACK}`,
   displayBold: `"Unbounded Bold", "Unbounded", "Arial Black", ${FALLBACK}`,
@@ -23,28 +24,25 @@ export const FONT = {
   mono: '"JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace'
 };
 
-const FONT_DIR = new URL("../../assets/fonts/", import.meta.url).href;
-const FONT_ALIASES = [["Unbounded Black", "unbounded-latin-900-normal.woff2"], ["Unbounded Bold", "unbounded-latin-800-normal.woff2"]];
+// Phase 23: the aliases used to be FontFace objects built here from the same files: a second request for each (the page's own
+// "Unbounded" faces had already fetched them; with no-store caching, a second download). Declared in fonts.css, they share the page's
+// font resource for the same URL. Loading them is enough.
+const FONT_ALIASES = ['400 40px "Unbounded Black"', '400 40px "Unbounded Bold"'];
 let aliasPromises = null;
 function registerAliases() {
   if (aliasPromises) return aliasPromises;
   aliasPromises = [];
-  if (typeof document === "undefined" || !document.fonts || typeof FontFace === "undefined") return aliasPromises;
-  for (const [family, file] of FONT_ALIASES) {
-    try {
-      const face = new FontFace(family, `url("${FONT_DIR}${file}") format("woff2")`, { weight: "100 900", style: "normal", display: "swap" });
-      document.fonts.add(face);
-      aliasPromises.push(face.load().catch(() => null));
-    } catch { /* the real "Unbounded" family is the fallback */ }
-  }
+  if (typeof document === "undefined" || !document.fonts || !document.fonts.load) return aliasPromises;
+  for (const f of FONT_ALIASES) aliasPromises.push(document.fonts.load(f, "SIDE A").catch(() => null));
   return aliasPromises;
 }
 registerAliases();
 
+// (the shipped faces, assets/fonts/fonts.css; phase 23: Unbounded 400 / 600 and JetBrains Mono 400 are not shipped, nothing drew with them)
 const FONT_REQUESTS = [
-  '900 40px "Unbounded"', '800 40px "Unbounded"', '600 40px "Unbounded"', '400 40px "Unbounded"',
+  '900 40px "Unbounded"', '800 40px "Unbounded"',
   '400 24px "Space Grotesk"', '500 24px "Space Grotesk"', '600 24px "Space Grotesk"', '700 24px "Space Grotesk"',
-  '400 24px "JetBrains Mono"', '500 24px "JetBrains Mono"', '700 24px "JetBrains Mono"',
+  '500 24px "JetBrains Mono"', '700 24px "JetBrains Mono"',
   '400 40px "Unbounded Black"', '400 40px "Unbounded Bold"'
 ];
 export async function ensureFonts() {

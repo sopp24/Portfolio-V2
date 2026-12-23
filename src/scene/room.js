@@ -334,7 +334,8 @@ export function buildRoom(ctx) {
   // on the tiers with `proceduralSky` (medium / high) the baked shop's dome draws the same painted sky per pixel (sky.js: crisp
   // at any resolution; the 2048 px panorama read blocky from the street); the panorama stays for the low tier and the back window's yard.
   let skyMap = ctx.baked?.skyMap || null;
-  if (skyMap) { skyMap.wrapS = THREE.RepeatWrapping; skyMap.repeat.x = -1; skyMap.offset.x = .25; skyMap.needsUpdate = true; }
+  // (its image may still be on its way: shop.js fills it and marks it for upload then)
+  if (skyMap) { skyMap.wrapS = THREE.RepeatWrapping; skyMap.repeat.x = -1; skyMap.offset.x = .25; if (skyMap.image) skyMap.needsUpdate = true; }
   const skyTextured = new THREE.MeshBasicMaterial({ map: skyMap || skyTexture(), side: THREE.BackSide, fog: false, depthWrite: false, color: skyMap ? new THREE.Color(1, 1, 1) : new THREE.Color(1.28, 1.28, 1.28) });
   let skyPainted = null;
   const sky = new THREE.Mesh(new THREE.SphereGeometry(90, 48, 24), skyTextured);

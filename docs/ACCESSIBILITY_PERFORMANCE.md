@@ -134,6 +134,44 @@ renderer's few fps the About framing (6 s) lasts far longer in wall time; the sc
 "talking" waits there and settles when it closes; on a phone the notes (a bottom sheet) take the dock's place; following the text
 version's link leaves the page (the fuzzer comes back and enters again).
 
+#### Phase 23: walking, the 2D collection, the text version (fuzzer v2)
+
+**Running it.** `npm run fuzz` (with `npm run dev` in another terminal) is one short run: seed 1, desktop, FR, low, **60 s**. The full
+form is `npm run fuzz -- <seed> <desktop|phone> <fr|en> <low|medium> [seconds]`; `FUZZ_NAV=walk|fixed` fixes the desktop's starting way
+of getting around (else the seed picks it), `FUZZ_RAPID=1` gives bursts, `FUZZ_OUT=dir` says where the step log goes. Playwright is
+found as for `npm run a11y` (the project's, else the global one); without a server on `PORT` (default 8080) it stops at once. Exit code
+1 on a failed invariant, 2 when it cannot run.
+
+**New actions.** Walking (desktop): movement keys held for 0.15–1.6 s (WASD, ZQSD, the arrows, with Shift), sometimes with `Esc`, the
+chat, a record or the menu pressed while they are held; a click on the scene (takes the pointer lock); mouse look under the lock
+(synthetic `movementX/Y`); `E` / Enter at the crosshair. The 2D collection: the category filter (not under an open sheet, which a
+visitor cannot reach), a sleeve or the About / contact / CV buttons opened and closed (`Esc`, the close button, or left open), the
+collection's FR / EN switch. The text version: followed from the menu or the collection, then back by its own links, to the 3D shop or
+to the 2D page and from there into the shop ("enter the 3D shop" reloads without the fuzzer's query; the fuzzer adds it back).
+
+**New invariants.** After every step: the camera's position, rotation and field of view finite; the walk state finite; walking, the
+visitor's circle inside the room and out of every collider. After each close and quiet pause: no pointer lock while a panel is open
+(record, chat, menu, sheet, notes, 2D); the crosshair shown exactly when the walk state says the centre aims and nothing blocks it, never
+in the fixed view.
+
+Runs (200 s each, desktop 1280×720, phone 390×844 touch): seeds 601–608 (the eight device × language × tier pairs; the desktop runs
+started walking but one, 608 in bursts), then, with the fixes, 611–618 (the eight pairs again: three desktop runs walking, one fixed,
+one in bursts) and 601 again: **0 invariant failures, 0 console errors** in all ten; `npm run fuzz` (seed 1, 60 s): 0. Bugs found and
+fixed:
+
+| Bug (seed) | Before | After |
+| --- | --- | --- |
+| The 2D collection re-rendered under an open sheet (its opener replaced), then the sheet closed (seed 11) | Chrome kept the focus on the closed dialog's (invisible) close button, then dropped it on `<body>`: the next `Tab` restarted from the skip links | `directory2d.js` gives the sleeves and the About / contact / CV buttons a key (`data-focus-key`) and remembers the last one opened; a re-render keeps the focus on a sleeve by its key; `focus-landing.js` treats a focus left in a closed dialog as dropped and, in the 2D view (the shop behind it or `?mode=2d` alone), after a sheet closes, lands it on the opener's re-rendered twin, else the collection's title (`tabindex="-1"`). Not after a click on the page's text. Test: `tests/fuzz.test.mjs` (`focusLanding`, `twoDTarget`); probe `d2rerender.cjs` |
+| "The shopkeeper" in the About / CV sheet opened over the 2D collection (found while tracing seed 601) | the sheet closed and the chat opened under the collection (z-index below it, inert): nothing seen, the chat left open in the shop | Over the 2D collection those sheets do not offer the shopkeeper; the CV sheet says "open the About sheet" instead of "ask the shopkeeper" (`panels.js shopkeeperOffered`, i18n `cv.askAbout`). Test: `tests/fuzz.test.mjs`; probe `d2ask.cjs` |
+
+Not bugs (the fuzzer was made exact): a random click that followed a link (the text version) made the next snapshot fail (the page was
+gone); the way out of the shop is a camera move counted in frame time, longer than the settle pause at medium on a software renderer
+(the fuzzer now waits for the intro, up to a minute, and enters again); entering the shop again starts with the focus on `<body>`, as a
+new page does (not a "close"); `selectOption` changed the 2D filter under a modal sheet, which a visitor cannot do; a double click on a
+sheet's backdrop (seed 601, step 115): the first click closes the sheet and the focus goes back to its sleeve, the second lands on the
+page's own background and the browser puts the focus on `<body>` (the next Tab goes on from that point), as on any page (the fuzzer counts
+such presses on nothing focusable and leaves those closes alone).
+
 #### Brief §19 requirements
 
 | §19 requirement | Where it stands |

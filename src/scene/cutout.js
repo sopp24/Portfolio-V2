@@ -48,6 +48,10 @@ function prepTexture(t, anisotropy = 4) {
   t.magFilter = THREE.LinearFilter;
   return t;
 }
+// phase 23: world.js uploads a late atlas in an idle task before the cutouts switch to it (the first frame that bound it uploaded it)
+let lateUploader = null;
+export function setLateUploader(fn) { lateUploader = typeof fn === "function" ? fn : null; }
+
 /** Loads a character sheet: { meta, texture, hi() } (hi(): the hi-res bust atlas, loaded on first use). low = the half-size set. */
 export function loadSheet(id, { base = SPRITE_BASE, low = false } = {}) {
   const key = base + id + (low ? ".low" : "");
@@ -71,8 +75,10 @@ export function loadSheet(id, { base = SPRITE_BASE, low = false } = {}) {
     let latePromise = null;
     sheet.loadLate = () => {
       if (!meta.lateAtlas) return Promise.resolve(null);
-      latePromise ??= loader.loadAsync(new URL(meta.lateAtlas, base).href).then((t) => {
-        sheet.lateTexture = prepTexture(t); sheet.lateTexture.name = "cutout-late:" + id;
+      latePromise ??= loader.loadAsync(new URL(meta.lateAtlas, base).href).then(async (t) => {
+        const late = prepTexture(t); late.name = "cutout-late:" + id;
+        if (lateUploader) { try { await lateUploader(late); } catch { /* uploaded at first use */ } }
+        sheet.lateTexture = late;
         Object.assign(sheet.index, indexSheet(meta, true));
         sheet.epoch++;
         return sheet.lateTexture;
@@ -87,7 +93,7 @@ export function loadSheet(id, { base = SPRITE_BASE, low = false } = {}) {
 }
 
 // poses -> views -> frame; loops -> pose names (in the order they were drawn)
-function indexSheet(meta, withLate = true) {
+export function indexSheet(meta, withLate = true) {
   const poses = new Map(), loops = new Map(), hiPoses = new Set();
   for (const f of meta.frames) {
     if (f.late && !withLate) continue;
@@ -374,6 +380,8 @@ export function createCutout(sheet, opts = {}) {
     /** blink: 0..1 (> 0.5 shows the closed eyes), mouth: null | "a" | "i" | "u" | "e" | "o" */
     setFace({ blink, mouth } = {}) { if (blink !== undefined) st.face.blink = blink; if (mouth !== undefined) st.face.mouth = mouth; return api; },
     setTint(rgb) { uniforms.uTint.value.setRGB(rgb[0], rgb[1], rgb[2]); return api; },
+    /** Dissolve in again, as on first show (phase 23: the walk-in, every visit, not only its first). */
+    fadeInAgain() { if (o.fadeIn > 0) { st.fade = 0; uniforms.uFade.value = 0; } return api; },
     setWarm(rgb) { uniforms.uWarm.value.setRGB(rgb[0], rgb[1], rgb[2]); return api; },
     /** The drawn poses this sheet has. */
     has(pose) { return index.poses.has(pose); },

@@ -19,7 +19,7 @@ import {
 // (people.js, the cast, is imported when the cast is built: it and its behaviour / talk / bubble modules are not part of the first load)
 let peopleModule = null;
 const importPeople = () => import("./people.js").then((m) => (peopleModule = m));
-import { loadSheet } from "./cutout.js";
+import * as cutoutModule from "./cutout.js";
 import { buildLighting, HAZE } from "./lighting.js";
 import { buildDetails } from "./details.js";
 import { buildDressing } from "./dressing.js";
@@ -146,8 +146,9 @@ export async function createWorld({ canvas, projects, categories, applications, 
   const captureShots = !!new URLSearchParams(location.search).get("capture");
   // the cast's sheets are fetched after the intro is up (loadPeople), not with the shop's files (they shared the slow link with them)
   const chars3d = new URLSearchParams(location.search).get("chars") === "3d";   // (people.js CHARS_3D)
-  if (!chars3d && captureShots) for (const id of ["shopkeeper", "visitor-a", "visitor-b"]) loadSheet(id, { low: quality.id === "low" }).catch(() => {});
-  const greeneryReady = buildGreenery({ quality, exterior: useBaked });
+  if (!chars3d && captureShots) for (const id of ["shopkeeper", "visitor-a", "visitor-b"]) cutoutModule.loadSheet(id, { low: quality.id === "low" }).catch(() => {});
+  // (its atlas is requested with the shop's second wave, once the geometry is in: prefetch.js, shop.js fetchBakedShop)
+  const greeneryReady = buildGreenery({ quality, exterior: useBaked, after: shopFiles });
   greeneryReady.catch(() => {});
 
   // --------------------------------------------------------------------------------- renderer
@@ -155,6 +156,13 @@ export async function createWorld({ canvas, projects, categories, applications, 
   // renderer would otherwise lower the pixel ratio / tier mid-capture and make every screenshot a different quality).
   const captureMode = captureShots;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance", alpha: false, stencil: false, preserveDrawingBuffer: captureMode });
+  // phase 23: a cutout's late atlas (the shopkeeper's chores and gestures, cutout.js loadLate) goes up to the GPU in an idle task once
+  // decoded, before the cutouts switch to it: the first frame that bound it uploaded it (a hitch on his first chore). (The hook is
+  // cutout.js setLateUploader, when present: the late drawings wait for this promise.)
+  cutoutModule.setLateUploader?.((texture) => new Promise((resolve) => idle(() => {
+    if (!disposed) { try { renderer.initTexture(texture); } catch { /* uploaded at first use */ } }
+    resolve();
+  })));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   // Tone mapping + grade live in ONE custom pass (postfx.js: colour-preserving "Neutral" shoulder + filmic grade); the renderer itself
   // only writes linear HDR into the composer, so no renderer tone mapping here.
@@ -208,6 +216,16 @@ export async function createWorld({ canvas, projects, categories, applications, 
   }
   if (!baked) { steps.net = 1; report(); }
   ctx.baked = baked;
+  // the second wave of the shop's files (the street's maps, the sky, the light volume, the placeholders) arrives while the shop is
+  // built below: each image goes to the GPU in its own task as it comes in, not inside the first frame (phase 23)
+  const uploads = [];
+  let uploading = null;
+  const uploadNext = () => {
+    const t = uploads.shift();
+    if (t) { try { renderer.initTexture(t); } catch { /* uploaded at first use */ } }
+    uploading = uploads.length ? setTimeout(uploadNext, 0) : null;
+  };
+  baked?.onTexture((t) => { uploads.push(t); if (!uploading) uploading = setTimeout(uploadNext, 0); });
   // the procedural shop's room (painted walls, ceiling, street: room-procedural.js) is only downloaded when it is the one being built
   ctx.proceduralRoom = baked ? null : await import("./room-procedural.js");
   // the paper-cutout floor plants (greenery.js) stand in the walkable area's corners: their footprints join the shop's colliders now (the
@@ -968,20 +986,70 @@ export async function createWorld({ canvas, projects, categories, applications, 
   const onVisibility = () => { if (!document.hidden) clock.getDelta(); };
   document.addEventListener("visibilitychange", onVisibility);
 
-  // the paper decor is part of the intro shot (ivy, window boxes, flower clumps, the street trees): its atlas was requested first
-  // thing, so it is normally here by now; wait for it a little (6 s at most) and add it before the first frame, its shaders compiled with
-  // the rest, instead of letting it pop in over the closed shopfront. Later than that, it joins when it arrives.
   performance.mark?.("world:built");
+  // ---- the first frame's warm-up (phase 23), while the last files arrive. Without KHR_parallel_shader_compile (software GL, some
+  // phones) the first frame waited for ~40 shader links in a row and uploaded every painted canvas: the programs of what the intro
+  // shot draws (inside the camera's frustum) are requested now (compile() only queues them: the GPU process links them while this thread
+  // goes on), then the textures go up, one per task.
+  let warmTarget = null;
+  const frustumCompile = (root) => {
+    if (parallelCompile || captureMode) return;
+    camera.updateMatrixWorld();
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const done = new Set();
+    // (the scene is drawn into the post chain's linear HDR target: compiled with no target bound, the programs would be the
+    // sRGB-output variants, and the first frame would compile its own)
+    const prevTarget = renderer.getRenderTarget();
+    warmTarget ||= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    renderer.setRenderTarget(warmTarget);
+    root.traverseVisible((o) => {
+      if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || !o.material || o.children.length) return;
+      if (o.frustumCulled && !(o.isSprite ? frustum.intersectsSprite(o) : frustum.intersectsObject(o))) return;
+      const g = o.geometry, mats = Array.isArray(o.material) ? o.material : [o.material];
+      const key = mats.map((m) => m.uuid).join(",") + [o.isInstancedMesh, o.isSkinnedMesh, o.isPoints, o.isLine, o.receiveShadow, !!g?.attributes?.color, !!g?.morphAttributes?.position, !!g?.attributes?.uv1, !!g?.attributes?.tangent].join("");
+      if (done.has(key)) return;
+      done.add(key);
+      try { renderer.compile(o, camera, scene); } catch { /* compiled on first use */ }
+    });
+    renderer.setRenderTarget(prevTarget);
+  };
+  const uploadPending = async () => {
+    // (what can be drawn: hidden meshes, e.g. the other tiers' or the night's, keep theirs off the GPU until they are shown)
+    const mats = new Set();
+    scene.traverseVisible((o) => { for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) mats.add(m); });
+    // (in slices of ~150 ms: one task per texture spent more time between the tasks than in them on a throttled phone)
+    let slice = performance.now();
+    for (const t of texturesIn([...mats])) {
+      if (t.version === 0 || renderer.properties.get(t).__version === t.version) continue;
+      try { renderer.initTexture(t); } catch { /* uploaded at first use */ }
+      if (performance.now() - slice > 150) { await new Promise((resolve) => setTimeout(resolve, 0)); slice = performance.now(); }
+    }
+  };
+  frustumCompile(scene);
+  performance.mark?.("world:warm-compiled");
+  const uploaded = uploadPending().then(() => performance.mark?.("world:warm-uploaded"));
+  // the first frame needs the second wave (an image that never comes, with no progress on the link for STALL_S seconds, is drawn later)
+  if (baked) {
+    await stallGuard(baked.texturesReady, () => lastNet).catch(() => {});
+    performance.mark?.("world:textures-in");
+    while (uploads.length) { uploadNext(); await new Promise((resolve) => setTimeout(resolve, 0)); }
+  }
+  await uploaded;
+  // the paper decor is part of the intro shot (ivy, window boxes, flower clumps, the street trees): its atlas was requested with the
+  // second wave, so it is normally here by now; wait for it a little (6 s at most) and add it before the first frame, its shaders compiled with
+  // the rest, instead of letting it pop in over the closed shopfront. Later than that, it joins when it arrives.
   const greeneryOnTime = await Promise.race([greeneryReady.then(() => true, () => false), new Promise((resolve) => setTimeout(() => resolve(false), 6000))]);
   if (greeneryOnTime) {
     loadGreenery();
     await greeneryReady.catch(() => null);
-    if (greenery) { try { if (parallelCompile) await renderer.compileAsync(scene, camera); else if (captureMode) renderer.compile(scene, camera); } catch { /* compiled on first use (the first frame, without parallel compilation) */ } }
+    if (greenery) { try { if (parallelCompile) await renderer.compileAsync(scene, camera); else if (captureMode) renderer.compile(scene, camera); else { frustumCompile(greenery.inside.group); if (greenery.outside) frustumCompile(greenery.outside.group); } } catch { /* compiled on first use (the first frame, without parallel compilation) */ } }
+    await uploadPending();
   }
   progress("ready");
   onProgress(1, "ready");
   clock.start();
   frame();
+  warmTarget?.dispose(); warmTarget = null;
   performance.mark?.("world:first-frame");
   // what the closed shopfront does not need runs while the intro is on screen, one piece per idle task: the full-size procedural
   // textures (createMaterials quick), then the shop probe (one cube face per task). The governor skips the frames right after each piece

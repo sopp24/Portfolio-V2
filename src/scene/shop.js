@@ -135,27 +135,34 @@ const imageElement = (url) => new Promise((resolve, reject) => {
   img.onload = () => resolve(img); img.onerror = () => reject(new Error(`${url}: image failed`));
   img.src = url;
 });
-async function decodeImage(url, srgb = true) {
+async function decodeImage(url, srgb = true, response = null) {
   if (typeof createImageBitmap !== "function") return imageElement(url);
   try {
-    const res = await (takeEarly(url) || fetch(url));
+    const res = await (response || takeEarly(url) || fetch(url));
     if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
     const blob = await res.blob();
     return await createImageBitmap(blob, { imageOrientation: "from-image", premultiplyAlpha: "none", colorSpaceConversion: srgb ? "default" : "none" });
   } catch { return imageElement(url); }
 }
-function loadTexture(url, { srgb = true, anisotropy = 4, channel = 0 } = {}) {
-  return decodeImage(url, srgb).then((image) => {
-    const t = new THREE.Texture(image);
-    t.flipY = false;                                   // glTF UV convention (the GLB's UVs come from Blender's exporter)
-    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.wrapS = t.wrapT = channel === 1 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-    t.anisotropy = anisotropy;
-    t.channel = channel;
-    t.needsUpdate = true;
-    return t;
-  });
+// a shop texture: the object at once (materials take it and their programs compile before the image is in), its image when decoded
+function shopTexture({ srgb = true, anisotropy = 4, channel = 0 } = {}) {
+  const t = new THREE.Texture();
+  t.flipY = false;                                   // glTF UV convention (the GLB's UVs come from Blender's exporter)
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.wrapS = t.wrapT = channel === 1 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+  t.anisotropy = anisotropy;
+  t.channel = channel;
+  return t;
 }
+// fills `t` (shopTexture) with the decoded image of `url`; resolves to the texture
+function fillTexture(t, url, srgb) {
+  return decodeImage(url, srgb).then((image) => { t.image = image; t.needsUpdate = true; return t; });
+}
+function loadTexture(url, { srgb = true, anisotropy = 4, channel = 0 } = {}) {
+  return fillTexture(shopTexture({ srgb, anisotropy, channel }), url, srgb);
+}
+// a texture whose image could not be loaded draws as a plain white texel (the material's own colour), as a missing map did before
+const blankImage = (fill = "#fff") => { const c = document.createElement("canvas"); c.width = c.height = 1; const g = c.getContext("2d"); g.fillStyle = fill; g.fillRect(0, 0, 1, 1); return c; };
 
 // Covers and posters are painted at runtime (artwork.js atlases). The GLB stores them as quads whose UV0.u = cell index + u (and v in
 // glTF orientation): remap each vertex onto the atlas cell.
@@ -228,7 +235,20 @@ export function drawFascia(width = 2048) {
 // exposed (the front of the first sleeve, the back of the last) are lit in full. Fillers carry the flags per instance (instanceExposed),
 // records per material (userData.volExposed).
 // ---------------------------------------------------------------------------------------------
-function decodeVolume(image, def) {
+// The two Data3DTextures exist from the start (their size is in the manifest): the materials patched with them compile and the build goes
+// on while the image is still on its way (phase 23); fillVolume writes the texels in once it is decoded.
+function createVolumeTextures(def) {
+  const [nx, ny, nz] = def.size;
+  return [0, 1].map(() => {
+    const t = new THREE.Data3DTexture(new Uint16Array(nx * ny * nz * 4), nx, ny, nz);
+    t.format = THREE.RGBAFormat; t.type = THREE.HalfFloatType;
+    t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.wrapS = t.wrapT = t.wrapR = THREE.ClampToEdgeWrapping;
+    t.generateMipmaps = false; t.unpackAlignment = 1;
+    return t;
+  });
+}
+function fillVolume([front, back], image, def) {
   const [nx, ny, nz] = def.size, [cols, rows] = def.tiles;
   const W = cols * nx;
   const c = createCanvas(image.width, image.height), g = c.getContext("2d", { willReadFrequently: true });
@@ -237,8 +257,8 @@ function decodeVolume(image, def) {
   const lut = new Uint16Array(256);
   for (let i = 0; i < 256; i++) { const v = i / 255; lut[i] = THREE.DataUtils.toHalfFloat(v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4)); }
   const one = THREE.DataUtils.toHalfFloat(1);
-  return [0, 1].map((set) => {
-    const data = new Uint16Array(nx * ny * nz * 4);
+  [front, back].forEach((t, set) => {
+    const data = t.image.data;
     for (let k = 0; k < nz; k++) {
       const cx = (k % cols) * nx, r = Math.floor(k / cols);
       for (let y = 0; y < ny; y++) {
@@ -249,12 +269,7 @@ function decodeVolume(image, def) {
         }
       }
     }
-    const t = new THREE.Data3DTexture(data, nx, ny, nz);
-    t.format = THREE.RGBAFormat; t.type = THREE.HalfFloatType;
-    t.minFilter = t.magFilter = THREE.LinearFilter;
-    t.wrapS = t.wrapT = t.wrapR = THREE.ClampToEdgeWrapping;
-    t.generateMipmaps = false; t.unpackAlignment = 1; t.needsUpdate = true;
-    return t;
+    t.needsUpdate = true;
   });
 }
 
@@ -319,10 +334,11 @@ const EXT_INSIDE = 1.0;   // how much brighter the street reads from inside the 
 const MAPS_VOLUME = THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "iblIrradiance += getIBLIrradiance( geometryNormal ) * ( 1.0 - volK );");
 
 /**
- * every file of the baked shop, requested at once (the manifest first, then the GLB, the lightmaps, the light volume, the sky
- * and the material textures together: they used to wait for the GLB). world.js calls it before its CPU-bound setup (materials, sleeve
- * artwork), so the downloads overlap that work. onProgress(f): f = 0..1, the GLB by bytes (most of the payload, 55 %), then every other
- * file as it completes (45 %). Real progress only: 1 means every file has arrived.
+ * every file of the baked shop, in two waves: the manifest, then the GLB and the two lightmaps; once the GLB is in, the light volume,
+ * the sky, the placeholders and the street's material textures. It resolves with the first wave (the build needs nothing else); the
+ * second fills texture objects that already exist (`texturesReady`). world.js calls it before its CPU-bound setup (materials, sleeve
+ * artwork), so the downloads overlap that work, and builds the shop while the second wave arrives. onProgress(f): f = 0..1, the GLB by
+ * bytes (most of the payload, 55 %), then every other file as it completes (45 %). Real progress only: 1 means every file has arrived.
  */
 // textures of meshes hidden from the start, fetched only if they are ever shown (the plane tree's 3D leaf masses: world.js shows them, and
 // loads their texture with loadShopTexture, only when the painted decor atlas fails)
@@ -370,25 +386,36 @@ function placeholderTexture(image, { srgb, anisotropy }) {
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = anisotropy;
-  t.needsUpdate = true;
+  if (image) t.needsUpdate = true;
   return t;
 }
-async function placeholderTextures(f, quality, textures) {
+// the placeholders' texture objects are made at once (flat normal / roughness maps complete; the colour maps empty until the sheet is in:
+// fillPlaceholders), so the materials can be made before the sheet has arrived
+function placeholderTextures(f, quality, textures) {
+  const flat = (rgb) => { const c = document.createElement("canvas"); c.width = c.height = 1; const g = c.getContext("2d"); g.fillStyle = rgb; g.fillRect(0, 0, 1, 1); return c; };
+  for (const [name, { srgb, kind }] of f.deferred) {
+    const image = kind === "normal" ? flat("rgb(128,128,255)") : kind === "roughness" ? flat("#fff") : null;
+    textures.set(name, placeholderTexture(image, { srgb, anisotropy: quality.anisotropy }));
+  }
+}
+async function fillPlaceholders(f, textures) {
   const { url, size, cols, names } = f.placeholder;
   let sheet = null;
   try { sheet = await decodeImage(url); } catch (error) { console.warn("Interior placeholders unavailable.", error); }
-  const flat = (rgb) => { const c = document.createElement("canvas"); c.width = c.height = 1; const g = c.getContext("2d"); g.fillStyle = rgb; g.fillRect(0, 0, 1, 1); return c; };
-  for (const [name, { srgb, kind }] of f.deferred) {
+  const filled = [];
+  for (const [name, { kind }] of f.deferred) {
+    if (kind !== "color") continue;
+    const t = textures.get(name), i = names.indexOf(name);
+    if (!t) continue;
     let image;
-    const i = names.indexOf(name);
-    if (kind === "normal") image = flat("rgb(128,128,255)");
-    else if (kind === "roughness") image = flat("#fff");
-    else if (sheet && i >= 0) {
+    if (sheet && i >= 0) {
       image = document.createElement("canvas"); image.width = image.height = size;
       image.getContext("2d").drawImage(sheet, (i % cols) * size, Math.floor(i / cols) * size, size, size, 0, 0, size, size);
-    } else image = flat("#888");
-    textures.set(name, placeholderTexture(image, { srgb, anisotropy: quality.anisotropy }));
+    } else { image = document.createElement("canvas"); image.width = image.height = 1; const g = image.getContext("2d"); g.fillStyle = "#888"; g.fillRect(0, 0, 1, 1); }
+    t.image = image; t.needsUpdate = true;
+    filled.push(t);
   }
+  return filled;
 }
 // Resolves (once all are decoded) to one swap per map, not applied: world.js applies them one per idle task, each followed by its upload,
 // with the frame governor told to skip the frames after it (twelve uploads in one frame read as a slow device and dropped the tier).
@@ -425,34 +452,63 @@ export function fetchBakedShop(quality, { onProgress = () => {} } = {}) {
     texExt = manifest.textures.ext || "jpg";
     const wanted = f.textures;
     prog.total = 3 + (f.sky ? 1 : 0) + (f.placeholder ? 1 : 0) + wanted.size;
+    // phase 23: two waves. The geometry and the two lightmaps first (what the build needs, and what decides the materials: a shop
+    // without its lightmap is the procedural one); the street's maps, the sky, the light volume and the placeholders once the
+    // geometry is in (prefetch.js requests them in the same order). Their texture objects exist from the start: world.js builds the
+    // shop while they arrive, and waits for `texturesReady` before the first frame.
     const textures = new Map();
-    const [gltf, lightMap, extLightMap, volImage, skyMap] = await Promise.all([
-      Promise.all([fetchGlbBuffer(manifest, (k) => { prog.glb = k; report(); }), MeshoptDecoder.ready])
-        .then(([buffer]) => gltfLoader.parseAsync(buffer, BASE.href)).then((v) => { prog.glb = 1; report(); return v; }),
-      loadTexture(f.lightmap, { srgb: true, anisotropy: 1, channel: 1 }).then(done),
-      f.extLightmap ? loadTexture(f.extLightmap, { srgb: true, anisotropy: 1, channel: 1 }).catch(() => null).then(done) : done(null),
-      f.volume ? decodeImage(f.volume).catch(() => null).then(done) : done(null),
-      f.sky ? loadTexture(f.sky, { srgb: true, anisotropy: 1 }).catch(() => null).then(done) : null,
-      ...[...wanted].map(async ([name, { url, srgb }]) => {
-        try { textures.set(name, await loadTexture(url, { srgb, anisotropy: quality.anisotropy })); } catch (error) { console.warn("shop texture", name, error); }
-        done();
+    for (const [name, { srgb }] of wanted) textures.set(name, shopTexture({ srgb, anisotropy: quality.anisotropy }));
+    if (f.placeholder) placeholderTextures(f, quality, textures);
+    const skyMap = f.sky ? shopTexture({ srgb: true, anisotropy: 1 }) : null;
+    const volDef = manifest.volume || null;
+    const volume = volDef && f.volume ? createVolumeTextures(volDef) : null;
+    const filled = [];   // textures whose image is in, not yet handed to the caller's upload hook (onTexture)
+    let onTexture = null;
+    const arrived = (t) => { if (!t) return t; if (onTexture) onTexture(t); else filled.push(t); return t; };
+    const glbIn = fetchGlbBuffer(manifest, (k) => { prog.glb = k; report(); });
+    glbIn.catch(() => {});
+    const second = glbIn.catch(() => null).then(() => Promise.all([
+      skyMap ? fillTexture(skyMap, f.sky, true).then(arrived, () => { skyMap.image = blankImage("#a9c8e4"); skyMap.needsUpdate = true; }).then(done) : null,
+      volume ? decodeImage(f.volume).then((image) => { fillVolume(volume, image, volDef); arrived(volume[0]); arrived(volume[1]); }).then(() => true, () => false).then(done) : done(null),
+      ...[...wanted].map(([name, { url, srgb }]) => {
+        const t = textures.get(name);
+        return fillTexture(t, url, srgb).then(arrived, (error) => { console.warn("shop texture", name, error); t.image = blankImage(); t.needsUpdate = true; }).then(done);
       }),
-      f.placeholder ? placeholderTextures(f, quality, textures).then(done) : null
+      f.placeholder ? fillPlaceholders(f, textures).then((list) => { for (const t of list) arrived(t); }).then(done) : null
+    ]));
+    // the lightmaps' responses are awaited (a missing interior lightmap means the procedural shop; a missing exterior one, the interior
+    // lightmap on the street too), their images not: they are decoded and uploaded while the shop is built, like the second wave
+    const respond = (url) => { const r = (takeEarly(url) || fetch(url)).then((res) => (res.ok ? res : Promise.reject(new Error(`${url}: HTTP ${res.status}`)))); r.catch(() => {}); return r; };
+    const lmRes = respond(f.lightmap), extRes = f.extLightmap ? respond(f.extLightmap) : null;
+    const [gltf, lightMap, extLightMap] = await Promise.all([
+      Promise.all([glbIn, MeshoptDecoder.ready]).then(([buffer]) => gltfLoader.parseAsync(buffer, BASE.href)).then((v) => { prog.glb = 1; report(); return v; }),
+      lmRes.then(() => shopTexture({ srgb: true, anisotropy: 1, channel: 1 })),
+      extRes ? extRes.then(() => shopTexture({ srgb: true, anisotropy: 1, channel: 1 }), () => null) : null
     ]);
-    // the interior's full maps, requested once the critical files are in, swapped into the same texture objects as they arrive
-    const deferredSwaps = loadDeferredTextures(f, textures, quality);
-    return { manifest, gltf, lightMap, extLightMap, volImage, skyMap, textures, deferredSwaps };
+    // (a lightmap that answered but cannot be decoded: a neutral grey, the shop evenly lit)
+    const fillLightmap = (t, url, res) => decodeImage(url, true, res).then((image) => { t.image = image; t.needsUpdate = true; arrived(t); }, () => { t.image = blankImage("#7a7a7a"); t.needsUpdate = true; }).then(done);
+    const lightmapsIn = Promise.all([fillLightmap(lightMap, f.lightmap, lmRes), extLightMap ? fillLightmap(extLightMap, f.extLightmap, extRes) : done(null)]);
+    // the interior's full maps, requested once the first frame's files are in, swapped into the same texture objects as they arrive
+    const volumeOk = volume ? second.then(([, ok]) => ok) : Promise.resolve(false);
+    const texturesReady = Promise.all([second, lightmapsIn]).then(() => true);
+    const deferredSwaps = texturesReady.then(() => loadDeferredTextures(f, textures, quality));
+    return {
+      manifest, gltf, lightMap, extLightMap, skyMap, textures, volume, volumeOk, texturesReady, deferredSwaps,
+      // the textures that are in, then each one as it arrives (world.js uploads them while the shop is being built)
+      onTexture(cb) { onTexture = cb; for (const t of filled.splice(0)) cb(t); }
+    };
   })();
 }
 
 export async function loadBakedShop(ctx, { files = null, onProgress = () => {} } = {}) {
   const { quality, assets } = ctx;
   const low = quality.id === "low";
-  const { manifest, gltf, lightMap, extLightMap, volImage, skyMap, textures, deferredSwaps = Promise.resolve([]) } = await (files || fetchBakedShop(quality, { onProgress }));
+  const loaded = await (files || fetchBakedShop(quality, { onProgress }));
+  const { manifest, gltf, lightMap, extLightMap, skyMap, textures, deferredSwaps = Promise.resolve([]) } = loaded;
   const extDef = manifest.lightmapExt || null;
   const volDef = manifest.volume || null;
   lightMap.generateMipmaps = true;
-  if (skyMap) { skyMap.flipY = true; skyMap.needsUpdate = true; }
+  if (skyMap) skyMap.flipY = true;   // (set before its image is in: the upload reads it)
 
   const LM_BASE = Math.PI * manifest.lightmap.scale;      // three.js: indirect diffuse = lightMap * intensity * albedo / PI
   const EXT_BASE = Math.PI * (extDef?.scale ?? 1) * (extDef?.gain ?? 1);
@@ -546,21 +602,26 @@ export async function loadBakedShop(ctx, { files = null, onProgress = () => {} }
   if (!anchors.size) for (const [k, v] of Object.entries(manifest.anchors || {})) anchors.set(k, { position: new THREE.Vector3(v[0], v[1], v[2]), scale: v[3] ?? 1 });
   if (!colliders.length) colliders.push(...(manifest.colliders || []));
 
-  // the light volume of the crates (see decodeVolume / patchVolumeMaterial)
+  // the light volume of the crates (see createVolumeTextures / fillVolume / patchVolumeMaterial)
+  // (its texels arrive with the second wave: fetchBakedShop. If the image fails, the box moves out of the world and the patched
+  // materials fall back to the regular light: volK = 0 everywhere)
   let volume = null;
-  if (volDef && volImage) {
-    try {
-      const [front, back] = decodeVolume(volImage, volDef);
-      ctx.owned.push(front, back);
-      volume = {
-        def: volDef,
-        uniforms: {
-          volFront: { value: front }, volBack: { value: back },
-          volMin: { value: new THREE.Vector3(...volDef.min) }, volMax: { value: new THREE.Vector3(...volDef.max) },
-          volIntensity: { value: LM_BASE }, volCrevice: { value: .14 }
-        }
-      };
-    } catch (error) { console.warn("Light volume unavailable.", error); volume = null; }
+  if (volDef && loaded.volume) {
+    const [front, back] = loaded.volume;
+    ctx.owned.push(front, back);
+    volume = {
+      def: volDef,
+      uniforms: {
+        volFront: { value: front }, volBack: { value: back },
+        volMin: { value: new THREE.Vector3(...volDef.min) }, volMax: { value: new THREE.Vector3(...volDef.max) },
+        volIntensity: { value: LM_BASE }, volCrevice: { value: .14 }
+      }
+    };
+    loaded.volumeOk.then((ok) => {
+      if (ok) return;
+      console.warn("Light volume unavailable.");
+      volume.uniforms.volMin.value.setScalar(1e5); volume.uniforms.volMax.value.setScalar(1e5 + 1);
+    });
   }
   const apply = () => {
     const k = state.level;
@@ -578,6 +639,10 @@ export async function loadBakedShop(ctx, { files = null, onProgress = () => {} }
   return {
     root, meshes, anchors, colliders, manifest, materials, lightMap,
     deferredSwaps,   // resolves to the swaps that put the interior's full maps in place of their placeholders (world.js)
+    // resolves once the second wave is in (the street's maps, the sky, the light volume, the placeholders: the first frame waits for it);
+    // onTexture(cb): cb(texture) for each of them that is in, then for each one as it arrives (world.js uploads them meanwhile)
+    texturesReady: loaded.texturesReady || Promise.resolve(true),
+    onTexture: loaded.onTexture || (() => {}),
     floor: meshes.find((o) => o.userData.bakedMaterial === "floor") || null,
     anchor: (name) => anchors.get(name)?.position.clone() || null,
     setLevel(k) { state.level = k; apply(); },

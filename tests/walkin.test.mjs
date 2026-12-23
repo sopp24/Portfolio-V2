@@ -366,3 +366,43 @@ test("glance: a part turn toward the visitor, the short way round, never over th
   for (let a = -Math.PI; a <= Math.PI; a += 0.05) assert.ok(Math.abs(glanceTurn(0, a)) <= 0.6 * 2.5 + 1e-9);
   assert.equal(glanceTurn(NaN, 1), 0);
 });
+
+// Phase 23, cast pass: the walk drawings run on across the hand-overs (street -> doorway -> the shopper inside -> doorway -> street):
+// the phase moves by the distance walked, never more (it fell back to 0 at the door coming in, ~50 rad at once, and jumped going out);
+// it runs backwards only for the step back from a crate (walked backwards)
+test("walk-in: the walk phase is continuous through the door, in and out (no drawing jumps)", () => {
+  for (const seed of [5, 9, 17]) {
+    const { W } = walkIn(seed);
+    let prev = null, maxStep = 0, back = 0;
+    const r = runVisit(W, {
+      onStep: (t, s) => {
+        if (prev && prev.visible && s.visible) {
+          const dp = s.phase - prev.phase, moved = Math.hypot(s.x - prev.x, s.z - prev.z);
+          if (dp < -1e-9 && prev.mode !== "browse") back++;
+          // 1.3 m per cycle (both strides)
+          maxStep = Math.max(maxStep, Math.abs(dp) - (moved / 1.3) * Math.PI * 2);
+        }
+        prev = { ...s };
+      }
+    });
+    assert.ok(r.events.includes("enter") && r.events.includes("gone"), `seed ${seed}: a whole visit`);
+    assert.equal(back, 0, `seed ${seed}: the phase goes back only for a step back while browsing`);
+    assert.ok(maxStep < 0.05, `seed ${seed}: the phase moves with the feet (excess ${maxStep.toFixed(3)} rad)`);
+  }
+});
+
+// Phase 23: the shopkeeper's late sheet is asked for after 6 s inside the shop in wall-clock time. Counted in frame steps (clamped to
+// 0.1 s), at 2 fps it took 30 s; headless at medium it never came within 25 s of entering (the decor agent's report).
+test("shopkeeper late sheet: 6 wall-clock seconds inside, whatever the frame rate; a hidden tab's gap counts 0.5 s at most", async () => {
+  const { keeperLateDue, KEEPER_LATE_AFTER } = await import("../src/scene/behavior-core.js");
+  assert.equal(KEEPER_LATE_AFTER, 6);
+  const at = (fps) => { const c = {}; let t = 100; for (let i = 0; i < 1000; i++) { t += 1 / fps; if (keeperLateDue(c, true, t, Math.min(1 / fps, 0.1))) return t - 100; } return Infinity; };
+  for (const fps of [2, 5, 30, 60]) assert.ok(Math.abs(at(fps) - 6) < 0.6, `${fps} fps: asked after ${at(fps).toFixed(2)} s`);
+  const c = {};
+  keeperLateDue(c, true, 10, 0.016); keeperLateDue(c, true, 40, 0.016);
+  assert.ok(c.insideT <= 0.5 + 1e-9, "a 30 s gap (hidden tab) counts 0.5 s");
+  keeperLateDue(c, false, 41, 0.016); keeperLateDue(c, true, 50, 0.016);
+  assert.ok(c.insideT <= 0.5 + 1e-9, "time outside the shop does not count");
+  const d = {}; let n = 0; while (!keeperLateDue(d, true, null, 0.1)) n++;
+  assert.ok(n >= 59 && n <= 60, "no clock: the frame steps");
+});

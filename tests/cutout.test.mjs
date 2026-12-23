@@ -169,3 +169,21 @@ test("shopkeeper sheet split: idle / talk / wave first, chores and gestures in t
   const size = (f) => statSync(new URL(f, DIR)).size;
   assert.ok(size("shopkeeper.webp") <= 160 * 1024, `first atlas ${(size("shopkeeper.webp") / 1024).toFixed(0)} KB`);
 });
+
+// Phase 23, cast pass: the walk-in's card dissolves in on the pavement on every visit (only its first visit did; the next ones popped in,
+// visible from the shop's windows). people.js calls fadeInAgain() on the walk-in's "spawn" event.
+test("cutout: fadeInAgain() dissolves the card in again, as on its first show", async () => {
+  const { createCutout, indexSheet } = await import("../src/scene/cutout.js");
+  const meta = JSON.parse(readFileSync(new URL("../assets/sprites/characters/walkin-a.json", import.meta.url), "utf8"));
+  const c = createCutout({ meta, index: indexSheet(meta), texture: null }, { defaultPose: "stand0" });
+  const fade = c.material.uniforms.uFade;
+  assert.equal(fade.value, 0, "first show: from nothing");
+  for (let i = 0; i < 10; i++) c.update(0.1, null);
+  assert.equal(fade.value, 1);
+  c.fadeInAgain();
+  assert.equal(fade.value, 0, "a new visit: from nothing again");
+  c.update(0.1, null);
+  assert.ok(fade.value > 0 && fade.value < 1, "and dissolving in over fadeIn");
+  const people = readFileSync(new URL("../src/scene/people.js", import.meta.url), "utf8");
+  assert.match(people, /"spawn"\) \{[^}]*fadeInAgain/, "people.js: on the walk-in's spawn");
+});

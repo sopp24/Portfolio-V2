@@ -29,7 +29,7 @@ export function createDirectory({ data, onOpenProject, onOpenApp, onAbout, onCv,
   function sleeve(project, index) {
     const img = h("img", { alt: "", loading: "lazy", width: "512", height: "512" });
     coverUrl(project, index).then((src) => { img.src = src; }).catch(() => { img.remove(); const c = (project.artwork || [])[0]; if (c) img.parentElement?.style.setProperty("background", c); });
-    const button = h("button", { type: "button", class: "sleeve", "aria-label": `${t("dir.open")} — ${L(project.title)}`, onclick: () => onOpenProject(project, index) },
+    const button = h("button", { type: "button", class: "sleeve", dataset: { focusKey: `project:${project.id}` }, "aria-label": `${t("dir.open")} — ${L(project.title)}`, onclick: () => onOpenProject(project, index) },
       h("span", { class: "sleeve-art" }, h("span", { class: "disc" }), img),
       h("span", { class: "sleeve-title", text: L(project.title) }),
       h("span", { class: "sleeve-meta", text: [project.year ? String(project.year) : null, ...(project.categories || []).slice(1).map((id) => { const c = data.categories.find((x) => x.id === id); return c ? L(c) : id; })].filter(Boolean).join(" · ") })
@@ -40,9 +40,16 @@ export function createDirectory({ data, onOpenProject, onOpenApp, onAbout, onCv,
   // the static text version (texte.html / text.html): no JavaScript, no WebGL
   const textLink = (props, label) => h("a", { href: textVersionHref(), hreflang: getLanguage(), "data-text-version": "", ...props }, label);
 
+  // Phase 23 (fuzzer): the sleeve (or the about / contact / CV button) a sheet was opened from, as a key that outlives a re-render: a
+  // re-render while the sheet is open replaces the opener, and the dialog's own focus return then finds a detached node and drops the
+  // focus on <body>; focus-landing.js brings it back to the element with the same key (root.dataset.lastOpened)
+  root.addEventListener("click", (e) => { const k = e.target instanceof Element && e.target.closest("[data-focus-key]"); if (k) root.dataset.lastOpened = k.dataset.focusKey; });
+  const byKey = (key) => key ? [...root.querySelectorAll("[data-focus-key]")].find((el) => el.dataset.focusKey === key) || null : null;
+
   function render() {
-    // a full re-render must not drop keyboard focus (language buttons, category filter, primary action)
-    const keepFocus = root.contains(document.activeElement) ? document.activeElement.id : "";
+    // a full re-render must not drop keyboard focus (language buttons, category filter, primary action, a sleeve)
+    const focused = root.contains(document.activeElement) ? document.activeElement : null;
+    const keepFocus = focused ? focused.id : "", keepKey = focused && !focused.id ? focused.dataset.focusKey || "" : "";
     root.replaceChildren();
     const lang = getLanguage();
     const page = h("div", { class: "d2" });
@@ -59,7 +66,7 @@ export function createDirectory({ data, onOpenProject, onOpenApp, onAbout, onCv,
     page.append(top);
 
     const hero = h("section", { class: "d2-hero" },
-      h("h1", { id: "dir-title", text: data.profile.name.toUpperCase() }),
+      h("h1", { id: "dir-title", tabindex: "-1", text: data.profile.name.toUpperCase() }),
       h("p", { class: "eyebrow", text: t("intro.subtitle") + " · " + t("dir.title") }),
       h("p", { text: L(data.profile.headline) }),
       h("div", { class: "chips" }, h("span", { class: "chip chip-solid", text: L(data.profile.availabilityLine) }))
@@ -116,7 +123,7 @@ export function createDirectory({ data, onOpenProject, onOpenApp, onAbout, onCv,
       h("p", { text: `${t("about.master")} · ${t("about.soon")}` }),
       h("p", { text: L(profile.availabilityLine) }),
       (!profile.status.degreeTitle || !profile.status.institution) ? h("p", { class: "d2-note", text: t("about.pendingDegree") }) : null,
-      h("button", { type: "button", class: "btn btn-small", text: t("about.title"), onclick: onAbout })
+      h("button", { type: "button", class: "btn btn-small", dataset: { focusKey: "about" }, text: t("about.title"), onclick: onAbout })
     ));
     cols.append(h("div", { class: "d2-card" },
       h("h3", { text: t("dir.music") }),
@@ -130,8 +137,8 @@ export function createDirectory({ data, onOpenProject, onOpenApp, onAbout, onCv,
       profile.cv.url ? h("a", { class: "btn btn-small btn-primary", href: profile.cv.url, download: profile.cv.fileName || "", text: t("cv.download") }) : h("p", { class: "d2-note", text: t("cv.missing") }),
       profile.contact.email ? h("a", { class: "btn btn-small", href: "mailto:" + profile.contact.email, text: profile.contact.email }) : h("p", { text: t("contact.emailMissing") }),
       h("div", { class: "row" }, links.map((l) => h("a", { class: "btn btn-small", href: l.url, target: "_blank", rel: "noopener noreferrer" }, l.label, srOnly(t("a11y.newTab")), ico("ext")))),
-      h("button", { type: "button", class: "btn btn-small", text: t("contact.title"), onclick: onContact }),
-      h("button", { type: "button", class: "btn btn-small", text: t("cv.title"), onclick: onCv })
+      h("button", { type: "button", class: "btn btn-small", dataset: { focusKey: "contact" }, text: t("contact.title"), onclick: onContact }),
+      h("button", { type: "button", class: "btn btn-small", dataset: { focusKey: "cv" }, text: t("cv.title"), onclick: onCv })
     ));
     about.append(cols);
     page.append(about);
@@ -141,6 +148,7 @@ export function createDirectory({ data, onOpenProject, onOpenApp, onAbout, onCv,
       h("span", { text: "ADAM SOPPELSA — PROJECTS STORE" }), h("span", { text: "FR / EN" })));
     root.append(page);
     if (keepFocus) document.getElementById(keepFocus)?.focus({ preventScroll: true });
+    else if (keepKey) byKey(keepKey)?.focus({ preventScroll: true });
   }
 
   return {

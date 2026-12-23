@@ -81,6 +81,13 @@ export function renderProjectSheet(project, categories, { index = null, kind = "
   return root;
 }
 
+// Phase 23 (fuzzer v2): the shopkeeper lives in the 3D shop. Opened over the 2D collection, the About / CV sheets' "the shopkeeper"
+// button closed the sheet and opened the chat under the collection (behind it and inert: nothing seen, the focus back on the sheet's
+// opener, the chat left open in the shop). There, the sheets offer the About / contact ways instead (the collection has its own "back
+// to the shop" button). Pure: tests/fuzz.test.mjs.
+export function shopkeeperOffered(onAsk, twoD) { return typeof onAsk === "function" && !twoD; }
+const twoDOpen = () => { const d = typeof document !== "undefined" && document.getElementById("mode-2d"); return !!d && !d.hidden; };
+
 // -------------------------------------------------------------------------------------------
 // About
 // -------------------------------------------------------------------------------------------
@@ -121,7 +128,7 @@ export function renderAbout(profile, { onCv, onContact, onAsk } = {}) {
   const actions = h("div", { class: "chips" });
   actions.append(h("button", { type: "button", class: "btn btn-primary", text: t("about.cv"), onclick: () => onCv && onCv() }));
   actions.append(h("button", { type: "button", class: "btn", text: t("about.contact"), onclick: () => onContact && onContact() }));
-  if (onAsk) actions.append(h("button", { type: "button", class: "btn", text: t("menu.shopkeeper"), onclick: () => onAsk() }));
+  if (shopkeeperOffered(onAsk, twoDOpen())) actions.append(h("button", { type: "button", class: "btn", text: t("menu.shopkeeper"), onclick: () => onAsk() }));
   root.append(actions);
   return root;
 }
@@ -138,10 +145,11 @@ export function renderCv(profile, { onAbout, onAsk } = {}) {
     root.append(h("div", { class: "chips" }, h("a", { class: "btn btn-primary", href: profile.cv.url, download: profile.cv.fileName || "", target: "_blank", rel: "noopener" }, t("cv.download"), srOnly(t("a11y.newTab")))));
   } else {
     root.append(h("p", { class: "pending", text: t("cv.missing") }));
-    root.append(h("p", { text: t("cv.askShopkeeper") }));
+    const ask = shopkeeperOffered(onAsk, twoDOpen());
+    root.append(h("p", { text: t(ask ? "cv.askShopkeeper" : "cv.askAbout") }));
     const actions = h("div", { class: "chips" });
     if (onAbout) actions.append(h("button", { type: "button", class: "btn", text: t("about.title"), onclick: () => onAbout() }));
-    if (onAsk) actions.append(h("button", { type: "button", class: "btn", text: t("menu.shopkeeper"), onclick: () => onAsk() }));
+    if (ask) actions.append(h("button", { type: "button", class: "btn", text: t("menu.shopkeeper"), onclick: () => onAsk() }));
     root.append(actions);
   }
   return root;

@@ -484,7 +484,12 @@ export function createShopper({ id, graph, spots, book, rng, x, z, yaw = 0, spee
     if (s.back) {
       // a step back from the rack (to look up at the ledges), eased over 0.8 s
       const u = Math.min(1, st.stepT / 0.8), e = u * u * (3 - 2 * u);
-      st.x = st.baseX + st.roomX - Math.sin(st.spot.yaw) * s.back * e; st.z = st.baseZ + st.roomZ - Math.cos(st.spot.yaw) * s.back * e;
+      const nx = st.baseX + st.roomX - Math.sin(st.spot.yaw) * s.back * e, nz = st.baseZ + st.roomZ - Math.cos(st.spot.yaw) * s.back * e;
+      // phase 23 (cast pass): walked backwards, not slid 30 cm in the "look" drawing: the walk drawings run back by the distance (the
+      // phase stays the walked distance's, so the next walk carries on from there)
+      const back = Math.hypot(nx - st.x, nz - st.z);
+      if (back > 1e-5) { st.walked -= back; st.phase = (st.walked / SHOPPER.stride) * Math.PI * 2; st.act = "walk"; }
+      st.x = nx; st.z = nz;
     }
     // phase 18: a little step aside for the visitor (and back), on top of where it stands; standing while it moves
     if (env?.player || room.state.on || room.state.moving) {
@@ -781,6 +786,11 @@ export function createWalkIn({ id = "w", graph, spots, book, rng, pay = null, co
     talking: false, talkT: 0, facing: false, leaveAfterTalk: false };
   const events = [];
   let shopper = null;
+  // phase 23 (cast pass): the walk drawings' phase runs on across the hand-overs between the scripted walking (street, doorway) and the
+  // shopper inside (whose own phase starts at 0): it went back half a drawing at the door coming in, and jumped to wherever the street
+  // counter had stopped going out. Both now add their steps to one phase.
+  let shopperPhase = 0;
+  const TAU = Math.PI * 2;
   const inEnv = { player: null, others: null };
 
   function setMode(m) { st.mode = m; st.modeT = 0; st.wait = 0; st.leg = 0; st.after = 0; }
@@ -792,7 +802,7 @@ export function createWalkIn({ id = "w", graph, spots, book, rng, pay = null, co
     st.v = Math.min(vMax, st.v + SHOPPER.accel * dt);
     const step = Math.min(st.v * dt, d);
     st.x += (dx / d) * step; st.z += (dz / d) * step;
-    st.walked += step; st.phase = (st.walked / STRIDE) * Math.PI * 2;
+    st.walked += step; st.phase += (step / STRIDE) * TAU;
     st.yaw = turnToward(st.yaw, yawOf(dx, dz), SHOPPER.turnRate * dt);
     st.act = "walk";
     return d - step < 0.02;
@@ -878,6 +888,7 @@ export function createWalkIn({ id = "w", graph, spots, book, rng, pay = null, co
         else if (walkTo(st.laneX, D.zIn, dt, O.speed)) {
           st.inside = true;
           shopper = createShopper({ id, graph, spots, book, rng, x: st.x, z: st.z, yaw: st.yaw, speed: O.speed, maxVisits: st.visits });
+          shopperPhase = shopper.state.phase;
           setMode("browse"); events.push("enter");
         }
         break;
@@ -888,7 +899,7 @@ export function createWalkIn({ id = "w", graph, spots, book, rng, pay = null, co
         inEnv.player = st.mode === "to-door" && st.modeT > O.exitMax ? null : p;
         inEnv.others = env.others || null;
         const s = shopper.update(dt, inEnv);
-        st.x = s.x; st.z = s.z; st.yaw = s.yaw; st.act = s.act; st.phase = s.phase; st.v = s.v; st.facing = !!s.facing;
+        st.x = s.x; st.z = s.z; st.yaw = s.yaw; st.act = s.act; st.phase += s.phase - shopperPhase; shopperPhase = s.phase; st.v = s.v; st.facing = !!s.facing;
         // talking: its business waits (no timer runs out mid-sentence); a talk that ended with a goodbye sends it on its way
         if (st.talking) { st.talkT += dt; st.modeT -= dt; break; }
         if (st.leaveAfterTalk && st.mode !== "to-door") { st.leaveAfterTalk = false; goOut(); break; }
@@ -983,4 +994,15 @@ export function createWalkIn({ id = "w", graph, spots, book, rng, pay = null, co
     /** Starts one now (tests, debugging): the next update brings it in from the street. */
     soon(t = 0) { if (st.mode === "away") st.t = t; }
   };
+}
+
+// The shopkeeper's late sheet (phase 22, people.js): asked for after KEEPER_LATE_AFTER s inside the shop.
+export const KEEPER_LATE_AFTER = 6;
+/** The time inside the shop before the late sheet is asked for: wall-clock seconds (now, s; null: the frame steps), a frame's share capped
+ * at 0.5 s. Pure on `clock` ({ insideT, insideAt }): tests/walkin.test.mjs. people.js asks once it is true. */
+export function keeperLateDue(clock, inside, now, dt) {
+  if (!inside) { clock.insideAt = null; return false; }
+  clock.insideT = (clock.insideT || 0) + (now === null ? dt : clock.insideAt != null ? Math.min(Math.max(now - clock.insideAt, 0), 0.5) : 0);
+  clock.insideAt = now;
+  return clock.insideT >= KEEPER_LATE_AFTER;
 }

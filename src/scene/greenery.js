@@ -136,7 +136,9 @@ function outsideCards() {
 }
 
 /** Loads the decor atlas and builds both layers. `exterior`: false for the procedural shop (no baked street to dress). */
-export async function buildGreenery({ quality, exterior = true }) {
+// after: a promise to wait for (settled either way) before the atlas is requested (world.js: the shop's geometry comes first on a slow link)
+export async function buildGreenery({ quality, exterior = true, after = null }) {
+  if (after) await Promise.resolve(after).catch(() => {});
   const atlas = await loadPaperAtlas(BASE, { low: quality.id === "low", anisotropy: Math.min(4, quality.anisotropy || 1) });
   // the open door lets the street's breeze in: the cards within ~1.6 m of it catch its gusts (the inside is still otherwise)
   const DOOR_BREEZE = { x: (FRONT.door.x0 + FRONT.door.x1) / 2, z: ROOM.zFront, radius: 1.6, strength: .9 };

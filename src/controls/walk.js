@@ -11,7 +11,7 @@ import * as THREE from "three";
 import { CAMERA, ROOM, FOOTPRINTS, COUNTER } from "../scene/layout.js";
 import {
   WALK, actionForKey, axesFrom, wishVelocity, approachVelocity, approach, headBob, normalizeBoxes, roomBounds, fallbackColliders,
-  moveCircle, nearestFree, pathClear, shortestTo, wrapAngle
+  moveCircle, nearestFree, pathClear, shortestTo, wrapAngle, bumperPads
 } from "./walk-core.js";
 import { createStepper, stepTick, surfaceAt, createDoorBell, doorTick } from "../audio/footsteps.js";
 import { emitSound } from "../audio/sound-bus.js";
@@ -82,6 +82,8 @@ export function createWalkControls({
     else { boxes = fallbackColliders({ footprints: FOOTPRINTS, counter: COUNTER, room: ROOM }); colliderSource = "layout"; }
     // the staff side of the counter stays off-limits whatever the environment provides
     if (colliderSource === "environment") boxes.push(...fallbackColliders({ counter: COUNTER, room: ROOM }));
+    // the soft bumper of the tall furniture (walk-core.js bumperPads: the named boxes only, so the floor plan's fallback has none)
+    boxes = bumperPads(boxes, ROOM, R);
     return boxes;
   }
   function allBoxes() {
@@ -277,7 +279,7 @@ export function createWalkControls({
       const wish = wishVelocity(axes, yaw);
       vel = approachVelocity(vel, wish, d);
       if (vel.x || vel.z) {
-        const moved = moveCircle(pos, vel.x * d, vel.z * d, R, allBoxes(), bounds);
+        const moved = moveCircle(pos, vel.x * d, vel.z * d, R, allBoxes(), bounds, undefined, d);
         const dx = moved.x - pos.x, dz = moved.z - pos.z;
         // against a wall only the sliding part of the motion survives: keep the velocity honest so stopping stays smooth
         if (moved.hit) vel = { x: dx / d, z: dz / d };
